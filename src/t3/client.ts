@@ -142,24 +142,27 @@ export class T3Client {
     if (this.rpc) this.o.onConfig(toConfig(await this.rpc.request("server.getConfig", {})));
   }
 
-  /** Changes something. T3 Code runs a command id once, so one whose answer was lost is sent again after the reconnect. */
-  async command(command: Record<string, unknown>, tag = "orchestration.dispatchCommand"): Promise<void> {
+  /**
+   * Changes something. T3 Code runs a command id once, so one whose answer was lost is sent again after the reconnect.
+   * `again`: what the owner may have changed since the first try; it throws when they took the command back.
+   */
+  async command(command: Record<string, unknown>, tag = "orchestration.dispatchCommand", again?: () => Record<string, unknown>): Promise<void> {
     const payload = { commandId: crypto.randomUUID(), ...command };
     try {
       if (!this.rpc) throw new RpcLostError("not connected to T3 Code");
       await this.rpc.request(tag, payload);
     } catch (e) {
       if (!(e instanceof RpcLostError) || !(await this.untilUp(5000)) || !this.rpc) throw e;
-      await this.rpc.request(tag, payload);
+      await this.rpc.request(tag, { ...payload, ...again?.() });
     }
   }
 
-  launch(o: { threadId: string; messageId: string; projectId: string; title: string; model: ModelSelection; mode: string; text: string }): Promise<void> {
+  launch(o: { threadId: string; messageId: string; projectId: string; title: string; model: ModelSelection; mode: string; text: string }, modeNow: () => string): Promise<void> {
     return this.command({
       threadId: o.threadId, creationSource: "web", projectId: o.projectId, title: o.title, generateTitle: true,
       modelSelection: o.model, runtimeMode: o.mode, interactionMode: "default", workspaceStrategy: { type: "root" },
       initialMessage: { messageId: o.messageId, text: o.text, attachments: [] },
-    }, "orchestration.launchThread");
+    }, "orchestration.launchThread", () => ({ runtimeMode: modeNow() }));
   }
 
   /** `auto` steers a working agent, starts an idle one, and queues in the gaps where a steer would be refused. */

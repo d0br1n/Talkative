@@ -54,9 +54,32 @@ test("a mode chosen on the phone reaches T3 Code, and the voice hears that it ha
   });
   listed({ status: "completed", activityRunStatus: null, runtimeMode: "auto" });
   await until(() => x.got.some((m) => m.t === "agent" && m.mode === "auto"));
-  x.send({ t: "settings", mode: "ask" });
+  x.send({ t: "settings", mode: "ask", id: "ask-1" });
+  await until(() => x.got.some((m) => m.t === "got" && m.turnId === "ask-1"));
   await until(() => x.got.some((m) => m.t === "agent" && m.mode === "ask"));
   expect(x.t3.sent("orchestration.dispatchCommand").map((c) => [c.type, c.threadId, c.runtimeMode])).toEqual([["thread.runtime-mode.set", "billing", "auto-accept-edits"]]);
+});
+
+test("ask, chosen while a launch is cut off, is how the session starts when the launch is sent again", async () => {
+  const x = await make();
+  x.t3.push("orchestration.subscribeShell", {
+    kind: "thread.updated", location: "active",
+    thread: { id: "billing", projectId: "p", title: "Billing", modelSelection: { instanceId: "claudeAgent", model: "m" }, updatedAt: "2026-12-24T10:00:01Z", status: "completed", activityRunStatus: null, runtimeMode: "auto" },
+  });
+  await until(() => x.got.some((m) => m.t === "agent" && m.mode === "auto"));
+  const id = crypto.randomUUID();
+  x.send({ t: "newSession", id });
+  await until(() => x.got.some((m) => m.t === "sessions" && m.focus === id));
+  x.t3.mute.add("orchestration.launchThread");
+  x.send({ t: "turn", turnId: "o-1", text: "go", verbosity: "normal", session: id });
+  await until(() => x.t3.sent("orchestration.launchThread").length === 1);
+  x.send({ t: "settings", mode: "ask" });
+  await until(() => x.got.some((m) => m.t === "agent" && m.nextMode === "ask"));
+  x.t3.mute.clear();
+  x.t3.drop();
+  await until(() => x.t3.sent("orchestration.launchThread").length === 2);
+  const [a, b] = x.t3.sent("orchestration.launchThread");
+  expect([a.runtimeMode, b.runtimeMode, a.commandId === b.commandId]).toEqual(["auto", "auto-accept-edits", true]);
 });
 
 test("a reply that came while the voice was away is said when it is back, in its own turn, once", async () => {

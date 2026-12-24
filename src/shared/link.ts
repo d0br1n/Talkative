@@ -42,7 +42,7 @@ export type AgentToVoice =
    * of every approval and question still open; one the voice has that is not among them is over.
    */
   | { t: "sessions"; sessions: SessionInfo[]; focus: string | null; projects: string[]; harnesses: string[]; waiting?: string[] }
-  /** The agent side has the owner's words of this turn. Only with sessions. */
+  /** The agent side has the owner's words of this turn, or the settings with this id. Only with sessions. */
   | { t: "got"; turnId: string }
   /** `session` is the session's id. */
   | { t: "turnStart"; turnId: string; origin: "owner" | "agent"; session?: string }
@@ -75,8 +75,8 @@ export type VoiceToAgent =
   | { t: "turn"; turnId: string; text: string; verbosity: Verbosity; session?: string; question?: string }
   | { t: "interrupt" }
   | { t: "newConversation" }
-  /** `mode` only ever comes from a tap in the app: nothing spoken changes what an agent may do. */
-  | { t: "settings"; model?: string; effort?: Effort; mode?: ModeChoice }
+  /** `mode` only ever comes from a tap in the app: nothing spoken changes what an agent may do. `id`: answer with `got`. */
+  | { t: "settings"; model?: string; effort?: Effort; mode?: ModeChoice; id?: string }
   | { t: "decide"; id: string; allow: boolean }
   | { t: "focus"; id: string }
   /**
@@ -130,7 +130,7 @@ const VOICE_TO_AGENT: Record<VoiceToAgent["t"], FieldSpec> = {
   turn: { turnId: "string", text: "string", verbosity: VERBOSITY, "session?": "string", "question?": "string" },
   interrupt: {},
   newConversation: {},
-  settings: { "model?": "string", "effort?": EFFORT, "mode?": MODE_CHOICES },
+  settings: { "model?": "string", "effort?": EFFORT, "mode?": MODE_CHOICES, "id?": "string" },
   decide: { id: "string", allow: "boolean" },
   focus: { id: "string" },
   newSession: { id: "string", "project?": "string", "harness?": "string" },

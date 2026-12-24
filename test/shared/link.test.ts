@@ -50,6 +50,7 @@ const voiceToAgent: VoiceToAgent[] = [
   { t: "settings" },
   { t: "settings", model: "opus", effort: "high" },
   { t: "settings", mode: "auto" },
+  { t: "settings", mode: "ask", id: "ask-1" },
   { t: "decide", id: "p", allow: false },
   { t: "focus", id: "s1" },
   { t: "newSession", id: "n1" },

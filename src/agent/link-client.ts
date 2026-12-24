@@ -170,7 +170,10 @@ export function connectAgent(host: AgentHost, client: LinkClient): void {
       case "turn": return host.turn(m.turnId, m.text, m.verbosity, m.session, m.question);
       case "interrupt": return host.interrupt();
       case "newConversation": return host.newConversation();
-      case "settings": return host.settings(m.model, m.effort, m.mode);
+      case "settings":
+        host.settings(m.model, m.effort, m.mode);
+        if (m.id !== undefined) client.send({ t: "got", turnId: m.id });
+        return;
       case "decide": return host.decide(m.id, m.allow);
       case "focus": return host.focus?.(m.id);
       case "got": return host.got?.(m.what);

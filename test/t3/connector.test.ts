@@ -378,8 +378,6 @@ test("auto mode is set on the focused session alone, and back to the mode sessio
   x.c.settings(undefined, undefined, "ask");
   await until(() => x.last("agent").mode === "ask");
   expect(x.did(SET)).toEqual([{ type: SET, threadId: "billing", runtimeMode: "auto" }, { type: SET, threadId: "billing", runtimeMode: "auto-accept-edits" }]);
-  x.c.settings(undefined, undefined, "ask"); // it is
-  expect(x.did(SET).length).toBe(2);
   expect(x.did("thread.model-selection.set")).toEqual([]);
   expect(x.all("notice")).toEqual([]);
 });
@@ -402,7 +400,7 @@ test("a mode chosen while the agent works waits for its end, wherever the owner 
   expect(x.last("agent").nextMode).toBeUndefined();
 });
 
-test("a choice taken back before the agent is done changes nothing", () => {
+test("an auto taken back before the agent is done is never sent", async () => {
   const x = make({ threads: [shell("billing", { runtimeMode: "auto-accept-edits", ...RUNNING })] });
   x.c.focus("billing");
   x.c.settings(undefined, undefined, "auto");
@@ -410,7 +408,10 @@ test("a choice taken back before the agent is done changes nothing", () => {
   expect(x.last("agent").mode).toBe("ask");
   expect(x.last("agent").nextMode).toBeUndefined();
   x.update(shell("billing", { runtimeMode: "auto-accept-edits" }));
-  expect(x.did(SET)).toEqual([]);
+  expect(x.did(SET).map((c) => c.runtimeMode)).toEqual(["auto-accept-edits"]);
+  await Bun.sleep(1);
+  x.update(shell("billing", { runtimeMode: "auto-accept-edits", title: "later" }));
+  expect(x.did(SET).length).toBe(1);
 });
 
 test("ask, chosen while auto is on its way to T3 Code, wins", async () => {
@@ -563,7 +564,7 @@ test("ask, chosen while T3 Code is away, takes back the auto that waited", async
   x.snapshot([shell("billing", ASK)]);
   x.cb.onUp();
   await later();
-  expect(x.did(SET)).toEqual([]);
+  expect(x.did(SET).map((c) => c.runtimeMode)).toEqual(["auto-accept-edits"]);
   expect(x.last("agent").mode).toBe("ask");
 });
 
@@ -652,7 +653,7 @@ test("a restart of the agent side forgets an auto that waited, but never an ask"
   }
 });
 
-test("auto is not given while no voice is there to show it; ask is", async () => {
+test("an auto that waits is forgotten when the voice is gone, for the owner may take it back now; an ask is not", async () => {
   const x = make({ threads: [shell("billing", { ...ASK, ...RUNNING }), shell("search", { ...AUTO, ...RUNNING })] });
   x.c.focus("search");
   x.c.settings(undefined, undefined, "ask");
@@ -663,8 +664,73 @@ test("auto is not given while no voice is there to show it; ask is", async () =>
   x.update(shell("search", AUTO));
   await later();
   expect(x.did(SET).map((c) => [c.threadId, c.runtimeMode])).toEqual([["search", "auto-accept-edits"]]);
-  x.c.resend();
-  await until(() => x.last("agent").mode === "auto");
+  expect(x.c.resend()[0]).toMatchObject({ t: "agent", mode: "ask" });
+  expect((x.c.resend()[0] as any).nextMode).toBeUndefined();
+  x.update(shell("billing", { ...ASK, title: "later" }));
+  await later();
+  expect(x.did(SET).length).toBe(1);
+  expect(x.last("agent").mode).toBe("ask");
+});
+
+test("ask is sent even to a session that seems to ask: an earlier auto may still be on its way", async () => {
+  const x = make({ threads: [shell("billing", { runtimeMode: "approval-required" })] });
+  x.c.focus("billing");
+  x.fail = new RpcLostError("no answer");
+  x.c.settings(undefined, undefined, "auto");
+  await until(() => x.last("agent").nextMode === "auto");
+  x.fail = null;
+  x.c.settings(undefined, undefined, "ask");
+  await later();
+  // its own way of asking, which is stricter than ours
+  expect(x.did(SET).map((c) => c.runtimeMode)).toEqual(["auto", "approval-required"]);
+  expect(x.saves.at(-1)?.asks).toBeUndefined();
+  x.update(shell("billing", { runtimeMode: "approval-required" }));
+  await later();
+  expect(x.did(SET).length).toBe(2);
+});
+
+test("a definite no after an unanswered auto ends it: nothing is asked for in circles", async () => {
+  const x = make({ threads: [shell("billing", { runtimeMode: "approval-required" })] });
+  x.c.focus("billing");
+  x.fail = new RpcLostError("no answer");
+  x.c.settings(undefined, undefined, "auto");
+  await until(() => x.last("agent").nextMode === "auto");
+  x.fail = "limits threads";
+  x.c.settings(undefined, undefined, "ask");
+  await later();
+  expect(x.did(SET).length).toBe(2);
+  expect(x.last("agent").nextMode).toBeUndefined();
+});
+
+test("ask holds for a session that is archived and comes back", async () => {
+  const x = make({ threads: [shell("billing", { ...AUTO, ...RUNNING })] });
+  x.c.focus("billing");
+  x.c.settings(undefined, undefined, "ask");
+  x.cb.onShell({ kind: "threadGone", id: "billing" });
+  x.update(shell("billing", AUTO));
+  expect(x.did(SET).map((c) => c.runtimeMode)).toEqual(["auto-accept-edits"]);
+});
+
+test("after a failed launch the phone is told the mode the next words start in", async () => {
+  const x = make({ threads: [shell("billing", ASK)] });
+  x.c.focus("billing");
+  await x.c.newSession("n1");
+  x.fail = "disk full";
+  x.c.turn("o-1", "go", "normal");
+  x.c.settings(undefined, undefined, "auto");
+  await until(() => x.all("turnEnd").length > 0);
+  expect(x.last("agent")).toMatchObject({ mode: "auto" });
+  expect(x.last("agent").nextMode).toBeUndefined();
+});
+
+test("a mode for a session that is only a draft does not cost the saved focus", async () => {
+  const x = make({ threads: [shell("billing", AUTO)] });
+  x.c.focus("billing");
+  await x.c.newSession("n1");
+  x.c.settings(undefined, undefined, "ask");
+  const saved = x.saves.at(-1)!;
+  expect(saved).toEqual({ focus: "billing", followed: ["billing"] });
+  expect(make({ saved, threads: [shell("billing", AUTO)] }).last("sessions").focus).toBe("billing");
 });
 
 test("a voice that connects late gets the state, the sessions and all that waits", async () => {

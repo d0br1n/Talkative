@@ -36,6 +36,8 @@ final class RoomController {
     private var room: Room?
     private var credentials: Credentials?
     private var micOn = true
+    /// What LiveKit was last asked for in this room.
+    private var micGiven: Bool?
     /// True while the owner wants to be in the room (joined and has not chosen leave).
     private var wanted = false
     private var attempt = 0
@@ -102,6 +104,7 @@ final class RoomController {
         detachTaps()
         let r = Room(delegate: events)
         room = r
+        micGiven = nil
         set(attempt == 0 ? .connecting : .reconnecting)
         do {
             try audio.activate()
@@ -117,6 +120,7 @@ final class RoomController {
                     return
                 }
                 // Read now, not before the wait: the owner may have muted or unmuted meanwhile.
+                self.micGiven = self.micOn
                 if self.micOn {
                     self.audio.noteAppMicChange()
                     do {
@@ -140,8 +144,9 @@ final class RoomController {
         attempt = 0
         set(.connected)
         AudioManager.shared.add(localAudioRenderer: micTap)
-        // A tap while the room was not up only changed `micOn`. Nothing happens when the track already agrees.
-        setMicrophone(micOn)
+        // A tap while the room was not up only changed `micOn`. Only then: while a reconnect publishes the tracks
+        // again, LiveKit would publish a second one, which mute does not reach.
+        if micOn != micGiven { setMicrophone(micOn) }
         greet()
     }
 
@@ -246,6 +251,7 @@ final class RoomController {
     private func setMicrophone(_ on: Bool) {
         micOn = on
         guard let r = room, r.connectionState == .connected else { return }
+        micGiven = on
         audio.noteAppMicChange()
         Task { [weak self] in
             do {

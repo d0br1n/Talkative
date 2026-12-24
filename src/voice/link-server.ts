@@ -105,8 +105,12 @@ export class LinkServer {
       clearTimeout(ws.data.timer);
       const old = this.agent;
       this.agent = ws;
-      if (old) old.close(4003, "replaced");
-      else this.connCb(true);
+      if (old) {
+        // whatever went into the old one may never have arrived
+        old.close(4003, "replaced");
+        this.connCb(false);
+      }
+      this.connCb(true);
       ws.send(encodeLink({ t: "welcome", version: LINK_VERSION }));
       return;
     }

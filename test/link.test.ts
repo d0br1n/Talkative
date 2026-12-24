@@ -142,7 +142,7 @@ describe("messages", () => {
     expect(wsCount()).toBe(made);
     expect(a.states).toEqual(["up", "down"]);
     expect(b.states).toEqual(["up"]);
-    expect(conn).toEqual([true]);
+    expect(conn).toEqual([true, false, true]);
     expect(errs()).toContain("replaced by a newer agent; not reconnecting");
     expect(s.send({ t: "interrupt" })).toBe(true);
     await until(() => b.got.length >= 1);

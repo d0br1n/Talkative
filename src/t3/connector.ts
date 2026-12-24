@@ -74,6 +74,8 @@ export class Connector implements AgentHost {
   private state: Extract<AgentToVoice, { t: "agent" }> = { t: "agent", state: "starting", backend: "t3" };
   private up = false;
   private focusId: string | null;
+  /** the last one T3 Code knew */
+  private savedFocus: string | null;
   private draft: Draft | null = null;
   /** shown as a session until T3 Code lists it */
   private placeholder: Draft | null = null;
@@ -119,7 +121,7 @@ export class Connector implements AgentHost {
   private newsHere = false;
 
   constructor(private readonly o: ConnectorOptions) {
-    this.focusId = o.saved.focus;
+    this.focusId = this.savedFocus = o.saved.focus;
     this.followed = new Set(o.saved.followed);
     for (const [id, mode] of Object.entries(o.saved.asks ?? {})) this.wishes.set(id, mode);
     this.client = o.client({
@@ -132,7 +134,8 @@ export class Connector implements AgentHost {
       },
       onShell: (item) => {
         this.dir.apply(item);
-        if (item.kind === "threadGone") this.forget(item.id);
+        // it may only be archived: to be asked again holds if it comes back
+        if (item.kind === "threadGone" && this.wishes.get(item.id) === "auto") this.forget(item.id);
         if (this.up) this.changed(item.kind === "thread" ? [item.thread.id] : undefined);
       },
     });
@@ -155,6 +158,10 @@ export class Connector implements AgentHost {
   linkDown(): void {
     this.linked = false;
     this.transcript?.takeBack();
+    // the owner can take an auto back now without a word reaching us
+    for (const [id, mode] of this.wishes) if (mode === "auto") this.wishes.delete(id);
+    const { nextMode, ...state } = this.state;
+    if (nextMode === "auto") this.state = state;
   }
 
   got(what: string): void {
@@ -170,7 +177,6 @@ export class Connector implements AgentHost {
       queueMicrotask(() => {
         this.transcript?.reopen();
         if (this.transcript && this.focusId) this.follow(this.focusId, this.transcript);
-        for (const id of this.wishes.keys()) this.grant(id);
       });
     }
     const out: AgentToVoice[] = [this.state];
@@ -355,8 +361,11 @@ export class Connector implements AgentHost {
       return this.agent(true);
     }
     if (from === this.draft) this.draft.mode = mode;
-    this.wishes.set(from.id, mode);
-    this.save();
+    // a draft T3 Code has never seen starts in it
+    if (from !== this.draft || this.draft.lost) {
+      this.wishes.set(from.id, mode);
+      this.save();
+    }
     if (!this.up) {
       // the phone goes on showing the session as it was, but no longer an auto to come
       const { nextMode, ...state } = this.state;
@@ -380,30 +389,38 @@ export class Connector implements AgentHost {
   }
 
   /**
-   * Give a session the mode the owner chose. If its agent is at work, its next change tries again. Auto also waits
-   * for a voice, or the owner would go on seeing a session that asks. True when it was asked for.
+   * Give a session the mode the owner chose. If its agent is at work, its next change tries again. To be asked is
+   * done only once T3 Code says so: that a session seems to ask proves nothing while an earlier auto may be on its
+   * way. True when it was asked for.
    */
   private grant(id: string): boolean {
     if (this.changing.has(id)) return true; // the one under way looks again
     const next = (): string | undefined => {
       const [wish, t] = [this.wishes.get(id), this.dir.threads.get(id)];
       if (wish === undefined || !t) return undefined;
-      // done, whatever happens to the mode after this
-      if (MODE.get(wish) === MODE.get(t.mode)) return void this.forget(id);
-      return t.live || (wish === "auto" && !this.linked) ? undefined : wish;
+      const has = MODE.get(wish) === MODE.get(t.mode);
+      if (has && wish === "auto") return void this.forget(id);
+      return t.live ? undefined : has ? t.mode : wish;
     };
     if (!this.up || next() === undefined) return false;
     this.changing.add(id);
     void (async () => {
       for (let mode = next(); mode !== undefined; mode = next()) {
+        const wish = this.wishes.get(id);
+        const changed = () => this.wishes.get(id) !== wish;
+        const again = () => {
+          if (changed()) throw new RpcLostError("the owner chose another mode");
+          return {};
+        };
         try {
-          await this.client.command({ type: "thread.runtime-mode.set", threadId: id, runtimeMode: mode });
+          await this.client.command({ type: "thread.runtime-mode.set", threadId: id, runtimeMode: mode }, undefined, again);
           const t = this.dir.threads.get(id);
           if (t) t.mode = mode;
+          if (!changed()) this.forget(id);
         } catch (e) {
           const why = (e as Error).message;
+          if (changed() && this.up) continue;
           if (e instanceof RpcLostError || NOT_NOW.test(why) || this.dir.threads.get(id)?.live) break; // the wish stays
-          if (this.wishes.get(id) !== mode) continue;
           this.forget(id);
           this.notice(`T3 Code didn't change the mode: ${why}`);
         }
@@ -473,14 +490,14 @@ export class Connector implements AgentHost {
   }
 
   private setFocus(id: string | null): void {
-    this.focusId = id;
+    this.focusId = this.savedFocus = id;
     if (id) this.followed.add(id);
     this.save();
   }
 
   private save(): void {
     const asks = [...this.wishes].filter(([, mode]) => MODE.get(mode) === "ask");
-    this.o.save({ focus: this.focusId, followed: [...this.followed], ...(asks.length ? { asks: Object.fromEntries(asks) } : {}) });
+    this.o.save({ focus: this.savedFocus, followed: [...this.followed], ...(asks.length ? { asks: Object.fromEntries(asks) } : {}) });
   }
 
   private enter(id: string, expected?: { messageId: string; turnId: string }): void {
@@ -564,7 +581,11 @@ export class Connector implements AgentHost {
     let failed: Error | null = null;
     try {
       const title = oneLine(first.text, 60);
-      await this.client.launch({ threadId: d.id, messageId, projectId: d.projectId, title, model: d.model, mode: d.mode, text: spoken(first.text, first.v) });
+      await this.client.launch({ threadId: d.id, messageId, projectId: d.projectId, title, model: d.model, mode: d.mode, text: spoken(first.text, first.v) }, () => {
+        // T3 Code never got it: a choice to be asked counts from the start, an auto only after the first work
+        const wish = this.wishes.get(d.id);
+        return wish && wish !== "auto" ? wish : d.mode;
+      });
     } catch (e) {
       failed = e as Error;
     }
@@ -578,8 +599,10 @@ export class Connector implements AgentHost {
       if (!here) return;
       // the next words try again, unless it turns out that this did reach T3 Code
       d.mode = this.wishes.get(d.id) ?? d.mode;
+      if (!lost) this.forget(d.id);
       this.draft = lost ? { ...d, lost: messageId } : d;
-      return this.adopt();
+      this.adopt();
+      return this.agent();
     }
     if (here) this.enter(d.id, { messageId, turnId: launch.first ?? this.agentTurn() });
     else this.leftBehind(d.id);

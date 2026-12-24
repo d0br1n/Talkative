@@ -699,12 +699,36 @@ describe("auto mode", () => {
       r.agentSays({ t: "agent", state: "starting", backend: "t3" });
       expect(r.agent.sent).toEqual([]);
       r.agentSays({ ...AGENT, mode: was }, { ...AGENT, mode: was });
-      expect(r.agent.sent).toEqual(mode === "ask" ? [{ t: "settings", mode: "ask" }] : []);
+      expect(r.agent.sent).toEqual(mode === "ask" ? [{ t: "settings", mode: "ask", id: "ask-1" }] : []);
     }
   });
 
+  test("a session that seems to ask is no proof that the agent side has the choice", async () => {
+    const r = await on();
+    r.agentSays({ ...AGENT, mode: "ask", nextMode: "auto" });
+    r.conv.onPhone({ t: "settings", mode: "ask" });
+    r.agentSays({ ...AGENT, mode: "ask" });
+    r.conv.onAgentConnection(false);
+    r.agent.sent = [];
+    r.conv.onAgentConnection(true);
+    r.agentSays({ ...AGENT, mode: "ask" });
+    expect(r.agent.sent).toEqual([{ t: "settings", mode: "ask", id: "ask-1" }]);
+  });
+
+  test("ask goes out before the first words on a new link", async () => {
+    const r = await on();
+    r.agentSays({ ...AGENT, mode: "auto" });
+    r.conv.onPhone({ t: "settings", mode: "ask" });
+    r.conv.onAgentConnection(false);
+    r.agent.sent = [];
+    r.conv.onAgentConnection(true);
+    r.said("Run the tests");
+    r.agentSays({ ...AGENT, mode: "auto" });
+    expect(r.agent.sent.map((m) => m.t)).toEqual(["settings", "turn"]);
+  });
+
   test("ask is not asked for again once the agent side has it, for another session, or after auto", async () => {
-    const has = (r: Awaited<ReturnType<typeof on>>) => r.agentSays({ ...AGENT, mode: "auto", nextMode: "ask" });
+    const has = (r: Awaited<ReturnType<typeof on>>) => r.agentSays({ t: "got", turnId: "ask-1" });
     const moves = (r: Awaited<ReturnType<typeof on>>) => r.sessions("notes");
     const auto = (r: Awaited<ReturnType<typeof on>>) => r.conv.onPhone({ t: "settings", mode: "auto" });
     for (const then of [has, moves, auto]) {

@@ -78,7 +78,7 @@ export const DECIDE_NOT_SENT = "Not connected to the agent; your answer wasn't s
 /** Sent to the phone when a settings change cannot reach the agent. */
 export const SETTINGS_NOT_SENT = "Not connected to the agent; the change wasn't made.";
 /** The same when the owner wants to be asked again: that is not given up. */
-export const ASK_NOT_SENT = "Not connected to the agent; the session goes back to asking once it is.";
+export const ASK_NOT_SENT = "Not connected to the agent; asking is turned on again once it is.";
 
 /** Sent to the phone when the microphone went off before the end of what was being said. */
 export const MUTED = "Muted before the end of your turn, so your last words weren't sent.";
@@ -99,9 +99,10 @@ export class VoiceConversation {
   /** The focused session's, as the agent side last said; none without sessions. */
   private mode: Mode | undefined;
   private nextMode: ModeChoice | undefined;
-  /** The owner chose to be asked, and the agent side has not said that it has that. */
-  private wantsAsk = false;
-  /** ... and may never have got it: the link was down, or dropped since. */
+  /** The owner chose to be asked: the id of that choice, until the agent side says it has it. */
+  private ask: string | null = null;
+  private asks = 0;
+  /** The last link may have lost it. */
   private askAgain = false;
 
   private readonly turns = new Map<string, Turn>();
@@ -326,10 +327,17 @@ export class VoiceConversation {
       const m: VoiceToAgent = {
         t: "settings", ...(model !== undefined && { model }), ...(effort !== undefined && { effort }), ...(mode !== undefined && { mode }),
       };
-      if (mode !== undefined) this.wantsAsk = mode === "ask";
+      if (mode !== undefined) this.ask = mode === "ask" ? `ask-${++this.asks}` : null;
+      if (mode === "ask") m.id = this.ask!;
       if (!this.linkUp || !this.o.agent.send(m)) this.o.phone.send({ t: "error", text: mode === "ask" ? ASK_NOT_SENT : SETTINGS_NOT_SENT });
     }
     this.sendSettings();
+  }
+
+  /** The choice to be asked that the last link may have lost goes out once on this one, before any words. */
+  private askIfNeeded(): void {
+    if (this.ask !== null && this.askAgain) this.o.agent.send({ t: "settings", mode: "ask", id: this.ask });
+    this.askAgain = false;
   }
 
   private sendSettings(): void {
@@ -372,6 +380,7 @@ export class VoiceConversation {
   private sendTurn(text: string, to: { session?: string; question?: string } = {}): void {
     const turnId = `${this.o.turnPrefix ?? "o"}-${this.sentTurns + 1}`;
     const down = this.down();
+    if (!down) this.askIfNeeded();
     if (down || !this.o.agent.send({ t: "turn", turnId, text, verbosity: this.verbosity, ...to })) {
       const line = down ?? LINES.notConnected;
       if (to.session === undefined) this.say(line);
@@ -421,7 +430,7 @@ export class VoiceConversation {
     if (up) {
       // not ready yet: the agent's state, sent on every welcome, says what it is (and whether it is back)
       this.agentPhase.linkUp(this.everUp ? "drop" : "first");
-      this.askAgain = this.wantsAsk;
+      this.askAgain = true;
       this.everUp = true;
       this.status();
       return;
@@ -451,6 +460,7 @@ export class VoiceConversation {
       case "got":
         clearTimeout(this.unsure.get(m.turnId));
         this.unsure.delete(m.turnId);
+        if (m.turnId === this.ask) this.ask = null;
         return;
       case "turnStart": {
         // a stop may have silenced it before its start arrived
@@ -571,11 +581,7 @@ export class VoiceConversation {
     const moded = m.mode !== this.mode || m.nextMode !== this.nextMode;
     this.mode = m.mode;
     this.nextMode = m.nextMode;
-    if (m.mode !== undefined) {
-      if ((m.nextMode ?? m.mode) === "ask") this.wantsAsk = false;
-      else if (this.wantsAsk && this.askAgain) this.o.agent.send({ t: "settings", mode: "ask" });
-      this.askAgain = false;
-    }
+    if (m.mode !== undefined) this.askIfNeeded();
     if (state === "starting" && !this.t3) {
       // a fresh host starts with its configured values: bring it to the ones in force, and its
       // restart for them is not announced
@@ -815,7 +821,7 @@ export class VoiceConversation {
     for (const id of this.ownerTurns) this.turn(id);
     for (const turn of this.turns.values()) if (focus === null || turn.session !== focus) turn.silenced = true;
     this.replies.asking = false;
-    this.wantsAsk = false; // it was for the other one
+    this.ask = null; // it was for the other one
   }
 
   private status(force = false): void {
