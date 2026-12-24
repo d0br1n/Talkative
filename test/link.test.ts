@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Coordinator } from "../src/agent/coordinator";
-import { connectAgent, defaultBackoff, LinkClient } from "../src/agent/link-client";
+import { connectAgent, defaultBackoff, LinkClient, type AgentHost } from "../src/agent/link-client";
 import { LINK_VERSION, type AgentToVoice, type VoiceToAgent } from "../src/shared/link";
 import { LinkServer } from "../src/voice/link-server";
 import { fakeSpawn, has, until } from "./agent/helpers";
+import { rig, session, settle } from "./voice/harness";
 
 const SECRET = "s3cret-value";
 const servers: LinkServer[] = [];
@@ -281,6 +282,53 @@ describe("coordinator over the link", () => {
   });
 });
 
+describe("sessions over the link", () => {
+  /** An agent host with two sessions, which does as it is told. */
+  function host(send: (m: AgentToVoice) => void) {
+    const calls: unknown[][] = [];
+    const list = [session("login", "Fix login"), session("notes", "Write release notes")];
+    let focus = "login";
+    const sessions = (): AgentToVoice => ({ t: "sessions", sessions: list, focus, projects: ["shop"], harnesses: ["Claude"] });
+    const h: AgentHost = {
+      turn: (id, text) => void calls.push(["turn", focus, id, text]),
+      interrupt: () => void calls.push(["interrupt"]),
+      newConversation: () => void calls.push(["newConversation"]),
+      settings: () => {},
+      decide: (id, allow) => void calls.push(["decide", id, allow]),
+      focus: (id) => {
+        calls.push(["focus", id]);
+        focus = id;
+        send(sessions());
+      },
+      newSession: (id, project, harness) => void calls.push(["newSession", id, project, harness]),
+      resend: () => [{ t: "agent", state: "ready", backend: "t3" }, sessions()],
+    };
+    return { h, calls };
+  }
+
+  test("the welcome turns session mode on; a switch and the words after it reach the new session", async () => {
+    const { s } = await server();
+    const r = rig({ connected: false, agent: s });
+    s.onMessage((m) => r.conv.onAgent(m));
+    s.onConnection((up) => r.conv.onAgentConnection(up));
+    r.conv.onPhone({ t: "hello", protocol: 2 });
+    const { c } = client(s.port);
+    const { h, calls } = host((m) => c.send(m));
+    connectAgent(h, c);
+    c.start();
+    await until(() => r.phone.of("sessions").length > 0);
+    r.conv.onPhone({ t: "said", text: "switch to release notes" });
+    r.conv.onPhone({ t: "said", text: "add a heading" });
+    await until(() => calls.length >= 2);
+    r.conv.onPhone({ t: "said", text: "new session in shop with claude" });
+    await until(() => calls.length >= 3);
+    expect(calls).toEqual([["focus", "notes"], ["turn", "notes", "o-1", "add a heading"], ["newSession", expect.any(String), "shop", "Claude"]]);
+    await settle();
+    expect(r.spoken()[0]).toBe("You're talking to Fix login, on Claude.");
+    expect(r.phone.last("sessions")?.focus).toBe("notes");
+  });
+});
+
 describe("final review fixes", () => {
   test("a voice that comes back while the coordinator is crashed is told so on the welcome", async () => {
     const first = await server();
@@ -304,7 +352,7 @@ describe("final review fixes", () => {
     const second = await server(port);
     await until(() => second.got.length >= 1);
     await new Promise((r) => setTimeout(r, 100));
-    expect(second.got).toEqual([{ t: "agent", state: "crashed", detail: "error: login expired", model: "sonnet", effort: "default" }]);
+    expect(second.got).toEqual([{ t: "agent", state: "crashed", detail: "error: login expired", model: "sonnet", effort: "default", backend: "claude" }]);
     expect(errs()).toContain("claude exited with code 1");
   });
 
@@ -351,4 +399,17 @@ describe("final review fixes", () => {
       fake.stop(true);
     }
   });
+});
+
+test("what is noticed while the voice was away comes after the list of sessions", async () => {
+  const c = client(1);
+  const first: AgentToVoice[] = [{ t: "agent", state: "ready", backend: "t3" }, { t: "sessions", sessions: [], focus: null, projects: [], harnesses: [] }];
+  connectAgent({ turn() {}, interrupt() {}, newConversation() {}, settings() {}, decide() {}, resend: () => first } satisfies AgentHost, c.c);
+  c.c.send({ t: "notice", text: "Billing needs something you can only give in T3 Code." });
+  c.c.send({ t: "delta", turnId: "agent-1", block: 0, text: "not kept" });
+  const s = await server();
+  (c.c as any).o.url = `ws://127.0.0.1:${s.s.port}`;
+  c.c.start();
+  await until(() => s.got.length >= 3);
+  expect(s.got.map((m) => m.t)).toEqual(["agent", "sessions", "notice"]);
 });

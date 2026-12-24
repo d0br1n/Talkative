@@ -12,7 +12,7 @@ function isPath(token: string): boolean {
 }
 
 /** A token that is part of a path or a command: a path, a backslash or backtick, or a `--flag`. */
-function isCodeToken(token: string): boolean {
+export function isCodeToken(token: string): boolean {
   return isPath(token) || /[\\`]/.test(token) || token.startsWith("--");
 }
 

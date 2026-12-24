@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { flag, UsageError } from "./cli";
 import { codePath, homeDir, initConfig, loadConfig } from "./config";
 
-const USAGE = "usage: bun src/main.ts <init --bind <ip> --project <dir> [--force] | livekit | voice | agent | code>";
+const USAGE = "usage: bun src/main.ts <init --bind <ip> --project <dir> [--force] | livekit | voice | agent | code |\n                         t3 --url <url> [--mode <mode>] | t3 --off>";
 
 async function main(): Promise<number> {
   const [command, ...rest] = process.argv.slice(2);
@@ -31,6 +31,10 @@ async function main(): Promise<number> {
     case "agent": {
       const { runAgent } = await import("./agent/service");
       return await runAgent(loadConfig());
+    }
+    case "t3": {
+      const { setupT3 } = await import("./t3/setup");
+      return await setupT3(rest);
     }
     case "code": {
       let code = "";

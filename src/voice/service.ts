@@ -41,7 +41,7 @@ export function runVoice(config: Config): Promise<number> {
 
     const conversation = new VoiceConversation({
       stt: worker, tts: worker, speaker: room.speaker, phone: room.phone, agent: link, verbosity: v.verbosity,
-      model: config.agent.model, effort: config.agent.effort,
+      model: config.agent.model, effort: config.agent.effort, turnPrefix: `o-${Date.now().toString(36)}`,
       phoneLog: new PhoneLog({ path: join(homeDir(), "phone.log") }),
       approvalTimeoutMs: /^\d+$/.test(process.env.TALKATIVE_APPROVAL_TIMEOUT_MS ?? "") ? Number(process.env.TALKATIVE_APPROVAL_TIMEOUT_MS) : undefined,
     });

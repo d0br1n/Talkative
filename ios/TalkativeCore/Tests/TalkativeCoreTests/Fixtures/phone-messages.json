@@ -11,10 +11,18 @@
     "{\"t\":\"error\",\"text\":\"bad\"}",
     "{\"t\":\"settings\",\"verbosity\":\"normal\",\"model\":\"sonnet\",\"effort\":\"default\"}",
     "{\"t\":\"approval\",\"id\":\"p\",\"tool\":\"Bash\",\"summary\":\"s\",\"detail\":\"{}\",\"expiresAt\":1700000000000}",
-    "{\"t\":\"approvalDone\",\"id\":\"p\",\"allow\":false,\"by\":\"owner\"}"
+    "{\"t\":\"approval\",\"id\":\"p\",\"tool\":\"Bash\",\"summary\":\"s\",\"detail\":\"{}\",\"expiresAt\":1700000000000,\"session\":\"Fix the ear\"}",
+    "{\"t\":\"approval\",\"id\":\"p\",\"tool\":\"Bash\",\"summary\":\"s\",\"detail\":\"{}\",\"session\":\"Fix the ear\"}",
+    "{\"t\":\"approval\",\"id\":\"p\",\"tool\":\"Bash\",\"summary\":\"s\",\"detail\":\"{}\"}",
+    "{\"t\":\"approvalDone\",\"id\":\"p\",\"allow\":false,\"by\":\"owner\"}",
+    "{\"t\":\"sessions\",\"sessions\":[{\"id\":\"s0\",\"title\":\"Fix the \\\"needsApproval\\\" café\",\"project\":\"talkative\",\"harness\":\"Codex\",\"state\":\"needsApproval\",\"followed\":true},{\"id\":\"s1\",\"title\":\"Fix the \\\"needsAnswer\\\" café\",\"project\":\"talkative\",\"harness\":\"Claude\",\"state\":\"needsAnswer\",\"followed\":false},{\"id\":\"s2\",\"title\":\"Fix the \\\"working\\\" café\",\"project\":\"talkative\",\"harness\":\"Claude\",\"state\":\"working\",\"followed\":true},{\"id\":\"s3\",\"title\":\"Fix the \\\"failed\\\" café\",\"project\":\"talkative\",\"harness\":\"Claude\",\"state\":\"failed\",\"followed\":false},{\"id\":\"s4\",\"title\":\"Fix the \\\"idle\\\" café\",\"project\":\"talkative\",\"harness\":\"Claude\",\"state\":\"idle\",\"followed\":true}],\"focus\":\"s0\"}",
+    "{\"t\":\"sessions\",\"sessions\":[{\"id\":\"s1\",\"title\":\"Fix the \\\"needsAnswer\\\" café\",\"project\":\"talkative\",\"harness\":\"Claude\",\"state\":\"needsAnswer\",\"followed\":false}],\"focus\":null}",
+    "{\"t\":\"sessions\",\"sessions\":[],\"focus\":null}",
+    "{\"t\":\"approval\",\"id\":\"p\",\"tool\":\"Run\",\"summary\":\"Run: git commit -m \\\"�\",\"detail\":\"�\",\"session\":\"�\"}",
+    "{\"t\":\"sessions\",\"sessions\":[{\"id\":\"s4\",\"title\":\"Ship it �\",\"project\":\"talkative\",\"harness\":\"Claude\",\"state\":\"idle\",\"followed\":true}],\"focus\":null}"
   ],
   "fromPhone": [
-    "{\"t\":\"hello\",\"protocol\":1}",
+    "{\"t\":\"hello\",\"protocol\":2}",
     "{\"t\":\"mic\",\"on\":true}",
     "{\"t\":\"audio\",\"on\":false}",
     "{\"t\":\"said\",\"text\":\"hello\"}",
@@ -26,7 +34,8 @@
     "{\"t\":\"command\",\"name\":\"new conversation\"}",
     "{\"t\":\"command\",\"name\":\"quiet\"}",
     "{\"t\":\"log\",\"level\":\"info\",\"text\":\"connected\"}",
-    "{\"t\":\"log\",\"level\":\"error\",\"text\":\"mic failed\"}"
+    "{\"t\":\"log\",\"level\":\"error\",\"text\":\"mic failed\"}",
+    "{\"t\":\"focus\",\"id\":\"s1\"}"
   ],
   "bad": [
     {
@@ -72,6 +81,62 @@
     {
       "dir": "fromPhone",
       "json": "{\"t\":\"log\",\"level\":\"debug\",\"text\":\"x\"}"
+    },
+    {
+      "dir": "toPhone",
+      "json": "{\"t\":\"approval\",\"id\":\"p\",\"tool\":\"Bash\",\"summary\":\"s\",\"detail\":\"{}\",\"expiresAt\":\"soon\"}"
+    },
+    {
+      "dir": "toPhone",
+      "json": "{\"t\":\"approval\",\"id\":\"p\",\"tool\":\"Bash\",\"summary\":\"s\",\"detail\":\"{}\",\"expiresAt\":null}"
+    },
+    {
+      "dir": "toPhone",
+      "json": "{\"t\":\"approval\",\"id\":\"p\",\"tool\":\"Bash\",\"summary\":\"s\",\"detail\":\"{}\",\"session\":5}"
+    },
+    {
+      "dir": "toPhone",
+      "json": "{\"t\":\"sessions\",\"sessions\":[]}"
+    },
+    {
+      "dir": "toPhone",
+      "json": "{\"t\":\"sessions\",\"sessions\":[],\"focus\":5}"
+    },
+    {
+      "dir": "toPhone",
+      "json": "{\"t\":\"sessions\",\"focus\":null}"
+    },
+    {
+      "dir": "toPhone",
+      "json": "{\"t\":\"sessions\",\"sessions\":{},\"focus\":null}"
+    },
+    {
+      "dir": "toPhone",
+      "json": "{\"t\":\"sessions\",\"sessions\":[\"a\"],\"focus\":null}"
+    },
+    {
+      "dir": "toPhone",
+      "json": "{\"t\":\"sessions\",\"sessions\":[{\"id\":\"s4\",\"title\":\"Fix the \\\"idle\\\" café\",\"project\":\"talkative\",\"harness\":\"Claude\",\"state\":\"idle\"}],\"focus\":null}"
+    },
+    {
+      "dir": "toPhone",
+      "json": "{\"t\":\"sessions\",\"sessions\":[{\"id\":\"s4\",\"title\":\"Fix the \\\"idle\\\" café\",\"project\":\"talkative\",\"harness\":\"Claude\",\"state\":\"idle\",\"followed\":1}],\"focus\":null}"
+    },
+    {
+      "dir": "toPhone",
+      "json": "{\"t\":\"sessions\",\"sessions\":[{\"id\":\"s4\",\"title\":null,\"project\":\"talkative\",\"harness\":\"Claude\",\"state\":\"idle\",\"followed\":true}],\"focus\":null}"
+    },
+    {
+      "dir": "toPhone",
+      "json": "{\"t\":\"sessions\",\"sessions\":[{\"id\":\"s4\",\"title\":\"Fix the \\\"idle\\\" café\",\"project\":\"talkative\",\"harness\":\"Claude\",\"state\":5,\"followed\":true}],\"focus\":null}"
+    },
+    {
+      "dir": "fromPhone",
+      "json": "{\"t\":\"focus\"}"
+    },
+    {
+      "dir": "fromPhone",
+      "json": "{\"t\":\"focus\",\"id\":3}"
     }
   ]
 }

@@ -16,3 +16,9 @@ describe("matchCommand", () => {
     expect(matchCommand("...")).toBeNull();
   });
 });
+
+test("a misheard stop still stops, unless it can be an answer", () => {
+  expect(matchCommand("Top.")).toBe("stop");
+  expect(matchCommand("Top.", true)).toBeNull();
+  expect(matchCommand("top level summary")).toBeNull();
+});

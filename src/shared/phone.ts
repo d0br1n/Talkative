@@ -1,7 +1,8 @@
-import type { Effort, Verbosity } from "./link";
+import { SESSION, type Effort, type SessionInfo, type Verbosity } from "./link";
 import { parseMessage, type FieldSpec } from "./validate";
 
-export const PHONE_PROTOCOL = 1;
+/** 2 adds `sessions`, `focus` and approvals without a deadline. The voice still serves a phone that says 1. */
+export const PHONE_PROTOCOL = 2;
 /** Largest data-channel message we will send, from sidetone. */
 export const MAX_PHONE_MESSAGE_BYTES = 60000;
 
@@ -23,9 +24,11 @@ export type ToPhone =
   | { t: "error"; text: string }
   /** The settings in force, sent on join and after every phone `settings`. */
   | { t: "settings"; verbosity: Verbosity; model: string; effort: Effort }
-  /** `expiresAt` is epoch milliseconds. */
-  | { t: "approval"; id: string; tool: string; summary: string; detail: string; expiresAt: number }
-  | { t: "approvalDone"; id: string; allow: boolean; by: "owner" | "timeout" };
+  /** `expiresAt` is epoch milliseconds; without it the approval waits until it is answered. `session` is its session's title. */
+  | { t: "approval"; id: string; tool: string; summary: string; detail: string; expiresAt?: number; session?: string }
+  | { t: "approvalDone"; id: string; allow: boolean; by: "owner" | "timeout" }
+  /** Protocol 2: every session and the focused one. Never sent in the single-Claude mode. */
+  | { t: "sessions"; sessions: SessionInfo[]; focus: string | null };
 
 export type FromPhone =
   | { t: "hello"; protocol: number }
@@ -36,7 +39,8 @@ export type FromPhone =
   | { t: "decide"; id: string; allow: boolean }
   | { t: "settings"; verbosity?: Verbosity; model?: PhoneModel; effort?: Effort }
   | { t: "command"; name: (typeof COMMANDS)[number] }
-  | { t: "log"; level: "info" | "error"; text: string };
+  | { t: "log"; level: "info" | "error"; text: string }
+  | { t: "focus"; id: string };
 
 export class PhoneProtocolError extends Error {
   constructor(message: string) {
@@ -56,8 +60,9 @@ const TO_PHONE: Record<string, FieldSpec> = {
   status: { agent: ["ready", "restarting", "down"], thinking: "boolean", jobs: "number", audio: "boolean" },
   error: { text: "string" },
   settings: { verbosity: VERBOSITY, model: "string", effort: EFFORT },
-  approval: { id: "string", tool: "string", summary: "string", detail: "string", expiresAt: "number" },
+  approval: { id: "string", tool: "string", summary: "string", detail: "string", "expiresAt?": "number", "session?": "string" },
   approvalDone: { id: "string", allow: "boolean", by: ["owner", "timeout"] },
+  sessions: { sessions: { each: SESSION }, focus: "string?" },
 };
 
 const FROM_PHONE: Record<FromPhone["t"], FieldSpec> = {
@@ -69,14 +74,18 @@ const FROM_PHONE: Record<FromPhone["t"], FieldSpec> = {
   settings: { "verbosity?": VERBOSITY, "model?": PHONE_MODELS, "effort?": EFFORT },
   command: { name: COMMANDS },
   log: { level: ["info", "error"], text: "string" },
+  focus: { id: "string" },
 };
 
 const fail = (msg: string): never => {
   throw new PhoneProtocolError(msg);
 };
 
+/** A string cut through an emoji ends in half of it, and Swift drops a whole message that has one. */
+const wellFormed = (_key: string, v: unknown): unknown => (typeof v === "string" ? v.toWellFormed() : v);
+
 export function encodePhone(m: ToPhone | FromPhone): string {
-  const s = JSON.stringify(m);
+  const s = JSON.stringify(m, wellFormed);
   if (new TextEncoder().encode(s).length > MAX_PHONE_MESSAGE_BYTES) {
     throw new PhoneProtocolError(`message exceeds ${MAX_PHONE_MESSAGE_BYTES} bytes`);
   }

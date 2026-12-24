@@ -46,6 +46,10 @@ export class Mouth {
   private playing = false;
   /** a sentence taken off the queue and not yet finished, in this generation */
   private active = false;
+  /** the turn of the sentence being made, until it plays */
+  private making: string | null = null;
+  /** the turn of the sentence being made or played */
+  private current: string | null = null;
   private speaking = false;
   /** bumped by every stop, so a sentence made or played before it is not carried on after */
   private generation = 0;
@@ -65,6 +69,7 @@ export class Mouth {
     this.generation++;
     this.queue = [];
     this.active = false;
+    this.making = this.current = null;
     this.o.speaker.stop();
     this.setSpeaking(false);
   }
@@ -74,6 +79,21 @@ export class Mouth {
     return this.active || this.queue.length > 0;
   }
 
+  /** Whether a sentence of this turn has yet to start playing. */
+  coming(turnId: string): boolean {
+    return this.making === turnId || this.queue.some((q) => q.turnId === turnId);
+  }
+
+  /** Whether it makes, plays or queues anything of a turn like this. */
+  has(like: (turnId: string) => boolean): boolean {
+    return (this.current !== null && like(this.current)) || this.queue.some((q) => like(q.turnId));
+  }
+
+  /** Take back what is still queued of a turn. */
+  forget(turnId: string): void {
+    this.queue = this.queue.filter((q) => q.turnId !== turnId);
+  }
+
   private async pump(): Promise<void> {
     if (this.pumping) return;
     this.pumping = true;
@@ -81,8 +101,11 @@ export class Mouth {
       for (let next = this.queue.shift(); next; next = this.queue.shift()) {
         const generation = this.generation;
         this.active = true;
+        this.making = this.current = next.turnId;
         const pcm = await this.made(next);
-        if (generation !== this.generation || !pcm) continue;
+        if (generation !== this.generation) continue;
+        this.making = null;
+        if (!pcm) continue;
         this.prefetch();
         this.playing = true;
         this.setSpeaking(true);
@@ -98,6 +121,7 @@ export class Mouth {
     } finally {
       this.pumping = false;
       this.active = false;
+      this.current = null;
       this.setSpeaking(false);
     }
   }

@@ -1,5 +1,5 @@
 // Fakes for the voice conversation: no audio device, no models, no network.
-import type { AgentToVoice, VoiceToAgent } from "../../src/shared/link.js";
+import type { AgentToVoice, SessionInfo, VoiceToAgent } from "../../src/shared/link.js";
 import type { ToPhone } from "../../src/shared/phone.js";
 import { VoiceConversation, type VoiceConversationOptions } from "../../src/voice/conversation.js";
 
@@ -61,10 +61,16 @@ export class FakeSpeaker {
 
 export class FakeAgent {
   sent: VoiceToAgent[] = [];
+  receipts: VoiceToAgent[] = [];
   up = true;
+  /** As the connector does, say at once that a turn arrived. */
+  acks = true;
+  onGot: (turnId: string) => void = () => {};
   send(m: VoiceToAgent): boolean {
     if (!this.up) return false;
-    this.sent.push(m);
+    // receipts are the link's business: what tests look at is what the owner made it send
+    (m.t === "got" ? this.receipts : this.sent).push(m);
+    if (m.t === "turn" && m.session !== undefined && this.acks) queueMicrotask(() => this.onGot(m.turnId));
     return true;
   }
   of<T extends VoiceToAgent["t"]>(t: T): Extract<VoiceToAgent, { t: T }>[] {
@@ -107,6 +113,7 @@ export function rig(o: { connected?: boolean } & Partial<VoiceConversationOption
     ...o,
     ear: { endOfTurnPauseMs: 300, ...o.ear },
   });
+  agent.onGot = (turnId) => conv.onAgent({ t: "got", turnId });
   if (o.connected ?? true) {
     conv.onAgentConnection(true);
     // what connectAgent sends on every welcome: the agent's state
@@ -135,4 +142,35 @@ export function rig(o: { connected?: boolean } & Partial<VoiceConversationOption
   };
   const spoken = () => speaker.played.map((p) => tts.textOf(p));
   return { conv, stt, tts, speaker, agent, phone, feed, talk, pause, utter, agentSays, reply, spoken };
+}
+
+/** A session as the agent side lists it. */
+export const session = (id: string, title: string, o: Partial<SessionInfo> = {}): SessionInfo =>
+  ({ id, title, project: "shop", harness: "Claude", state: "idle", followed: true, ...o });
+
+/**
+ * A rig in session mode: a protocol 2 phone in the room, T3 Code ready, and `list` with `focus` sent.
+ * What that says and sends is cleared away.
+ */
+export async function sessionRig(o: { list: SessionInfo[]; focus?: string | null; protocol?: number } & Partial<VoiceConversationOptions>) {
+  const { list, focus = null, protocol = 2, ...options } = o;
+  const r = rig({ connected: false, ...options });
+  const sessions = (to: string | null, now: SessionInfo[] = list) =>
+    r.conv.onAgent({ t: "sessions", sessions: now, focus: to, projects: ["shop", "docs"], harnesses: ["Claude", "Codex"] });
+  const said = (text: string) => r.conv.onPhone({ t: "said", text });
+  /** What was spoken since the last call. */
+  let read = 0;
+  const news = async () => {
+    await settle();
+    const all = r.spoken();
+    return all.splice(read, (read = all.length));
+  };
+  r.conv.onPhone({ t: "hello", protocol });
+  r.conv.onAgentConnection(true);
+  r.conv.onAgent({ t: "agent", state: "ready", backend: "t3" });
+  sessions(focus);
+  await news();
+  r.phone.got = [];
+  r.agent.sent = [];
+  return { ...r, sessions, said, news };
 }

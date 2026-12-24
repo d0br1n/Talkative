@@ -1,6 +1,7 @@
 // Portions adapted from crsmithdev/sidetone, Copyright (c) 2026 Chris Smith, MIT License.
 import type { AgentToVoice, Effort, Verbosity } from "../shared/link";
 import { claudeArgs, type ClaudeProcess, type Spawn } from "./claude";
+import type { AgentHost } from "./link-client";
 import { JobTracker } from "./jobs";
 import { DENIED_BY_OWNER, DENIED_BY_TIMEOUT, withVerbosity } from "./prompt";
 import { Supervisor } from "./supervisor";
@@ -35,7 +36,7 @@ function summarize(tool: string, input: Record<string, unknown>): string {
   return arg ? oneLine(`${tool}: ${arg}`) : tool;
 }
 
-export class Coordinator {
+export class Coordinator implements AgentHost {
   private readonly spawn: Spawn;
   private readonly cwd: string;
   private model: string;
@@ -110,7 +111,7 @@ export class Coordinator {
   }
 
   private setState(state: AgentState["state"], detail?: string): void {
-    this.lastState = { t: "agent", state, ...(detail ? { detail } : {}), model: this.model, effort: this.effort };
+    this.lastState = { t: "agent", state, ...(detail ? { detail } : {}), model: this.model, effort: this.effort, backend: "claude" };
     this.emit(this.lastState);
   }
 
@@ -169,6 +170,11 @@ export class Coordinator {
   pendingApprovals(): AgentToVoice[] {
     this.tick();
     return [...this.pending.values()].map((p) => p.msg);
+  }
+
+  /** The agent's state, never known from the link alone, then its pending approvals. */
+  resend(): AgentToVoice[] {
+    return [...(this.lastState ? [this.lastState] : []), ...this.pendingApprovals()];
   }
 
   /** Expire approvals whose deadline passed. Runs on a 1 s interval and lazily on every read. */

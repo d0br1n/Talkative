@@ -1,11 +1,30 @@
 // Tiny table-driven validator shared by the link and phone codecs.
 // A field spec maps a field name to its kind; a trailing "?" on the name marks it optional.
-export type Kind = "string" | "number" | "boolean" | readonly string[];
-export type FieldSpec = Record<string, Kind>;
+// `string?` is a string or null; `string[]` a list of strings; `{ each }` a list of objects of that spec.
+export type Kind = "string" | "number" | "boolean" | "string?" | "string[]" | readonly string[] | { each: FieldSpec };
+export interface FieldSpec { [field: string]: Kind }
 
 function matches(value: unknown, kind: Kind): boolean {
+  if (kind === "string?") return value === null || typeof value === "string";
+  if (kind === "string[]") return Array.isArray(value) && value.every((v) => typeof v === "string");
   if (typeof kind === "string") return typeof value === kind;
+  if ("each" in kind) return Array.isArray(value) && value.every((v) => badField(v, kind.each) === null);
   return typeof value === "string" && kind.includes(value);
+}
+
+/** What is wrong with an object against its spec, or null. */
+function badField(obj: unknown, spec: FieldSpec): string | null {
+  if (typeof obj !== "object" || obj === null || Array.isArray(obj)) return "not an object";
+  const rec = obj as Record<string, unknown>;
+  for (const [key, kind] of Object.entries(spec)) {
+    const optional = key.endsWith("?");
+    const name = optional ? key.slice(0, -1) : key;
+    const value = rec[name];
+    if (value === undefined) {
+      if (!optional) return `missing field ${name}`;
+    } else if (!matches(value, kind)) return `bad field ${name}`;
+  }
+  return null;
 }
 
 /** Parse JSON and check it against the per-`t` spec table. Returns the object or throws via `fail`. */
@@ -24,15 +43,7 @@ export function parseMessage<T>(
   const rec = obj as Record<string, unknown>;
   const spec = typeof rec.t === "string" && Object.hasOwn(table, rec.t) ? table[rec.t] : undefined;
   if (!spec) return fail(`unknown message type: ${String(rec.t)}`);
-  for (const [key, kind] of Object.entries(spec)) {
-    const optional = key.endsWith("?");
-    const name = optional ? key.slice(0, -1) : key;
-    const value = rec[name];
-    if (value === undefined) {
-      if (!optional) return fail(`${rec.t}: missing field ${name}`);
-    } else if (!matches(value, kind)) {
-      return fail(`${rec.t}: bad field ${name}`);
-    }
-  }
+  const bad = badField(rec, spec);
+  if (bad) return fail(`${rec.t}: ${bad}`);
   return rec as T;
 }

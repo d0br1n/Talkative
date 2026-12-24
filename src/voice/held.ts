@@ -38,6 +38,11 @@ export class HeldLines {
     return this.held.length > 0;
   }
 
+  /** Whether a line of this turn is held. */
+  coming(turnId: string): boolean {
+    return this.held.some((line) => line.turnId === turnId && !line.turn?.silenced);
+  }
+
   /** The owner stopped talking: say what waited for them, except what was cut meanwhile. */
   release(): void {
     for (const line of this.held.splice(0)) if (!line.turn?.silenced) this.voice(line);
@@ -45,6 +50,16 @@ export class HeldLines {
 
   clear(): void {
     this.held = [];
+  }
+
+  /** Take back what is held of a turn. */
+  forget(turnId: string): void {
+    this.held = this.held.filter((line) => line.turnId !== turnId);
+  }
+
+  /** Drop what replies said; the voice's own lines stay. */
+  dropReplies(): void {
+    this.held = this.held.filter((line) => !line.turn);
   }
 
   private voice(line: HeldLine): void {

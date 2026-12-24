@@ -12,8 +12,21 @@ export interface Config {
     python: string; stt: string; tts: string; memoryMaxMb: number;
     verbosity: Verbosity;
   };
-  agent: { voiceUrl: string; project: string; model: string; effort: Effort };
+  agent: {
+    voiceUrl: string; project: string; model: string; effort: Effort;
+    /** Set: the agent side drives the sessions of this T3 Code server instead of its own Claude. */
+    t3?: T3Settings;
+  };
 }
+
+export interface T3Settings {
+  url: string;
+  /** The permission mode of sessions started by voice. */
+  mode: T3Mode;
+}
+
+export const T3_MODES = ["approval-required", "auto-accept-edits", "auto", "full-access"] as const;
+export type T3Mode = (typeof T3_MODES)[number];
 
 /** `~/.talkative`, or `$TALKATIVE_HOME` (tests and the end-to-end run). Nothing is written outside it. */
 export function homeDir(): string {
@@ -43,6 +56,19 @@ function refuseWildcard(bind: string): void {
   if (bind === "0.0.0.0" || bind === "::" || bind === "[::]") {
     throw new Error("config: bind must be one address (a Tailscale IP or 127.0.0.1), never 0.0.0.0");
   }
+}
+
+export const t3TokenPath = (): string => join(homeDir(), "t3-token");
+export const t3StatePath = (): string => join(homeDir(), "t3-state.json");
+
+/** Point the agent side at a T3 Code server, or back at its own Claude. The rest of the config stays as it is. */
+export function setT3(t3: T3Settings | null): void {
+  loadConfig(); // refuse to rewrite a config that does not load
+  const path = join(homeDir(), "config.json");
+  const raw = JSON.parse(readFileSync(path, "utf8"));
+  if (t3) raw.agent.t3 = t3;
+  else delete raw.agent.t3;
+  writeSecretFile(path, `${JSON.stringify(raw, null, 2)}\n`);
 }
 
 export const codePath = (): string => join(homeDir(), "code");
@@ -109,6 +135,7 @@ export function loadConfig(path = join(homeDir(), "config.json")): Config {
   const r = obj(raw, "config");
   const v = obj(r.voice, "voice");
   const a = obj(r.agent, "agent");
+  const t = a.t3 === undefined ? null : obj(a.t3, "agent.t3");
   const bind = str(v, "bind", "voice");
   refuseWildcard(bind);
   return {
@@ -122,6 +149,7 @@ export function loadConfig(path = join(homeDir(), "config.json")): Config {
     agent: {
       voiceUrl: str(a, "voiceUrl", "agent"), project: str(a, "project", "agent"),
       model: str(a, "model", "agent"), effort: oneOf<Effort>(a, "effort", "agent", EFFORT),
+      ...(t ? { t3: { url: str(t, "url", "agent.t3"), mode: oneOf<T3Mode>(t, "mode", "agent.t3", [...T3_MODES]) } } : {}),
     },
   };
 }

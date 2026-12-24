@@ -37,7 +37,7 @@ describe("turns", () => {
     const { c, out, log } = make("text-turn");
     c.start();
     await until(() => has(out, { t: "agent", state: "ready" }));
-    expect(out[0]).toEqual({ t: "agent", state: "starting", model: "sonnet", effort: "default" });
+    expect(out[0]).toEqual({ t: "agent", state: "starting", model: "sonnet", effort: "default", backend: "claude" });
     await until(() => c.sessionId === "sess-1");
     c.turn("t1", "hi", "brief");
     await until(() => has(out, { t: "turnEnd" }));
@@ -131,12 +131,12 @@ describe("restarts", () => {
     c.settings("opus", "high");
     await until(() => out.filter((m) => m.t === "agent" && m.state === "ready").length === 2);
     expect(out.filter((m) => m.t === "agent")).toEqual([
-      { t: "agent", state: "starting", model: "sonnet", effort: "default" },
-      { t: "agent", state: "ready", model: "sonnet", effort: "default" },
-      { t: "agent", state: "restarting", model: "opus", effort: "high" },
-      { t: "agent", state: "ready", model: "opus", effort: "high" },
+      { t: "agent", state: "starting", model: "sonnet", effort: "default", backend: "claude" },
+      { t: "agent", state: "ready", model: "sonnet", effort: "default", backend: "claude" },
+      { t: "agent", state: "restarting", model: "opus", effort: "high", backend: "claude" },
+      { t: "agent", state: "ready", model: "opus", effort: "high", backend: "claude" },
     ]);
-    expect(c.agentState).toEqual({ t: "agent", state: "ready", model: "opus", effort: "high" });
+    expect(c.agentState).toEqual({ t: "agent", state: "ready", model: "opus", effort: "high", backend: "claude" });
   });
 
   test("crash restarts with --resume, closes the open turn", async () => {
@@ -406,7 +406,7 @@ describe("final review fixes", () => {
       expect(c.agentState).toBeNull();
       c.start();
       await until(() => has(out, { t: "agent", state: "crashed" }), 8000);
-      expect(c.agentState).toEqual({ t: "agent", state: "crashed", detail: "error: login expired", model: "sonnet", effort: "default" });
+      expect(c.agentState).toEqual({ t: "agent", state: "crashed", detail: "error: login expired", model: "sonnet", effort: "default", backend: "claude" });
     } finally {
       console.error = quiet;
     }

@@ -6,20 +6,24 @@
 // back: the voice's audio and the phone-protocol messages.
 //
 //   bun scripts/fake-phone.ts --pair http://127.0.0.1:7890 --code "amber cedar tide" \
-//     --say tests/fixtures/sentence.wav [--say more.wav] [--text "typed turn"] \
-//     [--decide allow|deny|none] [--wait <seconds>]
+//     --say tests/fixtures/sentence.wav [--say more.wav] [--text "typed turn"] [--text "another"] \
+//     [--decide allow|deny|none | --approve] [--wait <seconds>]
 //
 // Each WAV is played as 48 kHz 20 ms frames in real time, followed by 2 s of
 // silence; like a real phone's, the microphone sends silence whenever no WAV
 // plays. A later WAV waits for the voice to start answering the one before
 // it (up to 15 s), so a second WAV lands during the reply: that is a barge-in.
-// `--text` sends a typed turn after the WAVs. `--decide` answers every approval.
+// `--text` sends a typed turn after the WAVs. A later one waits until the one
+// before it is over: the agent is not thinking and the voice has gone quiet. So
+// a script can switch sessions: --text "switch to login" --text "run the tests".
+// `--decide` answers every approval; `--approve` is `--decide allow`.
 // `--wait` is how long to keep listening after the last action (default 8 s).
 //
 // Output is one JSON line per event, `{event, t, ...}`, where t is seconds
 // since the end of the utterance just played (or the typed turn just sent).
-// Events: joined, played, said, heard, firstAudio, sentence, speaking, status,
-// narration, approval, decide, approvalDone, error, and at the end lastAudio: `last` is
+// Events: joined, played, said, unfinished (a typed turn that took too long to wait
+// for), heard, firstAudio, sentence, speaking, status, sessions, narration, approval,
+// decide, approvalDone, error, and at the end lastAudio: `last` is
 // when loud audio last arrived and `loudMs` how much arrived, both since the
 // last utterance ended.
 import {
@@ -34,36 +38,41 @@ const FRAME = RATE / 50; // 20 ms
 const SILENCE_AFTER_MS = 2000;
 /** an incoming sample louder than this is the voice talking, not codec noise */
 const LOUD = 800;
+/** A typed turn is over once nothing came from the voice for this long: more than it takes to make a sentence. */
+const QUIET_MS = 2500;
+const TURN_LIMIT_MS = 120_000;
 
 const USAGE =
   "usage: bun scripts/fake-phone.ts --pair <http://host:7890> --code <words> --say <wav> [--say <wav> ...] " +
-  "[--text <typed>] [--decide allow|deny|none] [--wait <seconds>]";
+  "[--text <typed> ...] [--decide allow|deny|none | --approve] [--wait <seconds>]";
 
 function all(args: string[], name: string): string[] {
   const out: string[] = [];
   for (let i = 0; i < args.length; i++) {
     if (args[i] !== `--${name}`) continue;
     const v = args[i + 1];
-    if (v === undefined || v.startsWith("--")) throw new Error(`--${name} needs a value`);
+    if (!v || v.startsWith("--")) throw new Error(`--${name} needs a value`);
     out.push(v);
   }
   return out;
 }
 
 const args = process.argv.slice(2);
-let pair, code, says: string[], text, decide: string, waitS: number;
+let pair, code, says: string[], texts: string[], decide: string, waitS: number;
 try {
   pair = flag(args, "pair");
   code = flag(args, "code");
   says = all(args, "say");
-  text = flag(args, "text");
-  decide = flag(args, "decide") ?? "none";
+  texts = all(args, "text");
+  const approve = args.includes("--approve");
+  decide = flag(args, "decide") ?? (approve ? "allow" : "none");
+  if (approve && decide !== "allow") throw new Error("--approve and --decide disagree");
   waitS = Number(flag(args, "wait") ?? 8);
 } catch (e) {
   console.error(`${(e as Error).message}\n${USAGE}`);
   process.exit(2);
 }
-if (!pair || !code || (says.length === 0 && !text) || !["allow", "deny", "none"].includes(decide) || !(waitS >= 0)) {
+if (!pair || !code || (says.length === 0 && texts.length === 0) || !["allow", "deny", "none"].includes(decide) || !(waitS >= 0)) {
   console.error(USAGE);
   process.exit(2);
 }
@@ -90,6 +99,11 @@ let firstAudioSeen = false;
 let lastLoud = 0;
 let loudMsSinceMark = 0;
 let firstAudio = Promise.withResolvers<void>();
+let thinking = false;
+/** when the last message from the voice came */
+let lastMessage = 0;
+/** approvals already answered: a card is sent again when the phone says hello */
+const decided = new Set<string>();
 /** the voice's first status: it has seen us join */
 const greeted = Promise.withResolvers<void>();
 
@@ -127,19 +141,27 @@ room.on(RoomEvent.DataReceived, (payload: Uint8Array) => {
   } catch (e) {
     return void console.error(`fake-phone: bad message: ${(e as Error).message}`);
   }
+  lastMessage = performance.now();
   switch (m.t) {
     case "heard": return emit("heard", { text: m.text });
     case "sentence": return emit("sentence", { turnId: m.turnId, index: m.index, text: m.text });
     case "speaking": return emit("speaking", { turnId: m.turnId, index: m.index });
     case "status":
       greeted.resolve();
+      thinking = m.thinking;
       return emit("status", { agent: m.agent, thinking: m.thinking, jobs: m.jobs, audio: m.audio });
+    case "sessions":
+      return emit("sessions", {
+        focus: m.sessions.find((s) => s.id === m.focus)?.title ?? m.focus,
+        sessions: m.sessions.map(({ id, title, project, harness, state }) => ({ id, title, project, harness, state })),
+      });
     case "error": return emit("error", { text: m.text });
     case "narration": return emit("narration", { text: m.text });
     case "approvalDone": return emit("approvalDone", { id: m.id, allow: m.allow, by: m.by });
     case "approval":
-      emit("approval", { id: m.id, tool: m.tool, summary: m.summary, expiresAt: m.expiresAt });
-      if (decide !== "none") {
+      emit("approval", { id: m.id, session: m.session, tool: m.tool, summary: m.summary, expiresAt: m.expiresAt });
+      if (decide !== "none" && !decided.has(m.id)) {
+        decided.add(m.id);
         void send({ t: "decide", id: m.id, allow: decide === "allow" });
         emit("decide", { id: m.id, allow: decide === "allow" });
       }
@@ -246,7 +268,18 @@ for (const [i, pcm] of clips.entries()) {
   await play(pcm);
   emit("played", { file: says[i], seconds: Number((pcm.length / RATE).toFixed(2)) });
 }
-if (text) {
+/** Wait for the typed turn just sent to be over. False when it took too long. */
+async function over(): Promise<boolean> {
+  const sent = performance.now();
+  while (performance.now() - sent < TURN_LIMIT_MS) {
+    await Bun.sleep(100);
+    if (!thinking && performance.now() - Math.max(sent, lastMessage, lastLoud) >= QUIET_MS) return true;
+  }
+  return false;
+}
+
+for (const [i, text] of texts.entries()) {
+  if (i > 0 && !(await over())) emit("unfinished", { text: texts[i - 1] });
   await send({ t: "said", text });
   newMark();
   emit("said", { text });

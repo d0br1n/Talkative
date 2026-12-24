@@ -1,0 +1,90 @@
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
+import type { AgentToVoice } from "../shared/link";
+import { flag, UsageError } from "../cli";
+import { ensureHome, setT3, T3_MODES, t3TokenPath, writeSecretFile, type T3Mode, type T3Settings } from "../config";
+import { checkUrl, connectT3, T3Client } from "./client";
+import { Connector, HOLDS_TEXT, type Saved } from "./connector";
+import { Directory } from "./directory";
+import { toConfig, toShellItem } from "./wire";
+
+const ISSUE = "t3 auth session issue --scope orchestration:read --scope orchestration:operate --label talkative --token-only";
+
+function readToken(path: string): string {
+  let token = "";
+  try { token = readFileSync(path, "utf8").trim(); } catch {}
+  if (!token) throw new Error(`no T3 Code token in ${path}: run \`${ISSUE} | bun src/main.ts t3 --url <url>\``);
+  if (statSync(path).mode & 0o077) throw new Error(`${path} can be read by others: chmod 600 it`);
+  return token;
+}
+
+/** A state file that does not parse is a fresh start, never a reason not to run. */
+export function readSaved(path: string): Saved {
+  try {
+    const s = JSON.parse(readFileSync(path, "utf8"));
+    return {
+      focus: typeof s.focus === "string" ? s.focus : null,
+      followed: Array.isArray(s.followed) ? s.followed.filter((x: unknown) => typeof x === "string") : [],
+    };
+  } catch {
+    return { focus: null, followed: [] };
+  }
+}
+
+export function openConnector(t3: T3Settings, o: { tokenPath: string; statePath: string; emit: (m: AgentToVoice) => void }): Connector {
+  const url = checkUrl(t3.url);
+  return new Connector({
+    client: (events) => new T3Client({ url, token: () => readToken(o.tokenPath), ...events }),
+    emit: o.emit,
+    mode: t3.mode,
+    saved: readSaved(o.statePath),
+    save: (s) => writeSecretFile(o.statePath, `${JSON.stringify(s)}\n`),
+  });
+}
+
+/** `t3 --url <url>`: take a token from standard input, check it against the server, and switch the agent side over. */
+export async function setupT3(args: string[], stdin: () => Promise<string> = () => Bun.stdin.text()): Promise<number> {
+  if (args.includes("--off")) {
+    setT3(null);
+    if (existsSync(t3TokenPath())) rmSync(t3TokenPath());
+    console.log("the agent side runs its own Claude again. Restart `agent`. The token still works in T3 Code: revoke it with `t3 auth session list` and `revoke`.");
+    return 0;
+  }
+  const given = flag(args, "url");
+  if (!given) throw new UsageError("usage: bun src/main.ts t3 --url <url> [--mode <mode>] < token");
+  const mode = (flag(args, "mode") ?? "auto-accept-edits") as T3Mode;
+  if (!T3_MODES.includes(mode)) throw new UsageError(`--mode must be one of ${T3_MODES.join(", ")}`);
+  const url = checkUrl(given);
+  const token = (await stdin()).trim();
+  if (!token || /\s/.test(token)) throw new UsageError(`expected one token on standard input: ${ISSUE} | bun src/main.ts t3 --url ${url}`);
+
+  const { rpc, version } = await connectT3(url, token);
+  const dir = new Directory();
+  try {
+    dir.config = toConfig(await rpc.request("server.getConfig", {}));
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("T3 Code sent no list of sessions")), 10_000);
+      rpc.stream("orchestration.subscribeShell", {}, {
+        value: (v) => {
+          const item = toShellItem(v);
+          if (item?.kind !== "snapshot") return;
+          clearTimeout(timer);
+          dir.apply(item);
+          resolve();
+        },
+        end: (e) => {
+          clearTimeout(timer);
+          reject(e ?? new Error("T3 Code ended the list of sessions"));
+        },
+      });
+    });
+  } finally {
+    rpc.close();
+  }
+  ensureHome();
+  writeSecretFile(t3TokenPath(), `${token}\n`);
+  setT3({ url, mode });
+  console.log(`connected to T3 Code ${version}. sessions: ${dir.visible(null, Date.now()).length}, projects: ${dir.projectNames().length}, agents ready: ${dir.harnessNames().join(", ") || "none"}`);
+  if (dir.config.holdsText) console.error(HOLDS_TEXT);
+  console.log("restart `agent` to use it");
+  return 0;
+}

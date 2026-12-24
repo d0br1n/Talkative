@@ -13,6 +13,20 @@ export const LINES = {
   denied: "Denied.",
   timedOut: "That approval timed out.",
   turnFailed: "That didn't go through. It's on your screen.",
+  t3Unreachable: "I can't reach T3 Code.",
+  t3Refused: "T3 Code won't let me in.",
+  t3Unsupported: "This version of T3 Code isn't supported.",
+  t3Back: "T3 Code is back.",
+  unknownSession: "I can't find that session.",
+  severalSessions: "Which session do you mean?",
+  noSession: "You're not talking to any session.",
+  whichSession: "I didn't send that. Which session do you want to talk to?",
+  noSessions: "There are no sessions. Say new session to start one.",
+  switchFailed: "I couldn't switch.",
+  newSessionFailed: "I couldn't start a new session.",
+  notSent: "I didn't send what you said.",
+  maybeLost: "I'm not sure your last words got through.",
+  askedFirst: "I didn't send what you said, because it asked you something first.",
 } as const;
 
 export type Line = (typeof LINES)[keyof typeof LINES];

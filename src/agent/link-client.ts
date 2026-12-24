@@ -1,5 +1,23 @@
-import type { Coordinator } from "./coordinator";
-import { decodeVoiceToAgent, encodeLink, LINK_VERSION, type AgentToVoice, type VoiceToAgent } from "../shared/link";
+import { decodeVoiceToAgent, encodeLink, LINK_VERSION, type AgentToVoice, type Effort, type Verbosity, type VoiceToAgent } from "../shared/link";
+
+/** What answers the voice: the Claude coordinator, or the T3 Code connector. */
+export interface AgentHost {
+  /** `session` and `question`: who the words were meant for, and what they answer; hosts without sessions ignore them. */
+  turn(turnId: string, text: string, v: Verbosity, session?: string, question?: string): void;
+  interrupt(): void;
+  newConversation(): void;
+  settings(model?: string, effort?: Effort): void;
+  decide(id: string, allow: boolean): void;
+  /** Only with sessions. */
+  focus?(id: string): void;
+  newSession?(id: string, project?: string, harness?: string): void;
+  /** The voice has this whole (see `got` on the link). */
+  got?(what: string): void;
+  /** The voice is gone: what is said now reaches nobody. `resend` ends it. */
+  linkDown?(): void;
+  /** What a voice that just connected needs: it may have restarted and know nothing. */
+  resend(): AgentToVoice[];
+}
 
 const REPLACED = 4003;
 /** Why the voice refused the link, by close code: logged once per failure streak. */
@@ -8,7 +26,9 @@ const REFUSED: Record<number, string> = {
   4002: `link version mismatch (4002): this agent speaks version ${LINK_VERSION}`,
 };
 const BUFFER_CAP = 100;
-const BUFFERED: ReadonlySet<AgentToVoice["t"]> = new Set(["turnEnd", "job", "agent", "approvalDone"]);
+const BUFFERED: ReadonlySet<AgentToVoice["t"]> = new Set(["turnEnd", "job", "agent", "approvalDone", "notice"]);
+/** Of those, the ones that can be about a session: a voice that restarted needs the list first. */
+const AFTER_WELCOME: ReadonlySet<AgentToVoice["t"]> = new Set(["notice"]);
 
 /** 0.5 s, doubling, capped at 10 s. `n` counts failed attempts since the last welcome, from 0. */
 export const defaultBackoff = (n: number): number => Math.min(10_000, 500 * 2 ** n);
@@ -22,6 +42,7 @@ export class LinkClient {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private buf: AgentToVoice[] = [];
   private welcomeCbs: (() => void)[] = [];
+  private downCbs: (() => void)[] = [];
   private msgCb: (m: VoiceToAgent) => void;
   private readonly backoff: (n: number) => number;
   /** refusals already logged since the last welcome */
@@ -48,6 +69,10 @@ export class LinkClient {
     this.welcomeCbs.push(cb);
   }
 
+  onDown(cb: () => void): void {
+    this.downCbs.push(cb);
+  }
+
   start(): void {
     if (this.running) return;
     this.running = true;
@@ -69,6 +94,7 @@ export class LinkClient {
     if (!this.up) return;
     this.up = false;
     this.o.onState("down");
+    for (const cb of this.downCbs) cb();
   }
 
   send(m: AgentToVoice): void {
@@ -109,8 +135,9 @@ export class LinkClient {
     this.o.onState("up");
     const queued = this.buf;
     this.buf = [];
-    for (const m of queued) this.send(m);
+    for (const m of queued) if (!AFTER_WELCOME.has(m.t)) this.send(m);
     for (const cb of this.welcomeCbs) cb();
+    for (const m of queued) if (AFTER_WELCOME.has(m.t)) this.send(m);
   }
 
   private lost(ws: WebSocket | null, code: number): void {
@@ -135,21 +162,22 @@ export class LinkClient {
   }
 }
 
-/** Route voice messages to the coordinator; on every welcome, send its last state, then re-send its pending approvals. */
-export function connectAgent(coordinator: Coordinator, client: LinkClient): void {
+/** Route voice messages to the agent host; on every welcome, bring the voice up to date. */
+export function connectAgent(host: AgentHost, client: LinkClient): void {
   client.onMessage((m) => {
     switch (m.t) {
-      case "turn": return coordinator.turn(m.turnId, m.text, m.verbosity);
-      case "interrupt": return coordinator.interrupt();
-      case "newConversation": return coordinator.newConversation();
-      case "settings": return coordinator.settings(m.model, m.effort);
-      case "decide": return coordinator.decide(m.id, m.allow);
+      case "turn": return host.turn(m.turnId, m.text, m.verbosity, m.session, m.question);
+      case "interrupt": return host.interrupt();
+      case "newConversation": return host.newConversation();
+      case "settings": return host.settings(m.model, m.effort);
+      case "decide": return host.decide(m.id, m.allow);
+      case "focus": return host.focus?.(m.id);
+      case "got": return host.got?.(m.what);
+      case "newSession": return host.newSession?.(m.id, m.project, m.harness);
     }
   });
+  client.onDown(() => host.linkDown?.());
   client.onWelcome(() => {
-    // a voice that restarted knows nothing: it learns the agent's state from this, never from the link alone
-    const state = coordinator.agentState;
-    if (state) client.send(state);
-    for (const a of coordinator.pendingApprovals()) client.send(a);
+    for (const m of host.resend()) client.send(m);
   });
 }

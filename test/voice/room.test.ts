@@ -69,3 +69,23 @@ test("the phone joining fires onPhoneJoined, whether it arrives after the voice 
   lk.emit(RoomEvent.ParticipantConnected, { identity: "phone" });
   expect(joined).toBe(2);
 });
+
+test("a hello that comes before its sender is known is given once the phone is there", async () => {
+  const lk = new FakeLk(0);
+  const room = new Room({ url: "ws://x", token: async () => "t", lk: lk as unknown as LkRoomLike });
+  const got: unknown[] = [];
+  room.onPhone((m) => got.push(m));
+  room.onPhoneJoined(() => got.push("joined"));
+  await room.join();
+  const data = (m: Parameters<typeof encodePhone>[0]) => new TextEncoder().encode(encodePhone(m));
+  lk.emit(RoomEvent.DataReceived, data({ t: "hello", protocol: 2 }), undefined);
+  lk.emit(RoomEvent.DataReceived, data({ t: "said", text: "hi" }), undefined);
+  expect(got).toEqual([]);
+  lk.emit(RoomEvent.ParticipantConnected, { identity: "voice-old" });
+  expect(got).toEqual([]);
+  lk.emit(RoomEvent.ParticipantConnected, { identity: "phone" });
+  expect(got).toEqual(["joined", { t: "hello", protocol: 2 }]);
+  // once: a later phone says its own
+  lk.emit(RoomEvent.ParticipantConnected, { identity: "phone" });
+  expect(got).toEqual(["joined", { t: "hello", protocol: 2 }, "joined"]);
+});
