@@ -95,6 +95,11 @@ export class Ear {
     return this.recordingOpen;
   }
 
+  /** Whether the recording holds something said, and a pause that may yet end it. */
+  get pausing(): boolean {
+    return this.recordingOpen && this.peak >= this.o.minSpeechPeak && this.quietMs >= this.o.bargeInGapMs;
+  }
+
   /** One frame of 48 kHz mono Int16 from the phone. */
   push(frame48k: Int16Array): void {
     const joined = new Int16Array(this.carry.length + frame48k.length);

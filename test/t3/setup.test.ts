@@ -68,6 +68,9 @@ test("a broken state file is a fresh start, and a bad config is refused", () => 
   expect(readSaved(join(home, "state"))).toEqual({ focus: null, followed: [] });
   writeFileSync(join(home, "state"), '{"focus":5,"followed":["a",3]}');
   expect(readSaved(join(home, "state"))).toEqual({ focus: null, followed: ["a"] });
+  // nothing on disk lets an agent act unasked
+  writeFileSync(join(home, "state"), '{"focus":"a","followed":[],"asks":{"a":"approval-required","b":"auto","c":"full-access","d":5}}');
+  expect(readSaved(join(home, "state"))).toEqual({ focus: "a", followed: [], asks: { a: "approval-required" } });
   setT3({ url: "http://localhost:1", mode: "yolo" as any });
   expect(() => loadConfig()).toThrow("agent.t3.mode");
 });

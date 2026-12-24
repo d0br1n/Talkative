@@ -65,8 +65,31 @@ public struct ServerSettings: Equatable {
     public let verbosity: Verbosity
     public let model: String
     public let effort: Effort
-    public init(verbosity: Verbosity, model: String, effort: Effort) {
+    /// The focused session's; nil when there is none to choose.
+    public let mode: AgentMode?
+    /// What the owner chose, while the agent has to finish first.
+    public let nextMode: ModeChoice?
+
+    public init(verbosity: Verbosity, model: String, effort: Effort, mode: AgentMode? = nil, nextMode: ModeChoice? = nil) {
         self.verbosity = verbosity; self.model = model; self.effort = effort
+        self.mode = mode; self.nextMode = nextMode
+    }
+
+    /// The owner's choice; nil when the mode is none of theirs.
+    public var modeChoice: ModeChoice? { nextMode ?? mode.flatMap { ModeChoice(rawValue: $0.rawValue) } }
+
+    /// What the mode means, in a line or two; nil without one.
+    public var modeNote: String? {
+        guard let mode else { return nil }
+        if let nextMode { return "Changes to \(nextMode.rawValue) when the agent finishes what it's doing." }
+        switch mode {
+        case .ask: return "The agent asks you before it runs commands."
+        case .auto:
+            return "The agent runs commands without asking you. They are checked automatically, but the check can miss "
+                + "something. Mute when you're not talking to it: it acts on what it hears."
+        case .full: return "Full access, given in T3 Code: the agent runs everything without asking you."
+        case .other(let s): return "This session's mode is \"\(s)\", which this app doesn't know."
+        }
     }
 }
 
@@ -209,8 +232,8 @@ private func receive(_ state: inout ConversationState, _ m: ToPhone) {
     case .status(let agent, let thinking, let jobs, let audio):
         state.agent = agent; state.thinking = thinking; state.jobs = jobs; state.audio = audio
         if agent == .ready, state.awaiting == .agentBack { wantReplay(&state) }
-    case .settings(let v, let model, let e):
-        state.settings = ServerSettings(verbosity: v, model: model, effort: e)
+    case .settings(let v, let model, let e, let mode, let nextMode):
+        state.settings = ServerSettings(verbosity: v, model: model, effort: e, mode: mode, nextMode: nextMode)
         replayed(&state)
     case .sessions(let list, let focus):
         state.sessions = list

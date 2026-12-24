@@ -11,6 +11,8 @@ const agentToVoice: AgentToVoice[] = [
   { t: "agent", state: "ready" },
   { t: "agent", state: "crashed", detail: "exit 1" },
   { t: "agent", state: "ready", model: "opus", effort: "high" },
+  { t: "agent", state: "ready", model: "opus", effort: "high", mode: "ask", nextMode: "auto", backend: "t3" },
+  { t: "agent", state: "ready", mode: "full", backend: "t3" },
   { t: "agent", state: "unreachable", detail: "closed", backend: "t3" },
   { t: "agent", state: "refused", backend: "t3" },
   { t: "agent", state: "unsupported", backend: "t3" },
@@ -47,6 +49,7 @@ const voiceToAgent: VoiceToAgent[] = [
   { t: "newConversation" },
   { t: "settings" },
   { t: "settings", model: "opus", effort: "high" },
+  { t: "settings", mode: "auto" },
   { t: "decide", id: "p", allow: false },
   { t: "focus", id: "s1" },
   { t: "newSession", id: "n1" },
@@ -75,6 +78,8 @@ describe("link codec", () => {
     expect(() => decodeAgentToVoice('{"t":"agent","state":"bogus"}')).toThrow(LinkError);
     expect(() => decodeAgentToVoice('{"t":"delta","turnId":"a","block":"0","text":"x"}')).toThrow(LinkError);
     expect(() => decodeVoiceToAgent('{"t":"settings","effort":"max"}')).toThrow(LinkError);
+    // full access is only given in T3 Code
+    expect(() => decodeVoiceToAgent('{"t":"settings","mode":"full"}')).toThrow(LinkError);
     expect(() => decodeAgentToVoice('{"t":"agent","state":"ready","effort":"max"}')).toThrow(LinkError);
     expect(() => decodeAgentToVoice('{"t":"agent","state":"ready","model":3}')).toThrow(LinkError);
     expect(() => decodeVoiceToAgent('{"t":"turn","turnId":"a","text":"x","verbosity":"loud"}')).toThrow(LinkError);

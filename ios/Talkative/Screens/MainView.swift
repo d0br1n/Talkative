@@ -3,7 +3,7 @@ import TalkativeCore
 import UIKit
 
 /// The main screen: header, status line, the focused session, the mark, the transcript, pending
-/// approvals, and `[ stop ]` / `[ type ]`.
+/// approvals, and `[ stop ]` / `[ type ]` / `[ mute ]`.
 struct MainView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.tokens) private var tokens
@@ -69,6 +69,8 @@ struct MainView: View {
             HStack(spacing: 12) {
                 BracketButton(title: "[ stop ]", style: .outline) { model.send(.command(.stop)) }
                 BracketButton(title: "[ type ]", style: .quiet) { typing.toggle() }
+                // Away from `[ stop ]`: a slip there would end the agent's work.
+                MuteButton(on: model.state.mic) { model.send(.mic(on: $0)) }
             }
         }
         .foregroundStyle(Color(p.text))
@@ -83,6 +85,18 @@ struct MainView: View {
         .onChange(of: model.state.newApprovals) { old, new in
             if new > old { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
         }
+    }
+}
+
+/// Turns the microphone off and on. Filled while it is off, so a muted phone is plain to see.
+private struct MuteButton: View {
+    /// The microphone is on.
+    let on: Bool
+    let set: (Bool) -> Void
+
+    var body: some View {
+        BracketButton(title: on ? "[ mute ]" : "[ unmute ]", style: on ? .quiet : .filled) { set(!on) }
+            .accessibilityLabel(on ? "Mute the microphone" : "Unmute the microphone")
     }
 }
 

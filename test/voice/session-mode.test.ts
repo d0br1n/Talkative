@@ -1,9 +1,9 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type { AgentToVoice } from "../../src/shared/link.js";
-import { SETTINGS_NOT_SENT } from "../../src/voice/conversation.js";
+import { ASK_NOT_SENT, MUTED, SETTINGS_NOT_SENT } from "../../src/voice/conversation.js";
 import { LINES } from "../../src/voice/lines.js";
 import { FOCUS_NOT_SENT } from "../../src/voice/session-mode.js";
-import { rig, session, sessionRig, settle } from "./harness.js";
+import { rig, session, sessionRig, settle, silence } from "./harness.js";
 
 const LOGIN = session("login", "Fix the login redirect");
 const NOTES = session("notes", "Write release notes", { project: "docs", harness: "Codex" });
@@ -661,6 +661,92 @@ describe("model and effort", () => {
     r.conv.onPhone({ t: "settings", effort: "high" });
     expect(r.phone.of("error")).toEqual([{ t: "error", text: SETTINGS_NOT_SENT }]);
   });
+});
+
+describe("auto mode", () => {
+  const AGENT = { t: "agent", state: "ready", backend: "t3", model: "sonnet", effort: "default" } as const;
+  const SETTINGS = { t: "settings", verbosity: "normal", model: "sonnet", effort: "default" } as const;
+
+  test("is sent on, and the phone shows what the agent side says of it", async () => {
+    const r = await on();
+    r.agentSays({ ...AGENT, mode: "ask" });
+    r.conv.onPhone({ t: "settings", mode: "auto" });
+    expect(r.agent.sent).toEqual([{ t: "settings", mode: "auto" }]);
+    expect(r.phone.last("settings")).toEqual({ ...SETTINGS, mode: "ask" });
+    r.agentSays({ ...AGENT, mode: "ask", nextMode: "auto" });
+    expect(r.phone.last("settings")).toEqual({ ...SETTINGS, mode: "ask", nextMode: "auto" });
+    r.agentSays({ ...AGENT, mode: "auto" });
+    expect(r.phone.last("settings")).toEqual({ ...SETTINGS, mode: "auto" });
+    const sent = r.phone.of("settings").length;
+    r.agentSays({ ...AGENT, mode: "auto" });
+    expect(r.phone.of("settings")).toHaveLength(sent);
+    expect(await r.news()).toEqual([]);
+  });
+
+  test("ask is asked for again when the link dropped before the agent side had it, once, and auto never", async () => {
+    for (const [mode, linkUp, error] of [["ask", false, ASK_NOT_SENT], ["ask", true, null], ["auto", false, SETTINGS_NOT_SENT], ["auto", true, null]] as const) {
+      const r = await on();
+      const was = mode === "ask" ? "auto" : "ask";
+      r.agentSays({ ...AGENT, mode: was });
+      if (!linkUp) r.conv.onAgentConnection(false);
+      r.agent.up = linkUp;
+      r.conv.onPhone({ t: "settings", mode });
+      expect(r.phone.last("error")?.text ?? null).toBe(error);
+      if (linkUp) r.conv.onAgentConnection(false);
+      r.agent.up = true;
+      r.agent.sent = [];
+      r.conv.onAgentConnection(true);
+      r.agentSays({ t: "agent", state: "starting", backend: "t3" });
+      expect(r.agent.sent).toEqual([]);
+      r.agentSays({ ...AGENT, mode: was }, { ...AGENT, mode: was });
+      expect(r.agent.sent).toEqual(mode === "ask" ? [{ t: "settings", mode: "ask" }] : []);
+    }
+  });
+
+  test("ask is not asked for again once the agent side has it, for another session, or after auto", async () => {
+    const has = (r: Awaited<ReturnType<typeof on>>) => r.agentSays({ ...AGENT, mode: "auto", nextMode: "ask" });
+    const moves = (r: Awaited<ReturnType<typeof on>>) => r.sessions("notes");
+    const auto = (r: Awaited<ReturnType<typeof on>>) => r.conv.onPhone({ t: "settings", mode: "auto" });
+    for (const then of [has, moves, auto]) {
+      const r = await on();
+      r.agentSays({ ...AGENT, mode: "auto" });
+      r.conv.onPhone({ t: "settings", mode: "ask" });
+      then(r);
+      r.conv.onAgentConnection(false);
+      r.agent.sent = [];
+      r.conv.onAgentConnection(true);
+      r.agentSays({ ...AGENT, mode: "auto" });
+      expect(r.agent.sent).toEqual([]);
+    }
+  });
+
+  test("no words turn it on", async () => {
+    const r = await on();
+    r.agentSays({ ...AGENT, mode: "ask" });
+    for (const words of ["auto", "auto mode", "auto mode on", "turn on auto mode", "full access"]) r.said(words);
+    expect(r.agent.of("settings")).toEqual([]);
+    expect(r.agent.of("turn")).toHaveLength(5);
+  });
+
+  test("is no longer shown when the single Claude is back", async () => {
+    const r = await on();
+    r.agentSays({ ...AGENT, mode: "auto" });
+    r.agentSays({ t: "agent", state: "starting", backend: "claude", model: "sonnet", effort: "default" });
+    expect(r.phone.last("settings")).toEqual(SETTINGS);
+  });
+});
+
+test("muting drops what was being said, and says so when it was a sentence", async () => {
+  for (const [quiet, told] of [[0, []], [240, [MUTED]], [400, []]] as const) {
+    const r = await on();
+    r.stt.texts = ["Run the tests"];
+    r.talk(600);
+    r.feed(silence, quiet);
+    r.conv.onPhone({ t: "mic", on: false });
+    await settle();
+    expect(r.phone.of("narration").map((m) => m.text)).toEqual([...told]);
+    expect(r.agent.of("turn")).toHaveLength(quiet === 400 ? 1 : 0); // its turn had ended
+  }
 });
 
 test("an agent that waits for the owner's answer is not thinking", async () => {

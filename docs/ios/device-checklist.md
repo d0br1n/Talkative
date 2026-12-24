@@ -235,6 +235,19 @@ a line that ends in `joined the room`.
 
 Result:
 
+### 20. Mute and auto mode
+
+Do: Tap `[ mute ]` on the main screen, talk, and tap `[ unmute ]`. In a T3 Code session, ask for a
+command that needs approval. While the panel waits, open Options, set approvals to `auto`, and approve
+the panel. When the agent has finished, ask for another command. Then set approvals back to `ask` and
+ask for a third.
+
+Expect: While muted the button is filled, the status line says so, and nothing you say appears. Options
+says that auto starts when the agent finishes. After that the name under the status line ends in
+`auto` and the second command runs without a panel. The third one asks again.
+
+Result:
+
 ## Failures
 
 For each check that fails, write it up as a follow-up: the check number, what you did, what

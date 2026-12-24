@@ -41,7 +41,7 @@ final class StatusLineTests: XCTestCase {
     }
 
     func testMicOffInEveryConnectionState() {
-        XCTAssertEqual(StatusLine.text(state(.connected, mic: false)), "● listening · mic off")
+        XCTAssertEqual(StatusLine.text(state(.connected, mic: false)), "○ muted")
         XCTAssertEqual(StatusLine.text(state(.reconnecting, mic: false)), "… reconnecting · mic off")
         XCTAssertEqual(StatusLine.text(state(.connecting, mic: false)), "… connecting · mic off")
         XCTAssertEqual(StatusLine.text(state(.idle, mic: false)), "✕ not connected · mic off")
@@ -50,7 +50,7 @@ final class StatusLineTests: XCTestCase {
 
     func testMicOffAfterJobsBeforeAudioOff() {
         XCTAssertEqual(StatusLine.text(state(.connected, jobs: 2, audio: false, mic: false)),
-                       "● listening · 2 jobs running · mic off · ♪ off")
+                       "○ muted · 2 jobs running · ♪ off")
         XCTAssertEqual(StatusLine.text(state(.reconnecting, jobs: 2, audio: false, mic: false)),
                        "… reconnecting · mic off · ♪ off")
     }

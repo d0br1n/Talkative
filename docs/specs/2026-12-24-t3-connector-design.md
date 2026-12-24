@@ -132,6 +132,7 @@ All single-Claude messages stay. New or changed, agent to voice:
 
 - `agent.state` also `"unreachable" | "refused" | "unsupported"`, and `agent.backend?: "claude" | "t3"`.
 - `sessions { sessions: SessionInfo[], focus: string | null, projects: string[], harnesses: string[] }` on every welcome and change. `SessionInfo { id, title, project, harness, state, followed }`. Its presence turns session mode on in the voice.
+- `agent.mode?: "ask" | "auto" | "full"`: what the focused session's agent does before it acts, from its runtime mode in T3 Code. `agent.nextMode?`: what the owner chose, until T3 Code takes it.
 - `turnStart.session?`: the session id.
 - `approval.session?`: the session's title; `approval.waits?: true`: no deadline.
 - `question { id, session, text, options }`, where `session` is the session id, and `questionDone { id }`.
@@ -174,11 +175,14 @@ The app shows the focused session's title under the status row. Tapping it opens
 
 Model and effort in Options act on the focused session, and only when its harness is Claude. Otherwise the phone is told why nothing changed.
 
+`settings.mode` from the phone is `ask` or `auto`, for the focused session of any harness that has it. To the phone, `settings` carries `mode` and `nextMode` as the agent side reports them; an app that does not know a mode still takes the settings. T3 Code 0.1.17 refuses `thread.runtime-mode.set` while a turn is active, which is when an approval is on the screen and the owner wants auto, and for Claude also while work left in the background runs. So the connector keeps the choice and sets it when the session is done. The two choices are not kept alike: `ask` survives an outage of T3 Code, a dropped link and a restart of either side, while `auto` is refused when T3 Code is away, forgotten in a restart, and not given while no voice is connected to show it. It does not answer the approvals of the run under way itself: that would be full access, without the harness's own check.
+
 ## 9. Security
 
 - The token is issued by the owner with `t3 auth session issue`, limited to `orchestration:read` and `orchestration:operate`. It is read from standard input, never from an argument, and kept in `~/.talkative/t3-token`, mode 600. It is never logged or put in a URL; the socket uses T3 Code's short-lived ticket.
 - `orchestration:operate` lets its holder run agents as the owner. The connector only sends it to loopback, a Tailscale address or an `https` URL, and refuses anything else.
 - Sessions started by voice run in `auto-accept-edits`, not in T3 Code's default of full access, which matches what the Claude coordinator does today. `agent.t3.mode` changes it. Existing sessions keep the mode they have.
+- The app can switch a session between asking and auto mode. In auto mode the harness judges each action; seen with Claude on T3 Code 0.1.17, it ran a forced push and a `sudo` command that the owner had asked for without a question, and what it does ask arrives as an ordinary approval. The microphone is open, so words not meant for the agent can then lead to commands. Therefore only a tap changes the mode, never speech; full access cannot be given from the app and does not pass to new sessions; the main screen names the mode; and it has a mute button.
 - Titles, messages and questions from T3 Code are spoken and shown. They are never matched as commands.
 
 ## 10. Setting it up

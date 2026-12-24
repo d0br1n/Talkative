@@ -108,7 +108,6 @@ final class RoomController {
         } catch {
             log.add(.error, "audio session: activate failed: \(error.localizedDescription)")
         }
-        let mic = micOn
         Task { [weak self] in
             await old?.disconnect()
             do {
@@ -117,7 +116,8 @@ final class RoomController {
                     await r.disconnect()
                     return
                 }
-                if mic {
+                // Read now, not before the wait: the owner may have muted or unmuted meanwhile.
+                if self.micOn {
                     self.audio.noteAppMicChange()
                     do {
                         try await r.localParticipant.setMicrophone(enabled: true)
@@ -140,6 +140,8 @@ final class RoomController {
         attempt = 0
         set(.connected)
         AudioManager.shared.add(localAudioRenderer: micTap)
+        // A tap while the room was not up only changed `micOn`. Nothing happens when the track already agrees.
+        setMicrophone(micOn)
         greet()
     }
 
@@ -275,6 +277,12 @@ final class RoomController {
         case .connected: set(.connected)
         default: break // disconnects arrive through `disconnected` or the join's error
         }
+    }
+
+    /// A reconnect publishes the tracks again on its own time, also one the owner muted meanwhile.
+    fileprivate func microphonePublished(_ r: Room) {
+        guard r === room, !micOn else { return }
+        setMicrophone(false)
     }
 
     /// Quick reconnects skip `stateChanged`; these cover both kinds.
@@ -438,6 +446,10 @@ final class RoomEvents: NSObject, RoomDelegate, @unchecked Sendable {
     func room(_ room: Room, didUpdateConnectionState connectionState: ConnectionState,
               from oldConnectionState: ConnectionState) {
         onMain { $0.stateChanged(room, connectionState) }
+    }
+
+    func room(_ room: Room, participant: LocalParticipant, didPublishTrack publication: LocalTrackPublication) {
+        onMain { $0.microphonePublished(room) }
     }
 
     func room(_ room: Room, didStartReconnectWithMode reconnectMode: ReconnectMode) {

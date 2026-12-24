@@ -46,6 +46,19 @@ async function make() {
   };
 }
 
+test("a mode chosen on the phone reaches T3 Code, and the voice hears that it has", async () => {
+  const x = await make();
+  const listed = (o: object) => x.t3.push("orchestration.subscribeShell", {
+    kind: "thread.updated", location: "active",
+    thread: { id: "billing", projectId: "p", title: "Billing", modelSelection: { instanceId: "claudeAgent", model: "m" }, updatedAt: "2026-12-24T10:00:01Z", ...o },
+  });
+  listed({ status: "completed", activityRunStatus: null, runtimeMode: "auto" });
+  await until(() => x.got.some((m) => m.t === "agent" && m.mode === "auto"));
+  x.send({ t: "settings", mode: "ask" });
+  await until(() => x.got.some((m) => m.t === "agent" && m.mode === "ask"));
+  expect(x.t3.sent("orchestration.dispatchCommand").map((c) => [c.type, c.threadId, c.runtimeMode])).toEqual([["thread.runtime-mode.set", "billing", "auto-accept-edits"]]);
+});
+
 test("a reply that came while the voice was away is said when it is back, in its own turn, once", async () => {
   const x = await make();
   await until(() => x.t3.sent("orchestration.subscribeThread").length > 0);

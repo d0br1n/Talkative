@@ -1,7 +1,7 @@
 // The voice side's conversation: frames from the room in, turns to the agent
 // out, the agent's streamed replies spoken sentence by sentence, and the phone
 // told everything. Speech and the agent meet only here.
-import type { AgentToVoice, Effort, VoiceToAgent, Verbosity } from "../shared/link.js";
+import type { AgentToVoice, Effort, Mode, ModeChoice, VoiceToAgent, Verbosity } from "../shared/link.js";
 import type { FromPhone, ToPhone } from "../shared/phone.js";
 import { AgentPhase } from "./agent-phase.js";
 import { Announcements } from "./announcements.js";
@@ -77,6 +77,11 @@ export const DECIDE_NOT_SENT = "Not connected to the agent; your answer wasn't s
 
 /** Sent to the phone when a settings change cannot reach the agent. */
 export const SETTINGS_NOT_SENT = "Not connected to the agent; the change wasn't made.";
+/** The same when the owner wants to be asked again: that is not given up. */
+export const ASK_NOT_SENT = "Not connected to the agent; the session goes back to asking once it is.";
+
+/** Sent to the phone when the microphone went off before the end of what was being said. */
+export const MUTED = "Muted before the end of your turn, so your last words weren't sent.";
 
 /** System lines go to the mouth under this turn id, announcements under one of their own that begins with it. */
 const VOICE_TURN = "voice";
@@ -91,6 +96,13 @@ export class VoiceConversation {
   private verbosity: Verbosity;
   private model: string;
   private effort: Effort;
+  /** The focused session's, as the agent side last said; none without sessions. */
+  private mode: Mode | undefined;
+  private nextMode: ModeChoice | undefined;
+  /** The owner chose to be asked, and the agent side has not said that it has that. */
+  private wantsAsk = false;
+  /** ... and may never have got it: the link was down, or dropped since. */
+  private askAgain = false;
 
   private readonly turns = new Map<string, Turn>();
   /** owner turns sent and not ended: the status's `thinking` */
@@ -308,17 +320,21 @@ export class VoiceConversation {
   }
 
   /** They act on the focused session, or not at all: the agent's next state says which. No restart follows. */
-  private sessionSettings({ verbosity, model, effort }: Extract<FromPhone, { t: "settings" }>): void {
+  private sessionSettings({ verbosity, model, effort, mode }: Extract<FromPhone, { t: "settings" }>): void {
     if (verbosity !== undefined) this.verbosity = verbosity;
-    if (model !== undefined || effort !== undefined) {
-      const m: VoiceToAgent = { t: "settings", ...(model !== undefined && { model }), ...(effort !== undefined && { effort }) };
-      if (!this.linkUp || !this.o.agent.send(m)) this.o.phone.send({ t: "error", text: SETTINGS_NOT_SENT });
+    if (model !== undefined || effort !== undefined || mode !== undefined) {
+      const m: VoiceToAgent = {
+        t: "settings", ...(model !== undefined && { model }), ...(effort !== undefined && { effort }), ...(mode !== undefined && { mode }),
+      };
+      if (mode !== undefined) this.wantsAsk = mode === "ask";
+      if (!this.linkUp || !this.o.agent.send(m)) this.o.phone.send({ t: "error", text: mode === "ask" ? ASK_NOT_SENT : SETTINGS_NOT_SENT });
     }
     this.sendSettings();
   }
 
   private sendSettings(): void {
-    this.o.phone.send({ t: "settings", verbosity: this.verbosity, model: this.model, effort: this.effort });
+    const { verbosity, model, effort, mode, nextMode } = this;
+    this.o.phone.send({ t: "settings", verbosity, model, effort, ...(mode && { mode }), ...(nextMode && { nextMode }) });
   }
 
   private command(c: Command, byPhone = false): void {
@@ -405,6 +421,7 @@ export class VoiceConversation {
     if (up) {
       // not ready yet: the agent's state, sent on every welcome, says what it is (and whether it is back)
       this.agentPhase.linkUp(this.everUp ? "drop" : "first");
+      this.askAgain = this.wantsAsk;
       this.everUp = true;
       this.status();
       return;
@@ -551,6 +568,14 @@ export class VoiceConversation {
       this.announcements.drop((key) => key.startsWith(approvalKey("")));
       this.sessions.restarted();
     }
+    const moded = m.mode !== this.mode || m.nextMode !== this.nextMode;
+    this.mode = m.mode;
+    this.nextMode = m.nextMode;
+    if (m.mode !== undefined) {
+      if ((m.nextMode ?? m.mode) === "ask") this.wantsAsk = false;
+      else if (this.wantsAsk && this.askAgain) this.o.agent.send({ t: "settings", mode: "ask" });
+      this.askAgain = false;
+    }
     if (state === "starting" && !this.t3) {
       // a fresh host starts with its configured values: bring it to the ones in force, and its
       // restart for them is not announced
@@ -560,7 +585,8 @@ export class VoiceConversation {
         this.agentPhase.askedRestart();
         if (this.o.agent.send({ t: "settings", model: this.model, effort: this.effort })) this.settingsInFlight = true;
       }
-    } else this.adopt(m);
+      if (moded) this.sendSettings();
+    } else this.adopt(m, moded);
     const { line, report } = this.agentPhase.update(state, detail);
     this.status();
     if (report) {
@@ -582,12 +608,11 @@ export class VoiceConversation {
    * starts from its config): take them and tell the phone when they changed. A state sent before
    * the restart our own settings asked for still carries the old ones, so those wait for it.
    */
-  private adopt(m: Extract<AgentToVoice, { t: "agent" }>): void {
+  private adopt(m: Extract<AgentToVoice, { t: "agent" }>, changed: boolean): void {
     if (this.settingsInFlight) {
       if (m.state !== "restarting") return;
       this.settingsInFlight = false;
     }
-    let changed = false;
     if (m.model !== undefined && m.model !== this.model) {
       this.model = m.model;
       changed = true;
@@ -616,6 +641,8 @@ export class VoiceConversation {
         return;
       case "mic":
         this.mic = m.on;
+        // mute is also how the owner takes back what was not meant for the agent: it is dropped, but not in silence
+        if (!m.on && this.ear.pausing) this.o.phone.send({ t: "narration", text: MUTED });
         if (!m.on) this.unhear();
         return;
       case "audio":
@@ -788,6 +815,7 @@ export class VoiceConversation {
     for (const id of this.ownerTurns) this.turn(id);
     for (const turn of this.turns.values()) if (focus === null || turn.session !== focus) turn.silenced = true;
     this.replies.asking = false;
+    this.wantsAsk = false; // it was for the other one
   }
 
   private status(force = false): void {

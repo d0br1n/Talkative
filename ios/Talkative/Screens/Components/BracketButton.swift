@@ -2,7 +2,8 @@ import SwiftUI
 
 /// A button written as `[ title ]`.
 struct BracketButton: View {
-    enum Style { case primary, outline, quiet, danger }
+    /// `filled` is `primary` at the height of the others.
+    enum Style { case primary, filled, outline, quiet, danger }
 
     let title: String
     let style: Style
@@ -23,8 +24,10 @@ struct BracketButton: View {
             Text(verbatim: title)
                 .font(.mono(15, bold: style == .primary))
                 .foregroundStyle(textColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity, minHeight: height)
-                .background(style == .primary ? Color(p.accent) : Color.clear)
+                .background(style == .primary || style == .filled ? Color(p.accent) : Color.clear)
                 .overlay(Rectangle().stroke(borderColor, lineWidth: 1))
                 .contentShape(Rectangle())
         }
@@ -36,7 +39,7 @@ struct BracketButton: View {
     private var textColor: Color {
         let p = tokens.palette
         switch style {
-        case .primary: return Color(p.background)
+        case .primary, .filled: return Color(p.background)
         case .outline: return Color(p.accent)
         case .quiet: return Color(p.text)
         case .danger: return Color(p.danger)
@@ -46,7 +49,7 @@ struct BracketButton: View {
     private var borderColor: Color {
         let p = tokens.palette
         switch style {
-        case .primary: return Color(p.accent)
+        case .primary, .filled: return Color(p.accent)
         case .outline: return Color(p.accent)
         case .quiet, .danger: return Color(p.border)
         }

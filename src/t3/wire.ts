@@ -10,6 +10,8 @@ export interface T3Thread {
   projectId: string;
   title: string;
   model: ModelSelection;
+  /** T3 Code's runtime mode: `approval-required`, `auto-accept-edits`, `auto`, `full-access`, or one we do not know. */
+  mode: string;
   /** The owner's own: not a subagent, a task handed over from a linked machine, or a workflow's step. */
   topLevel: boolean;
   archived: boolean;
@@ -40,6 +42,8 @@ export interface T3Provider {
   name: string;
   ready: boolean;
   models: { slug: string; aliases: string[] }[];
+  /** The runtime modes it has; null when T3 Code does not limit them. */
+  modes: string[] | null;
 }
 
 export interface T3Config {
@@ -94,6 +98,7 @@ function toThread(w: any, archived: boolean): T3Thread {
     projectId: str(w?.projectId),
     title: str(w?.title),
     model: toModel(w?.modelSelection) ?? { instanceId: str(w?.providerInstanceId), model: "" },
+    mode: str(w?.runtimeMode),
     topLevel: w?.lineage?.relationshipToParent !== "subagent" && w?.delegatedFrom == null && w?.workflowRun == null,
     archived: archived || w?.archivedAt != null || w?.deletedAt != null,
     settled: w?.settledOverride === "settled",
@@ -121,6 +126,7 @@ export function toConfig(w: any): T3Config {
       name: str(p?.displayName) || str(p?.instanceId),
       ready: p?.enabled !== false && p?.status === "ready",
       models: list(p?.models).map((m) => ({ slug: str(m?.slug), aliases: list(m?.aliases).filter((a) => typeof a === "string") })),
+      modes: Array.isArray(p?.supportedRuntimeModes) ? p.supportedRuntimeModes : null,
     })),
     defaultModel: toModel(w?.settings?.defaultModelSelection),
     holdsText: w?.settings?.responseStreamingMode === "turn",

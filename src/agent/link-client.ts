@@ -1,4 +1,4 @@
-import { decodeVoiceToAgent, encodeLink, LINK_VERSION, type AgentToVoice, type Effort, type Verbosity, type VoiceToAgent } from "../shared/link";
+import { decodeVoiceToAgent, encodeLink, LINK_VERSION, type AgentToVoice, type Effort, type ModeChoice, type Verbosity, type VoiceToAgent } from "../shared/link";
 
 /** What answers the voice: the Claude coordinator, or the T3 Code connector. */
 export interface AgentHost {
@@ -6,7 +6,8 @@ export interface AgentHost {
   turn(turnId: string, text: string, v: Verbosity, session?: string, question?: string): void;
   interrupt(): void;
   newConversation(): void;
-  settings(model?: string, effort?: Effort): void;
+  /** `mode`: only with sessions. */
+  settings(model?: string, effort?: Effort, mode?: ModeChoice): void;
   decide(id: string, allow: boolean): void;
   /** Only with sessions. */
   focus?(id: string): void;
@@ -169,7 +170,7 @@ export function connectAgent(host: AgentHost, client: LinkClient): void {
       case "turn": return host.turn(m.turnId, m.text, m.verbosity, m.session, m.question);
       case "interrupt": return host.interrupt();
       case "newConversation": return host.newConversation();
-      case "settings": return host.settings(m.model, m.effort);
+      case "settings": return host.settings(m.model, m.effort, m.mode);
       case "decide": return host.decide(m.id, m.allow);
       case "focus": return host.focus?.(m.id);
       case "got": return host.got?.(m.what);

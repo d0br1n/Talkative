@@ -3,7 +3,7 @@ import type { AgentToVoice } from "../shared/link";
 import { flag, UsageError } from "../cli";
 import { ensureHome, setT3, T3_MODES, t3TokenPath, writeSecretFile, type T3Mode, type T3Settings } from "../config";
 import { checkUrl, connectT3, T3Client } from "./client";
-import { Connector, HOLDS_TEXT, type Saved } from "./connector";
+import { Connector, HOLDS_TEXT, MODE, type Saved } from "./connector";
 import { Directory } from "./directory";
 import { toConfig, toShellItem } from "./wire";
 
@@ -21,9 +21,12 @@ function readToken(path: string): string {
 export function readSaved(path: string): Saved {
   try {
     const s = JSON.parse(readFileSync(path, "utf8"));
+    // nothing on disk may let an agent act unasked
+    const asks = Object.entries(s.asks ?? {}).filter((x): x is [string, string] => MODE.get(String(x[1])) === "ask");
     return {
       focus: typeof s.focus === "string" ? s.focus : null,
       followed: Array.isArray(s.followed) ? s.followed.filter((x: unknown) => typeof x === "string") : [],
+      ...(asks.length ? { asks: Object.fromEntries(asks) } : {}),
     };
   } catch {
     return { focus: null, followed: [] };

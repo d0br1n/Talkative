@@ -5,6 +5,13 @@ export const LINK_VERSION = 2;
 export type Verbosity = "brief" | "normal" | "full";
 export type Effort = "default" | "low" | "medium" | "high";
 
+/** What an agent does before it acts: `ask` the owner, `auto` lets its harness judge each action, `full` never asks. */
+export const MODES = ["ask", "auto", "full"] as const;
+export type Mode = (typeof MODES)[number];
+/** The ones the app offers. Full access is only ever given in T3 Code. */
+export const MODE_CHOICES = ["ask", "auto"] as const;
+export type ModeChoice = (typeof MODE_CHOICES)[number];
+
 export const SESSION_STATES = ["needsApproval", "needsAnswer", "working", "failed", "idle"] as const;
 export type SessionState = (typeof SESSION_STATES)[number];
 
@@ -22,8 +29,14 @@ export interface SessionInfo {
 
 export type AgentToVoice =
   | { t: "hello"; version: number; secret: string }
-  /** `model` and `effort` are the ones the agent host runs with: the voice adopts them (the agent is the source of truth). */
-  | { t: "agent"; state: "starting" | "ready" | "restarting" | "crashed" | "unreachable" | "refused" | "unsupported"; detail?: string; model?: string; effort?: Effort; backend?: "claude" | "t3" }
+  /**
+   * `model` and `effort` are the ones the agent host runs with: the voice adopts them (the agent is the source of truth).
+   * `mode` is the focused session's; `nextMode` the one the owner chose, while the agent has to finish first.
+   */
+  | {
+      t: "agent"; state: "starting" | "ready" | "restarting" | "crashed" | "unreachable" | "refused" | "unsupported"; detail?: string;
+      model?: string; effort?: Effort; mode?: Mode; nextMode?: ModeChoice; backend?: "claude" | "t3";
+    }
   /**
    * Every session, best first, and the focused one. Sent on every welcome and on every change. `waiting`: the ids
    * of every approval and question still open; one the voice has that is not among them is over.
@@ -62,7 +75,8 @@ export type VoiceToAgent =
   | { t: "turn"; turnId: string; text: string; verbosity: Verbosity; session?: string; question?: string }
   | { t: "interrupt" }
   | { t: "newConversation" }
-  | { t: "settings"; model?: string; effort?: Effort }
+  /** `mode` only ever comes from a tap in the app: nothing spoken changes what an agent may do. */
+  | { t: "settings"; model?: string; effort?: Effort; mode?: ModeChoice }
   | { t: "decide"; id: string; allow: boolean }
   | { t: "focus"; id: string }
   /**
@@ -92,7 +106,7 @@ const AGENT_TO_VOICE: Record<AgentToVoice["t"], FieldSpec> = {
   hello: { version: "number", secret: "string" },
   agent: {
     state: ["starting", "ready", "restarting", "crashed", "unreachable", "refused", "unsupported"],
-    "detail?": "string", "model?": "string", "effort?": EFFORT, "backend?": ["claude", "t3"],
+    "detail?": "string", "model?": "string", "effort?": EFFORT, "mode?": MODES, "nextMode?": MODE_CHOICES, "backend?": ["claude", "t3"],
   },
   sessions: { sessions: { each: SESSION }, focus: "string?", projects: "string[]", harnesses: "string[]", "waiting?": "string[]" },
   got: { turnId: "string" },
@@ -116,7 +130,7 @@ const VOICE_TO_AGENT: Record<VoiceToAgent["t"], FieldSpec> = {
   turn: { turnId: "string", text: "string", verbosity: VERBOSITY, "session?": "string", "question?": "string" },
   interrupt: {},
   newConversation: {},
-  settings: { "model?": "string", "effort?": EFFORT },
+  settings: { "model?": "string", "effort?": EFFORT, "mode?": MODE_CHOICES },
   decide: { id: "string", allow: "boolean" },
   focus: { id: "string" },
   newSession: { id: "string", "project?": "string", "harness?": "string" },

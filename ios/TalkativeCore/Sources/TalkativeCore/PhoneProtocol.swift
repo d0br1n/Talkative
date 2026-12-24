@@ -10,6 +10,36 @@ public enum PhoneCommand: String, Codable { case stop, newConversation = "new co
 public enum LogLevel: String, Codable { case info, error }
 public enum DecidedBy: String { case owner, timeout }
 
+/// What the owner can choose for a session: its agent asks before it acts, or its harness judges each action.
+public enum ModeChoice: String, CaseIterable { case ask, auto }
+
+/// What a session's agent does before it acts.
+public enum AgentMode: Equatable {
+    case ask, auto
+    /// It never asks. Only T3 Code gives this.
+    case full
+    /// A mode this app does not know, from a newer voice side: the settings must still arrive, since they end a replay.
+    case other(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "ask": self = .ask
+        case "auto": self = .auto
+        case "full": self = .full
+        default: self = .other(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .ask: return "ask"
+        case .auto: return "auto"
+        case .full: return "full"
+        case .other(let s): return s
+        }
+    }
+}
+
 public struct PhoneProtocolError: Error, Equatable {
     public let message: String
     public init(_ message: String) { self.message = message }
@@ -29,7 +59,8 @@ public enum ToPhone: Equatable {
     /// Without `expiresAt` it waits until it is answered. `session` is its session's title.
     case approval(id: String, tool: String, summary: String, detail: String, expiresAt: Int64? = nil, session: String? = nil)
     case approvalDone(id: String, allow: Bool, by: DecidedBy)
-    case settings(verbosity: Verbosity, model: String, effort: Effort)
+    /// Without `mode` there is none to choose. `nextMode` is the owner's choice, in force once the agent has finished.
+    case settings(verbosity: Verbosity, model: String, effort: Effort, mode: AgentMode? = nil, nextMode: ModeChoice? = nil)
     /// Every session and the id of the focused one.
     case sessions([SessionInfo], focus: String?)
 }
@@ -40,7 +71,7 @@ public enum FromPhone: Equatable {
     case audio(on: Bool)
     case said(text: String)
     case decide(id: String, allow: Bool)
-    case settings(verbosity: Verbosity?, model: PhoneModel?, effort: Effort?)
+    case settings(verbosity: Verbosity?, model: PhoneModel?, effort: Effort?, mode: ModeChoice? = nil)
     case command(PhoneCommand)
     case log(level: LogLevel, text: String)
     case focus(id: String)
@@ -65,7 +96,9 @@ public enum PhoneCodec {
         case "error": return .error(text: try r.string("text"))
         case "settings":
             return .settings(verbosity: try r.enumValue("verbosity"), model: try r.string("model"),
-                             effort: try r.enumValue("effort"))
+                             effort: try r.enumValue("effort"),
+                             mode: try r.optional("mode", r.string).map(AgentMode.init(rawValue:)),
+                             nextMode: try r.optional("nextMode", r.string).flatMap(ModeChoice.init(rawValue:)))
         case "approval":
             return .approval(id: try r.string("id"), tool: try r.string("tool"), summary: try r.string("summary"),
                              detail: try r.string("detail"), expiresAt: try r.optional("expiresAt", r.int64),
@@ -95,7 +128,7 @@ public enum PhoneCodec {
         case "decide": return .decide(id: try r.string("id"), allow: try r.bool("allow"))
         case "settings":
             return .settings(verbosity: try r.optionalEnum("verbosity"), model: try r.optionalEnum("model"),
-                             effort: try r.optionalEnum("effort"))
+                             effort: try r.optionalEnum("effort"), mode: try r.optionalEnum("mode"))
         case "command": return .command(try r.enumValue("name"))
         case "log": return .log(level: try r.enumValue("level"), text: try r.string("text"))
         case "focus": return .focus(id: try r.string("id"))
@@ -111,11 +144,12 @@ public enum PhoneCodec {
         case .audio(let on): o = ["t": "audio", "on": on]
         case .said(let text): o = ["t": "said", "text": text]
         case .decide(let id, let allow): o = ["t": "decide", "id": id, "allow": allow]
-        case .settings(let v, let mo, let e):
+        case .settings(let v, let mo, let e, let mode):
             o = ["t": "settings"]
             if let v { o["verbosity"] = v.rawValue }
             if let mo { o["model"] = mo.rawValue }
             if let e { o["effort"] = e.rawValue }
+            if let mode { o["mode"] = mode.rawValue }
         case .command(let c): o = ["t": "command", "name": c.rawValue]
         case .log(let l, let text): o = ["t": "log", "level": l.rawValue, "text": text]
         case .focus(let id): o = ["t": "focus", "id": id]
@@ -142,8 +176,10 @@ public enum PhoneCodec {
             if let session { o["session"] = session }
         case .approvalDone(let id, let allow, let by):
             o = ["t": "approvalDone", "id": id, "allow": allow, "by": by.rawValue]
-        case .settings(let v, let m, let e):
+        case .settings(let v, let m, let e, let mode, let nextMode):
             o = ["t": "settings", "verbosity": v.rawValue, "model": m, "effort": e.rawValue]
+            if let mode { o["mode"] = mode.rawValue }
+            if let nextMode { o["nextMode"] = nextMode.rawValue }
         case .sessions(let list, let focus):
             let sessions: [[String: Any]] = list.map {
                 ["id": $0.id, "title": $0.title, "project": $0.project, "harness": $0.harness,

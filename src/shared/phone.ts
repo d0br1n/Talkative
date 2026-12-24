@@ -1,4 +1,4 @@
-import { SESSION, type Effort, type SessionInfo, type Verbosity } from "./link";
+import { MODE_CHOICES, MODES, SESSION, type Effort, type Mode, type ModeChoice, type SessionInfo, type Verbosity } from "./link";
 import { parseMessage, type FieldSpec } from "./validate";
 
 /** 2 adds `sessions`, `focus` and approvals without a deadline. The voice still serves a phone that says 1. */
@@ -22,8 +22,11 @@ export type ToPhone =
   | { t: "narration"; text: string }
   | { t: "status"; agent: "ready" | "restarting" | "down"; thinking: boolean; jobs: number; audio: boolean }
   | { t: "error"; text: string }
-  /** The settings in force, sent on join and after every phone `settings`. */
-  | { t: "settings"; verbosity: Verbosity; model: string; effort: Effort }
+  /**
+   * The settings in force, sent on join and after every phone `settings`. Without `mode` there is none to choose.
+   * `nextMode`: the owner's choice, in force once the agent has finished what it is doing.
+   */
+  | { t: "settings"; verbosity: Verbosity; model: string; effort: Effort; mode?: Mode; nextMode?: ModeChoice }
   /** `expiresAt` is epoch milliseconds; without it the approval waits until it is answered. `session` is its session's title. */
   | { t: "approval"; id: string; tool: string; summary: string; detail: string; expiresAt?: number; session?: string }
   | { t: "approvalDone"; id: string; allow: boolean; by: "owner" | "timeout" }
@@ -37,7 +40,7 @@ export type FromPhone =
   /** A typed turn, used by the fake phone and tests. */
   | { t: "said"; text: string }
   | { t: "decide"; id: string; allow: boolean }
-  | { t: "settings"; verbosity?: Verbosity; model?: PhoneModel; effort?: Effort }
+  | { t: "settings"; verbosity?: Verbosity; model?: PhoneModel; effort?: Effort; mode?: ModeChoice }
   | { t: "command"; name: (typeof COMMANDS)[number] }
   | { t: "log"; level: "info" | "error"; text: string }
   | { t: "focus"; id: string };
@@ -59,7 +62,7 @@ const TO_PHONE: Record<string, FieldSpec> = {
   narration: { text: "string" },
   status: { agent: ["ready", "restarting", "down"], thinking: "boolean", jobs: "number", audio: "boolean" },
   error: { text: "string" },
-  settings: { verbosity: VERBOSITY, model: "string", effort: EFFORT },
+  settings: { verbosity: VERBOSITY, model: "string", effort: EFFORT, "mode?": MODES, "nextMode?": MODE_CHOICES },
   approval: { id: "string", tool: "string", summary: "string", detail: "string", "expiresAt?": "number", "session?": "string" },
   approvalDone: { id: "string", allow: "boolean", by: ["owner", "timeout"] },
   sessions: { sessions: { each: SESSION }, focus: "string?" },
@@ -71,7 +74,7 @@ const FROM_PHONE: Record<FromPhone["t"], FieldSpec> = {
   audio: { on: "boolean" },
   said: { text: "string" },
   decide: { id: "string", allow: "boolean" },
-  settings: { "verbosity?": VERBOSITY, "model?": PHONE_MODELS, "effort?": EFFORT },
+  settings: { "verbosity?": VERBOSITY, "model?": PHONE_MODELS, "effort?": EFFORT, "mode?": MODE_CHOICES },
   command: { name: COMMANDS },
   log: { level: ["info", "error"], text: "string" },
   focus: { id: "string" },
