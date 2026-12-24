@@ -33,14 +33,19 @@ export interface EarSettings {
   interruptOnSpeech: boolean;
 }
 
+/**
+ * The levels are for an iPhone's processed microphone, measured on one: talking normally peaks at 0.06 to
+ * 0.08, the room is under 0.003, and the voice's own echo under 0.001. Sidetone's (0.05, 0.15 and 0.02)
+ * heard only shouting.
+ */
 export const DEFAULT_EAR_SETTINGS: EarSettings = {
   endOfTurnPauseMs: 1500,
   earlyTranscribeMs: 400,
-  bargeInLevel: 0.05,
+  bargeInLevel: 0.02,
   bargeInMs: 400,
   bargeInGapMs: 200,
-  minSpeechPeak: 0.15,
-  speechLevel: 0.02,
+  minSpeechPeak: 0.025,
+  speechLevel: 0.01,
   speechMs: 50,
   maxUtteranceMs: 30_000,
   interruptOnSpeech: true,

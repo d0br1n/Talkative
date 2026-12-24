@@ -29,10 +29,10 @@ function rig(over: Partial<typeof DEFAULT_EAR_SETTINGS> = {}) {
 }
 
 describe("defaults", () => {
-  test("sidetone values", () => {
+  test("the levels fit an iPhone's microphone; the times are sidetone's", () => {
     expect(DEFAULT_EAR_SETTINGS).toMatchObject({
-      endOfTurnPauseMs: 1500, earlyTranscribeMs: 400, bargeInLevel: 0.05, bargeInMs: 400, bargeInGapMs: 200,
-      minSpeechPeak: 0.15, speechLevel: 0.02, speechMs: 50, interruptOnSpeech: true,
+      endOfTurnPauseMs: 1500, earlyTranscribeMs: 400, bargeInLevel: 0.02, bargeInMs: 400, bargeInGapMs: 200,
+      minSpeechPeak: 0.025, speechLevel: 0.01, speechMs: 50, interruptOnSpeech: true,
     });
   });
 });
@@ -74,9 +74,22 @@ describe("end of turn", () => {
   });
   test("an utterance whose peak is under minSpeechPeak is dropped", () => {
     const { events, feed } = rig();
-    feed(() => tone(0.06), 600);
+    feed(() => tone(0.015), 600);
     feed(silence, 1700);
     expect(events).toEqual(["start"]);
+  });
+  test("an ordinary voice on an iPhone is loud enough, and so is a soft one", () => {
+    for (const rms of [0.03, 0.06, 0.08]) {
+      const { events, feed } = rig();
+      feed(() => tone(rms), 600);
+      feed(silence, 1700);
+      expect(events).toEqual(["start", "utterance"]);
+    }
+  });
+  test("the room and the voice's own echo do not open a recording", () => {
+    const { events, feed } = rig();
+    feed(() => tone(0.003), 5000);
+    expect(events).toEqual([]);
   });
   test("a second turn is delivered after the first", () => {
     const { events, feed } = rig();
@@ -110,8 +123,14 @@ describe("barge-in", () => {
   test("a lorry under bargeInLevel does not barge in", () => {
     const { ear, events, feed } = rig();
     ear.speaking = true;
-    feed(() => tone(0.03), 1000);
+    feed(() => tone(0.015), 1000);
     expect(events).not.toContain("barge");
+  });
+  test("an ordinary voice on an iPhone barges in", () => {
+    const { ear, events, feed } = rig();
+    ear.speaking = true;
+    feed(() => tone(0.05), 440);
+    expect(events.filter((e) => e === "barge")).toHaveLength(1);
   });
 });
 
@@ -182,7 +201,7 @@ describe("reset, odd frame sizes and the length cap", () => {
   });
   test("a forced end is gated by minSpeechPeak like any other", () => {
     const { events, feed } = rig({ maxUtteranceMs: 2000 });
-    feed(() => tone(0.06), 2500);
+    feed(() => tone(0.015), 2500);
     expect(events.filter((e) => e === "utterance")).toHaveLength(0);
   });
   test("default maxUtteranceMs is 30 s", () => {
