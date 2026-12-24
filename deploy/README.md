@@ -113,6 +113,39 @@ The laptop needs Bun, `bun install`, and Claude Code logged in; not uv, the mode
    laptop, a restarted server).
 4. Check from either machine with the fake phone, pairing against the server's address.
 
+## Talking to all your sessions, through T3 Code
+
+By default the agent side runs one Claude of its own. It can use the sessions of a
+[T3 Code](https://github.com/pingdotgg/t3code) server instead: Claude Code, Codex and the others,
+on the logins T3 Code already uses. T3 Code is not part of this project and runs unmodified. Install
+it and add your projects first; it must be running on the machine that runs `agent`.
+
+1. Issue a token that can read and drive sessions and nothing else, and hand it over. It is read from
+   standard input and kept in `~/.talkative/t3-token` (mode 600):
+
+       t3 auth session issue --scope orchestration:read --scope orchestration:operate \
+         --label talkative --ttl 90d --token-only | bun src/main.ts t3 --url http://127.0.0.1:3773
+
+   It prints what it found: the version, sessions, projects and the agents that are ready.
+2. Restart `agent`. It logs `agent: started on T3 Code at ...`.
+3. Check it with the fake phone: `--text "list sessions"`, then `--text "switch to <a session's name>"`.
+
+- The token expires after the `--ttl` (30 days without one). The voice then says "T3 Code won't let me
+  in.": repeat step 1. `t3 auth session list` and `t3 auth session revoke` manage tokens.
+- **The token lets its holder run agents as you.** It is only sent to this machine, a Tailscale
+  address or an `https` URL.
+- Sessions you start by voice can edit files without asking and ask on the phone for the rest
+  (`auto-accept-edits`). `--mode approval-required` asks for everything. Sessions started in T3 Code
+  keep their own mode, which is full access unless you changed it: those never ask.
+- `bun src/main.ts t3 --off` goes back to the single Claude.
+- This was tested with T3 Code 0.1.17. Its connection is not a public interface and an update can
+  break this. `bun scripts/t3-live-check.ts --project <name>` checks a new version and times it.
+
+**On Oracle Linux** T3 Code fails with `cannot execute binary file`, because Oracle's kernel refuses
+programs packed the way it is ([pingdotgg/t3code#12628](https://github.com/pingdotgg/t3code/issues/12628)).
+Extract the release archive and run `python3 scripts/t3-uek-fix.py <path to t3>`, again after each
+T3 Code update. It changes one size field in the file's header and none of its code.
+
 ## LiveKit
 
 The printed command runs `livekit/livekit-server:v1.13.11`, the version the end-to-end test

@@ -165,6 +165,76 @@ and the phone log shows the reconnect. If it only reconnects once you open it, r
 
 Result:
 
+## Sessions through T3 Code
+
+These need the agent side connected to T3 Code (`bun src/main.ts t3`, see section 10 of
+[the T3 connector design](../specs/2026-12-24-t3-connector-design.md)), with at least two sessions
+open in T3 Code. The name of the session you are talking to shows under the status line.
+
+### 15. Switch sessions by voice with the screen locked
+
+Do: Talk to one session, put earbuds in and lock the phone. Say "what's running", then "switch to"
+and the name of another session. Ask it something only that session knows. Then say "who am I
+talking to". Unlock the phone.
+
+Expect: You hear the numbered list, then the new session's title and harness, and the answer comes
+from that session. The last question names it too. After unlocking, its name is under the status
+line, and the transcript has a `###` heading with its title and harness where you switched, once.
+
+Result:
+
+### 16. Switch sessions on screen
+
+Do: While the voice is speaking a reply, tap the session's name under the status line. Read the
+list, then tap another session. Open the list again. Repeat once with VoiceOver on, and once with
+the largest text size.
+
+Expect: The list shows each session's title, project, harness and state in words, with `[current]`
+on the one you are talking to. Tapping one closes the list, stops the reply being spoken, and the
+voice says the new title and harness. `[current]` has moved when you open the list again. With
+VoiceOver, each row reads its title, state, project and harness, and the current one is announced
+as selected. At the largest text size nothing overlaps.
+
+Result:
+
+### 17. An approval from a session you are not talking to
+
+Do: Ask one session for something that needs approval, and switch to another session before the
+request arrives. Wait more than 30 minutes, then tap `[ approve ]`. Then get a second request, lock
+the phone, turn on Airplane Mode, and answer that request in T3 Code at the desk. Turn Airplane
+Mode off and unlock the phone.
+
+Expect: The panel names the session it came from, shows no countdown, and says "Waits until you
+answer here or in T3 Code." It is still there after 30 minutes, and approving lets that session go
+on while you keep talking to the other one. The second panel goes away by itself once the phone has
+reconnected, and the transcript keeps a `No longer waiting:` line for it.
+
+Result:
+
+### 18. A Codex session
+
+Do: With Codex installed and signed in on the T3 Code machine, switch to a Codex session. Ask it a
+question, interrupt it with `[ stop ]`, ask it for something that needs approval, and answer the
+panel. Then open Options and change the model.
+
+Expect: The name under the status line and the heading say Codex. Replies are spoken and shown as
+they are for Claude, stop and approve work, and the app says why the model did not change.
+
+Result:
+
+### 19. The voice side restarts while the app is open
+
+Do: Get two approval panels from T3 Code sessions, turn the voice audio off in Options, and leave the
+app open. Stop the voice side, answer one of the two requests in T3 Code, and start the voice side
+again. Say "switch to" and the name of another session, then turn the voice audio back on.
+
+Expect: Without a tap, the answered panel goes away and the other stays, with no countdown and no
+second vibration. The voice stays silent until you turn it on. The name under the status line
+follows the switch, and the list in the sessions sheet is never empty. The phone log has
+a line that ends in `joined the room`.
+
+Result:
+
 ## Failures
 
 For each check that fails, write it up as a follow-up: the check number, what you did, what

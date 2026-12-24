@@ -1,6 +1,8 @@
 # Talkative
 
-Talkative lets you hold spoken conversations with a Claude Code coordinator from an iPhone, using self-hosted speech recognition and synthesis rather than a hosted speech service.
+Talkative lets you hold spoken conversations with your coding agents from an iPhone, using self-hosted speech recognition and synthesis rather than a hosted speech service. It talks to one Claude Code coordinator of its own, or to every session of a [T3 Code](https://github.com/pingdotgg/t3code) server: pick a session by name, talk to its agent, and hear when another one finishes or needs you.
+
+Talkative is not affiliated with or endorsed by T3 Tools, Inc. or Anthropic.
 
 - Design specs: [docs/specs/](docs/specs/)
 - Implementation plans: [docs/superpowers/plans/](docs/superpowers/plans/)
@@ -21,6 +23,9 @@ agent on a laptop. In short, on one machine:
     bun src/main.ts agent            # another
     bun scripts/fake-phone.ts --pair "http://$(tailscale ip -4):7890" --code "$(bun src/main.ts code)" \
       --text "What is two plus two?" --wait 30
+
+To talk to all your T3 Code sessions instead of a single Claude, see
+[Talking to all your sessions](deploy/README.md#talking-to-all-your-sessions-through-t3-code).
 
 [test/e2e/README.md](test/e2e/README.md) runs the whole system end to end, with a fake Claude.
 
