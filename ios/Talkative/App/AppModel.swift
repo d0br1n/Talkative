@@ -29,7 +29,7 @@ final class AppModel: ObservableObject {
     private var micBeforeInterruption: Bool?
     /// The scene is in the foreground and active.
     private var active = true
-    /// Ends overdue approvals once a second while any is shown and the scene is active.
+    /// Ends overdue approvals once a second while any with a deadline is shown and the scene is active.
     private var expiryTask: Task<Void, Never>?
 
     init() {
@@ -102,6 +102,11 @@ final class AppModel: ObservableObject {
         send(.said(text: text))
     }
 
+    /// Asks the voice side to switch; its next `sessions` shows the result.
+    func focus(session id: String) {
+        send(.focus(id: id))
+    }
+
     /// The scene's phase, from the root view. In the background the level taps stop posting;
     /// back in the foreground, overdue approvals end and an interruption whose end never came
     /// is treated as ended.
@@ -129,7 +134,8 @@ final class AppModel: ObservableObject {
 
     private func wire() {
         room.onConnection = { [weak self] c in self?.connectionChanged(c) }
-        room.onMessage = { [weak self] m in self?.dispatch(.received(m)) }
+        room.onVoiceJoined = { [weak self] in self?.dispatch(.voiceJoined) }
+        room.onMessage = { [weak self] m in self?.received(m) }
         room.onUnsent = { [weak self] m in self?.dispatch(.unsent(m)) }
         room.onMicFailed = { [weak self] in self?.dispatch(.sent(.mic(on: false))) }
         room.greeting = { [weak self] in
@@ -155,14 +161,21 @@ final class AppModel: ObservableObject {
         room.send(m)
     }
 
+    private func received(_ m: ToPhone) {
+        let wanted = state.replaysWanted
+        dispatch(.received(m))
+        // the voice answers every hello with all it has
+        if state.replaysWanted != wanted { room.send(.hello(protocol: phoneProtocolVersion)) }
+    }
+
     private func dispatch(_ action: StoreAction) {
         TalkativeCore.reduce(&state, action)
         watchApprovals()
     }
 
-    /// Runs the once-a-second expiry while an approval is shown and the scene is active.
+    /// Runs the once-a-second expiry while an approval with a deadline is shown and the scene is active.
     private func watchApprovals() {
-        guard active, !state.approvals.isEmpty else {
+        guard active, state.approvals.contains(where: { $0.expiresAt != nil }) else {
             expiryTask?.cancel()
             expiryTask = nil
             return
@@ -180,7 +193,7 @@ final class AppModel: ObservableObject {
     /// Ends the approvals whose deadline passed; touches the state only when one did.
     private func expireApprovals() {
         let now = Date()
-        guard state.approvals.contains(where: { $0.expiresAt.addingTimeInterval(expireGrace) <= now }) else { return }
+        guard state.approvals.contains(where: { $0.isOverdue(now: now) }) else { return }
         dispatch(.expire(now: now))
     }
 

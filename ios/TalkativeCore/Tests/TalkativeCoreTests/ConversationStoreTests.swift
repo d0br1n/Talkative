@@ -15,6 +15,12 @@ final class ConversationStoreTests: XCTestCase {
     private func approval(_ id: String = "a1") -> ToPhone {
         .approval(id: id, tool: "Bash", summary: "run ls", detail: "ls -la", expiresAt: 90_000)
     }
+    private func status(_ agent: AgentHealth) -> StoreAction { rx(.status(agent: agent, thinking: false, jobs: 0, audio: true)) }
+    private let settings = StoreAction.received(.settings(verbosity: .brief, model: "opus", effort: .high))
+    /// What the voice sends when the phone joins, and again when it says hello.
+    private func replay(_ approvals: [ToPhone] = [], agent: AgentHealth = .ready, _ sessions: StoreAction? = nil) -> [StoreAction] {
+        approvals.map(rx) + [status(agent)] + (sessions.map { [$0] } ?? []) + [settings]
+    }
 
     func testDefaults() {
         let s = ConversationState()
@@ -156,7 +162,7 @@ final class ConversationStoreTests: XCTestCase {
 
     func testUnsentTapsSaySoOnce() {
         let taps: [FromPhone] = [.command(.stop), .settings(verbosity: .brief, model: nil, effort: nil),
-                                 .said(text: "hi"), .mic(on: false), .audio(on: true)]
+                                 .said(text: "hi"), .mic(on: false), .audio(on: true), .focus(id: "a")]
         for m in taps {
             XCTAssertEqual(run([.unsent(m)]).entries, [.error("Not connected; that wasn't sent.")], "\(m)")
         }
@@ -193,6 +199,197 @@ final class ConversationStoreTests: XCTestCase {
         let s = run((0..<600).map { rx(.heard(text: "\($0)")) })
         XCTAssertEqual(s.entries.count, 500)
         XCTAssertEqual(s.entries.first, .you("100")); XCTAssertEqual(s.entries.last, .you("599"))
+    }
+
+    // MARK: - Sessions
+
+    private func info(_ id: String, _ title: String, harness: String = "Claude", state: SessionState = .idle) -> SessionInfo {
+        SessionInfo(id: id, title: title, project: "talkative", harness: harness, state: state, followed: true)
+    }
+    private func list(_ focus: String?, _ sessions: [SessionInfo]? = nil) -> StoreAction {
+        rx(.sessions(sessions ?? [info("a", "Fix the ear"), info("b", "Port the mouth", harness: "Codex")], focus: focus))
+    }
+
+    func testSessionsAreKeptWithTheFocus() {
+        let s = run([list("b")])
+        XCTAssertEqual(s.sessions.map(\.id), ["a", "b"])
+        XCTAssertEqual(s.focus, "b")
+        XCTAssertEqual(s.focusedSession?.title, "Port the mouth")
+        XCTAssertEqual(run([list(nil, [])], from: s).sessions, [])
+    }
+
+    func testAFocusChangeAddsOneHeading() {
+        let s = run([list("a"), list("a"), rx(.heard(text: "hi")), list("a"), list("b"), list("b")])
+        XCTAssertEqual(s.entries, [.session(id: "a", title: "Fix the ear", harness: "Claude"), .you("hi"),
+                                   .session(id: "b", title: "Port the mouth", harness: "Codex")])
+    }
+
+    func testNoFocusAddsNoHeadingAndFocusingAgainDoes() {
+        let s = run([list(nil), list("a"), list(nil), list("a")])
+        XCTAssertEqual(s.entries, Array(repeating: .session(id: "a", title: "Fix the ear", harness: "Claude"), count: 2))
+        XCTAssertNil(run([list(nil)], from: s).focusedSession)
+    }
+
+    func testARenamedSessionAndAReconnectAddNoHeading() {
+        let s = run([list("a"), .connection(.reconnecting), .connection(.connected),
+                     list("a", [info("a", "Fix the ear and the mouth", state: .working)])])
+        XCTAssertEqual(s.entries.count, 1)
+        XCTAssertEqual(s.focusedSession?.title, "Fix the ear and the mouth")
+    }
+
+    func testANewTitleReplacesTheOneInEveryHeadingOfThatSession() {
+        let new = info("n", "New session"), other = info("m", "New session", harness: "Codex")
+        let before = run([list("n", [new]), rx(.heard(text: "fix the login bug")), list("m", [other, new]), list("n", [other, new])])
+        let s = run([list("n", [other, info("n", "Fix the login bug")])], from: before)
+        let named = Entry.session(id: "n", title: "Fix the login bug", harness: "Claude")
+        XCTAssertEqual(s.entries, [named, .you("fix the login bug"), .session(id: "m", title: "New session", harness: "Codex"), named])
+        XCTAssertEqual(run([list("m", [other])], from: s).entries.first, named, "a session that left the list keeps its heading")
+    }
+
+    func testAFocusedSessionNotListedYetGetsItsHeadingOnceItIs() {
+        let before = run([list("new")])
+        XCTAssertEqual(before.entries, [])
+        XCTAssertNil(before.focusedSession)
+        let s = run([list("new", [info("new", "Add a test")]), list("new"), list("new", [info("new", "Add a test")])], from: before)
+        XCTAssertEqual(s.entries, [.session(id: "new", title: "Add a test", harness: "Claude")])
+    }
+
+    func testTappingASessionWaitsForTheVoiceToSwitch() {
+        let s = run([list("a"), .sent(.focus(id: "b"))])
+        XCTAssertEqual(s.focus, "a")
+        XCTAssertEqual(s.entries.count, 1)
+    }
+
+    // MARK: - Approvals without a deadline
+
+    private func waiting(_ id: String = "w1") -> ToPhone {
+        .approval(id: id, tool: "Bash", summary: "git push", detail: "", session: "Fix the ear")
+    }
+
+    func testAnApprovalWithoutADeadlineNeverExpires() {
+        let s = run([rx(waiting()), rx(approval()), .expire(now: Date(timeIntervalSince1970: 4_000_000_000))])
+        XCTAssertEqual(s.approvals.map(\.id), ["w1"])
+        XCTAssertEqual(s.approvals[0].session, "Fix the ear")
+        XCTAssertNil(s.approvals[0].expiresAt)
+        XCTAssertNil(s.approvals[0].countdown(now: Date()))
+        XCTAssertFalse(s.approvals[0].isOverdue(now: .distantFuture))
+    }
+
+    func testIsOverdueOnceTheGraceHasPassed() {
+        let a = run([rx(approval())]).approvals[0]
+        XCTAssertFalse(a.isOverdue(now: Date(timeIntervalSince1970: 94.999)))
+        XCTAssertTrue(a.isOverdue(now: Date(timeIntervalSince1970: 95)))
+    }
+
+    func testAReSendCanTakeTheDeadlineAway() {
+        let s = run([rx(approval("w1")), rx(waiting())])
+        XCTAssertEqual(s.approvals.count, 1); XCTAssertEqual(s.newApprovals, 1)
+        XCTAssertNil(s.approvals[0].expiresAt)
+    }
+
+    func testAWaitingApprovalNotReSentAfterAReconnectIsGone() {
+        let away = run([rx(waiting("w1")), rx(waiting("w2")), rx(approval()), status(.ready), settings, .connection(.reconnecting)])
+        XCTAssertEqual(away.approvals.count, 3, "settings alone, without a reconnect, end nothing")
+        let once = run([.connection(.connected)] + replay([waiting("w2")]), from: away)
+        XCTAssertEqual(once.approvals.count, 3, "kept until a second replay says the same")
+        XCTAssertEqual(once.replaysWanted, 1)
+        let s = run(replay([waiting("w2")]), from: once)
+        XCTAssertEqual(s.approvals.map(\.id), ["w2", "a1"], "a card with a deadline ends by its deadline")
+        XCTAssertEqual(s.entries, [.gone(summary: "git push")])
+        XCTAssertEqual(run(replay(), from: s), s, "the check is over")
+    }
+
+    func testAWaitingApprovalNotReSentByANewVoiceIsGone() {
+        let s = run([rx(waiting("w1")), rx(waiting("w2")), .voiceJoined] + replay([waiting("w2")]) + replay([waiting("w2")]))
+        XCTAssertEqual(s.approvals.map(\.id), ["w2"])
+        XCTAssertEqual(s.entries, [.gone(summary: "git push")])
+        XCTAssertEqual(s.newApprovals, 2)
+        XCTAssertEqual(s.replaysWanted, 1)
+    }
+
+    func testAJoinThatTakesNothingAwayWantsNoSecondReplay() {
+        let first = run([.connection(.connecting), .connection(.connected)] + replay([waiting()], list("a")))
+        let s = run([.connection(.reconnecting), .connection(.connected)] + replay([waiting()], list("a")) + [.voiceJoined]
+                    + replay([waiting()], list("a")), from: first)
+        XCTAssertEqual(s.replaysWanted, 0)
+        XCTAssertEqual(s.entries, first.entries); XCTAssertEqual(s.approvals, first.approvals); XCTAssertEqual(s.newApprovals, 1)
+        XCTAssertEqual(run([.connection(.connected), status(.down), settings, status(.ready)]).replaysWanted, 0)
+    }
+
+    func testAReplayOnlyPartlyHeardEndsNothing() {
+        let joins: [[StoreAction]] = [[.voiceJoined], [.connection(.reconnecting), .connection(.connected)]]
+        // what came before the phone knew who sent it is lost; an older `settings` can come first
+        let parts: [[StoreAction]] = [[settings], [status(.ready), settings], [settings, status(.ready)]]
+        for join in joins {
+            for part in parts {
+                let s = run([rx(waiting()), status(.ready)] + join + part + replay([waiting()]) + replay([waiting()]))
+                XCTAssertEqual(s.approvals.map(\.id), ["w1"])
+                XCTAssertEqual(s.newApprovals, 1); XCTAssertEqual(s.entries, [])
+            }
+        }
+    }
+
+    func testANewVoiceTakesNothingAwayBeforeItsAgentIsBack() {
+        let before = run([list("a"), rx(waiting("w1")), rx(waiting("w2")), status(.ready)])
+        let alone = run([.voiceJoined] + replay(agent: .down) + replay(agent: .down) + [status(.restarting)], from: before)
+        XCTAssertEqual(alone.approvals, before.approvals); XCTAssertEqual(alone.sessions, before.sessions)
+        XCTAssertEqual(alone.entries, before.entries); XCTAssertEqual(alone.replaysWanted, 0)
+        let back = run([status(.ready), list("a"), rx(waiting("w2"))], from: alone)
+        XCTAssertEqual(back.replaysWanted, 1)
+        let s = run(replay([waiting("w2")], list("a")), from: back)
+        XCTAssertEqual(s.approvals.map(\.id), ["w2"])
+        XCTAssertEqual(s.entries, before.entries + [.gone(summary: "git push")])
+        XCTAssertEqual(s.newApprovals, 2); XCTAssertEqual(s.replaysWanted, 1)
+    }
+
+    func testTheSettingsANewVoiceTakesFromItsAgentAreNotAReplay() {
+        // its config names another model than the agent runs: it says so just before the agent is ready
+        let back = run([list("a"), rx(waiting()), status(.ready), .voiceJoined] + replay(agent: .down) + replay(agent: .down)
+                       + [status(.restarting), settings, status(.ready), list("a")])
+        XCTAssertEqual(back.approvals.map(\.id), ["w1"]); XCTAssertEqual(back.replaysWanted, 1)
+        let kept = run([rx(waiting())] + replay([waiting()], list("a")), from: back)
+        XCTAssertEqual(kept.approvals.map(\.id), ["w1"])
+        XCTAssertEqual(kept.newApprovals, 1); XCTAssertEqual(kept.entries, back.entries)
+        let gone = run(replay([], list("a")), from: back)
+        XCTAssertEqual(gone.approvals, []); XCTAssertEqual(gone.entries, back.entries + [.gone(summary: "git push")])
+    }
+
+    func testANewVoiceThatHasNotHeardHelloKeepsTheSessions() {
+        // it takes the phone for an old app: a far deadline, and no sessions
+        let old = ToPhone.approval(id: "w1", tool: "Bash", summary: "git push", detail: "", expiresAt: 90_000_000, session: "Fix the ear")
+        let before = run([list("a"), rx(waiting()), status(.ready)])
+        let first = run([.voiceJoined] + replay([old]), from: before)
+        XCTAssertEqual(first.sessions, before.sessions); XCTAssertEqual(first.focus, "a")
+        let s = run(replay([waiting()], list("a")) + replay([waiting()], list("a")), from: first)
+        XCTAssertEqual(s.approvals, before.approvals); XCTAssertEqual(s.newApprovals, 1)
+        XCTAssertEqual(s.sessions, before.sessions); XCTAssertEqual(s.entries, before.entries)
+    }
+
+    func testTheSessionsGoOnceTheVoiceHasNone() {
+        for join in [[.voiceJoined], [.connection(.reconnecting), .connection(.connected)]] as [[StoreAction]] {
+            let s = run([list("a")] + join + replay() + replay())
+            XCTAssertEqual(s.sessions, []); XCTAssertNil(s.focus); XCTAssertNil(SessionLine.text(s))
+            XCTAssertEqual(run([list("a")], from: s).entries.count, 2, "back with a session, the transcript says so")
+        }
+    }
+
+    func testANewVoiceMayNotHaveTheDecision() {
+        let s = run([rx(waiting()), rx(approval()), .sent(.decide(id: "w1", allow: true)), .voiceJoined])
+        XCTAssertEqual(s.approvals.map(\.sending), [false, false])
+    }
+
+    func testAWaitingApprovalNeverTimesOut() {
+        let s = run([rx(waiting()), rx(.approvalDone(id: "w1", allow: false, by: .timeout))])
+        XCTAssertTrue(s.approvals.isEmpty)
+        XCTAssertEqual(s.entries, [.gone(summary: "git push")])
+        let answered = run([rx(waiting()), rx(.approvalDone(id: "w1", allow: true, by: .owner))])
+        XCTAssertEqual(answered.entries, [.decision(summary: "git push", allow: true, by: .owner)])
+    }
+
+    func testLaterNarrationKeepsTheLineOfAnApprovalThatIsGone() {
+        let s = run([rx(waiting()), rx(.narration(text: "a")), rx(.approvalDone(id: "w1", allow: false, by: .timeout)),
+                     rx(.narration(text: "b")), rx(.narration(text: "c"))])
+        XCTAssertEqual(s.entries, [.narration("a"), .gone(summary: "git push"), .narration("c")])
     }
 
     func testCountdown() {

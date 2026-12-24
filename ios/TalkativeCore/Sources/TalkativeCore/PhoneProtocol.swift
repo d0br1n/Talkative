@@ -1,6 +1,6 @@
 import Foundation
 
-public let phoneProtocolVersion = 1
+public let phoneProtocolVersion = 2
 public let maxPhoneMessageBytes = 60_000
 
 public enum Verbosity: String, Codable, CaseIterable { case brief, normal, full }
@@ -26,9 +26,12 @@ public enum ToPhone: Equatable {
     case narration(text: String)
     case status(agent: AgentHealth, thinking: Bool, jobs: Int, audio: Bool)
     case error(text: String)
-    case approval(id: String, tool: String, summary: String, detail: String, expiresAt: Int64)
+    /// Without `expiresAt` it waits until it is answered. `session` is its session's title.
+    case approval(id: String, tool: String, summary: String, detail: String, expiresAt: Int64? = nil, session: String? = nil)
     case approvalDone(id: String, allow: Bool, by: DecidedBy)
     case settings(verbosity: Verbosity, model: String, effort: Effort)
+    /// Every session and the id of the focused one.
+    case sessions([SessionInfo], focus: String?)
 }
 
 public enum FromPhone: Equatable {
@@ -40,6 +43,7 @@ public enum FromPhone: Equatable {
     case settings(verbosity: Verbosity?, model: PhoneModel?, effort: Effort?)
     case command(PhoneCommand)
     case log(level: LogLevel, text: String)
+    case focus(id: String)
 }
 
 public enum PhoneCodec {
@@ -64,11 +68,21 @@ public enum PhoneCodec {
                              effort: try r.enumValue("effort"))
         case "approval":
             return .approval(id: try r.string("id"), tool: try r.string("tool"), summary: try r.string("summary"),
-                             detail: try r.string("detail"), expiresAt: try r.int64("expiresAt"))
+                             detail: try r.string("detail"), expiresAt: try r.optional("expiresAt", r.int64),
+                             session: try r.optional("session", r.string))
         case "approvalDone":
             return .approvalDone(id: try r.string("id"), allow: try r.bool("allow"), by: try r.enumValue("by"))
+        case "sessions":
+            return .sessions(try r.list("sessions").map(session), focus: try r.nullableString("focus"))
         default: throw PhoneProtocolError("unknown message type: \(r.type)")
         }
+    }
+
+    /// Strict on every field but `state`: a state this app does not know must not lose the whole list.
+    private static func session(_ r: Reader) throws -> SessionInfo {
+        SessionInfo(id: try r.string("id"), title: try r.string("title"), project: try r.string("project"),
+                    harness: try r.string("harness"), state: SessionState(rawValue: try r.string("state")),
+                    followed: try r.bool("followed"))
     }
 
     public static func decodeFromPhone(_ data: Data) throws -> FromPhone {
@@ -84,6 +98,7 @@ public enum PhoneCodec {
                              effort: try r.optionalEnum("effort"))
         case "command": return .command(try r.enumValue("name"))
         case "log": return .log(level: try r.enumValue("level"), text: try r.string("text"))
+        case "focus": return .focus(id: try r.string("id"))
         default: throw PhoneProtocolError("unknown message type: \(r.type)")
         }
     }
@@ -103,12 +118,13 @@ public enum PhoneCodec {
             if let e { o["effort"] = e.rawValue }
         case .command(let c): o = ["t": "command", "name": c.rawValue]
         case .log(let l, let text): o = ["t": "log", "level": l.rawValue, "text": text]
+        case .focus(let id): o = ["t": "focus", "id": id]
         }
         return try serialize(o)
     }
 
     public static func encode(_ m: ToPhone) throws -> Data {
-        let o: [String: Any]
+        var o: [String: Any]
         switch m {
         case .heard(let text): o = ["t": "heard", "text": text]
         case .blockStart(let id, let b): o = ["t": "blockStart", "turnId": id, "block": b]
@@ -120,12 +136,20 @@ public enum PhoneCodec {
         case .status(let a, let th, let j, let au):
             o = ["t": "status", "agent": a.rawValue, "thinking": th, "jobs": j, "audio": au]
         case .error(let text): o = ["t": "error", "text": text]
-        case .approval(let id, let tool, let s, let d, let e):
-            o = ["t": "approval", "id": id, "tool": tool, "summary": s, "detail": d, "expiresAt": e]
+        case .approval(let id, let tool, let s, let d, let e, let session):
+            o = ["t": "approval", "id": id, "tool": tool, "summary": s, "detail": d]
+            if let e { o["expiresAt"] = e }
+            if let session { o["session"] = session }
         case .approvalDone(let id, let allow, let by):
             o = ["t": "approvalDone", "id": id, "allow": allow, "by": by.rawValue]
         case .settings(let v, let m, let e):
             o = ["t": "settings", "verbosity": v.rawValue, "model": m, "effort": e.rawValue]
+        case .sessions(let list, let focus):
+            let sessions: [[String: Any]] = list.map {
+                ["id": $0.id, "title": $0.title, "project": $0.project, "harness": $0.harness,
+                 "state": $0.state.rawValue, "followed": $0.followed]
+            }
+            o = ["t": "sessions", "sessions": sessions, "focus": focus ?? NSNull()]
         }
         return try serialize(o)
     }
@@ -153,6 +177,12 @@ private struct Reader {
         guard let t = o["t"] as? String else { throw PhoneProtocolError("unknown message type: \(String(describing: o["t"]))") }
         obj = o
         type = t
+    }
+
+    /// An object inside a message; `type` names the message in errors.
+    private init(type: String, obj: [String: Any]) {
+        self.type = type
+        self.obj = obj
     }
 
     private static func isBool(_ v: Any) -> Bool {
@@ -187,6 +217,24 @@ private struct Reader {
     }
 
     func int(_ k: String) throws -> Int { Int(try int64(k)) }
+
+    func list(_ k: String) throws -> [Reader] {
+        guard let items = try value(k) as? [Any] else { throw PhoneProtocolError("\(type): bad field \(k)") }
+        return try items.map {
+            guard let o = $0 as? [String: Any] else { throw PhoneProtocolError("\(type): bad field \(k)") }
+            return Reader(type: type, obj: o)
+        }
+    }
+
+    /// Required, but may be null.
+    func nullableString(_ k: String) throws -> String? {
+        obj[k] is NSNull ? nil : try string(k)
+    }
+
+    /// May be left out, but not null.
+    func optional<T>(_ k: String, _ read: (String) throws -> T) throws -> T? {
+        obj[k] == nil ? nil : try read(k)
+    }
 
     func enumValue<E: RawRepresentable>(_ k: String) throws -> E where E.RawValue == String {
         guard let e = E(rawValue: try string(k)) else { throw PhoneProtocolError("\(type): bad field \(k)") }

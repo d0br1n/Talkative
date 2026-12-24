@@ -13,7 +13,9 @@ final class RoomController {
     var onUnsent: @MainActor (FromPhone) -> Void = { _ in }
     /// Publishing the microphone failed (e.g. no permission): the mic is off.
     var onMicFailed: @MainActor () -> Void = {}
-    /// The `mic` and `audio` messages that follow `hello` on every connect.
+    /// A voice side joined the room this phone is in; called before it is greeted.
+    var onVoiceJoined: @MainActor () -> Void = {}
+    /// The `mic` and `audio` messages that follow `hello` on every connect, the phone's or a voice's.
     var greeting: @MainActor () -> [FromPhone] = { [] }
     var onMicLevels: @MainActor ([Double], Double) -> Void = { _, _ in }
     var onOutputLevels: @MainActor ([Double], Double) -> Void = { _, _ in }
@@ -37,6 +39,8 @@ final class RoomController {
     /// True while the owner wants to be in the room (joined and has not chosen leave).
     private var wanted = false
     private var attempt = 0
+    /// The greeting went out since the last connect; until then `joined()` will send it.
+    private var greeted = false
     /// Bumped on every connect, leave and expiry, so a late result from an old attempt is ignored.
     private var generation = 0
     private var retryTask: Task<Void, Never>?
@@ -205,6 +209,7 @@ final class RoomController {
     // MARK: - Sending
 
     private func greet() {
+        greeted = true
         var out: [FromPhone] = [.hello(protocol: phoneProtocolVersion)]
         out += greeting()
         out += log.drain()
@@ -284,6 +289,15 @@ final class RoomController {
         joined()
     }
 
+    /// Someone joined after this phone did. A voice that restarted knows nothing of the phone, so it
+    /// is greeted as on a connect.
+    fileprivate func participantConnected(_ r: Room, identity: String?) {
+        guard r === room, let identity, identity.hasPrefix("voice-") else { return }
+        log.add(.info, "\(identity) joined the room")
+        onVoiceJoined()
+        if greeted { greet() }
+    }
+
     /// LiveKit gave up on a connection that had been up.
     fileprivate func disconnected(_ r: Room, error: LiveKitError?) {
         guard r === room, wanted else { return }
@@ -343,7 +357,12 @@ final class RoomController {
         guard c != connection else { return }
         connection = c
         log.add(c == .expired ? .error : .info, "connection: \(c)")
-        if c == .connected { startDraining() } else { stopDraining() }
+        if c == .connected {
+            startDraining()
+        } else {
+            stopDraining()
+            greeted = false
+        }
         onConnection(c)
     }
 
@@ -397,6 +416,7 @@ final class RoomController {
         case .settings: return "settings"
         case .command: return "command"
         case .log: return "log"
+        case .focus: return "focus"
         }
     }
 }
@@ -430,6 +450,12 @@ final class RoomEvents: NSObject, RoomDelegate, @unchecked Sendable {
 
     func room(_ room: Room, didDisconnectWithError error: LiveKitError?) {
         onMain { $0.disconnected(room, error: error) }
+    }
+
+    /// Not called for who is in the room already when this phone joins.
+    func room(_ room: Room, participantDidConnect participant: RemoteParticipant) {
+        let identity = participant.identity?.stringValue
+        onMain { $0.participantConnected(room, identity: identity) }
     }
 
     func room(_ room: Room, participant: RemoteParticipant?, didReceiveData data: Data,

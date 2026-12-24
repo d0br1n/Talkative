@@ -133,6 +133,6 @@ struct OptionsView: View {
     private var footer: String {
         let host = model.credentials?.pairURL.host ?? "-"
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-        return "voice side \(host) · protocol 1 · app \(version)"
+        return "voice side \(host) · protocol \(phoneProtocolVersion) · app \(version)"
     }
 }

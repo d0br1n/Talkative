@@ -1,7 +1,8 @@
 import SwiftUI
 import TalkativeCore
 
-/// One pending approval: the summary, the detail on request, a live countdown, approve and deny.
+/// One pending approval: its session, the summary, the detail on request, approve and deny, and a
+/// live countdown when it has a deadline.
 ///
 /// Equatable on `approval` (`decide` always answers the same id), so the ~30 Hz level updates
 /// that re-render the main screen skip it.
@@ -21,14 +22,24 @@ struct ApprovalPanel: View, Equatable {
                 Text(verbatim: "┌─ approval needed")
                     .font(.mono(13, bold: true))
                 Spacer(minLength: 0)
-                TimelineView(.periodic(from: tickStart, by: 1)) { context in
-                    let left = approval.countdown(now: context.date)
-                    Text(verbatim: left)
-                        .font(.mono(13, bold: true))
-                        .accessibilityLabel("\(left) left")
+                if approval.expiresAt != nil {
+                    TimelineView(.periodic(from: tickStart, by: 1)) { context in
+                        let left = approval.countdown(now: context.date) ?? ""
+                        Text(verbatim: left)
+                            .font(.mono(13, bold: true))
+                            .accessibilityLabel("\(left) left")
+                    }
                 }
             }
             .foregroundStyle(Color(p.accent))
+
+            if let session = approval.session {
+                Text(verbatim: "session › \(session)")
+                    .font(.mono(13))
+                    .foregroundStyle(Color(p.muted))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(Text(verbatim: "Session: \(session)"))
+            }
 
             Text(verbatim: approval.summary)
                 .font(.mono(15))
@@ -69,7 +80,9 @@ struct ApprovalPanel: View, Equatable {
             }
             .disabled(approval.sending)
 
-            Text(verbatim: "No answer in 30 minutes counts as deny.")
+            Text(verbatim: approval.expiresAt == nil
+                ? "Waits until you answer here or in T3 Code."
+                : "No answer in 30 minutes counts as deny.")
                 .font(.mono(12))
                 .foregroundStyle(Color(p.muted))
         }
