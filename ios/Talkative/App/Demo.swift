@@ -15,7 +15,7 @@ enum Demo: String, CaseIterable {
 
     static var opensSettings: Bool { current == .settings || current == .computer || current == .relay }
     /// The code that was just scanned.
-    static var offer: PairingCode? { current == .offer ? PairingCode("talkative://pair?v=1&a=100.101.102.103&c=amber-wire-lantern") : nil }
+    static var scanned: PairingCode? { current == .offer ? PairingCode("talkative://pair?v=1&a=100.101.102.103&c=amber-wire-lantern") : nil }
 
     static var isTyping: Bool { current == .typing }
 }

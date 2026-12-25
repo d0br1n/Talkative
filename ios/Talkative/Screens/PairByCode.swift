@@ -20,7 +20,7 @@ private struct PairsByLink: ViewModifier {
     @ObservedObject var model: AppModel
     let closeSheets: () -> Bool
     @State private var found: PairingCode?
-    @State private var offer: PairingCode? = Demo.offer
+    @State private var offer: PairingCode? = Demo.scanned
     @State private var unreadable = false
 
     func body(content: Content) -> some View {
