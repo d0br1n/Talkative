@@ -196,10 +196,9 @@ export class Bridge {
     this.send({ t: "over", id, ...(allow === undefined ? {} : { allow }) });
   }
 
-  /** One request that lasts up to 25 s, for a harness that counts only the time in between. Rejects without an agent side. */
-  async hold(): Promise<void> {
-    if (!this.linked) throw new Error("not linked");
-    await this.call("GET", "/v1/hold", 29_000);
+  /** Nothing waits for an answer at the desk any more. */
+  settled(): void {
+    this.send({ t: "settled" });
   }
 
   /** The session has a new title, model or mode: tell of it although nothing happened. */

@@ -1,6 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { ensureHome, writeSecretFile } from "../config";
+import { claudeHook, knowsClaude } from "./claude";
 import type { LiveClient } from "./client";
 import { LIVE_VERSION, LiveError, MAX_BATCH_BYTES, POLL_MS, toBatch } from "./protocol";
 
@@ -35,7 +36,7 @@ export class LiveServer {
     const secret = token(this.o.path);
     const serve = (port: number) => Bun.serve({
       hostname: "127.0.0.1", port, maxRequestBodySize: MAX_BATCH_BYTES, idleTimeout: 60,
-      fetch: (req) => this.handle(req, `Bearer ${secret}`),
+      fetch: (req, server) => this.handle(req, server, `Bearer ${secret}`),
     });
     try {
       this.server = serve(this.o.port);
@@ -53,7 +54,7 @@ export class LiveServer {
     this.server = null;
   }
 
-  private async handle(req: Request, secret: string): Promise<Response> {
+  private async handle(req: Request, server: Bun.Server<undefined>, secret: string): Promise<Response> {
     // no bridge is a web page
     if (req.headers.has("origin")) return new Response("forbidden", { status: 403 });
     if (!same(req.headers.get("authorization") ?? "", secret)) return new Response("unauthorized", { status: 401 });
@@ -72,14 +73,13 @@ export class LiveServer {
       const commands = await this.o.client.down(q.get("id") ?? "", q.get("boot") ?? "", Number(q.get("after")) || 0, wait, req.signal);
       return commands ? Response.json({ commands: commands.map((c) => ({ n: c.n, ...c.command })) }) : new Response("start over", { status: 409 });
     }
-    // Claude Code gives a hook a few seconds of its own time and does not count a request that is under way:
-    // its bridge holds this one while an approval waits for the phone
-    if (req.method === "GET" && url.pathname === "/v1/hold") {
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, POLL_MS);
-        req.signal.addEventListener("abort", () => (clearTimeout(timer), resolve()));
-      });
-      return new Response(null, { status: 204 });
+    if (req.method === "POST" && url.pathname === "/v1/claude") {
+      let event: unknown;
+      try { event = JSON.parse(await req.text()); } catch { return new Response("malformed JSON", { status: 400 }); }
+      if (!knowsClaude(this.o.client, event)) return new Response("not found", { status: 404 });
+      server.timeout(req, 0); // the owner may take hours
+      const answer = await claudeHook(this.o.client, event, req.signal);
+      return answer ? Response.json(answer) : new Response(null, { status: 204 });
     }
     return new Response("not found", { status: 404 });
   }

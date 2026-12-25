@@ -81,7 +81,7 @@ HTTP on `127.0.0.1`, port 7892. `~/.talkative/live.json` (mode 600) holds the ad
 - `GET /v1/down`: a long poll of at most 25 s for commands. The next poll confirms the last.
 - **409** from either means that the agent side does not know this bridge (it restarted). The bridge then sends its journal: the last turn and what is still open.
 
-Events: `turn`, `took`, `text`, `tool`, `done`, `background`, `approval`, `question`, `over`, `refused`, `bye`.
+Events: `turn`, `took`, `unsaid`, `text`, `tool`, `done`, `background`, `approval`, `question`, `desk`, `over`, `settled`, `bye`.
 Commands: `say`, `stop`, `decide`, `answer`.
 
 A session with no poll for 45 s is gone, unless it named a process that still runs.
@@ -94,7 +94,9 @@ A session with no poll for 45 s is gone, unless it named a process that still ru
 ### 6.4 Approvals and questions
 
 - The desk's dialog and the phone's card are open at the same time. The first answer counts.
-- Seen in Claude Code: the hook that asks the phone is not told when the desk answers. The bridge watches the session's state and reports `over`.
+- Claude Code asks through its ordinary `PermissionRequest` hook (`claude/hook.sh`, `src/live/claude.ts`), not through the bridge's module. Seen on a real Team login: a built-in guard passes over a user's module for these events, by design, and leaves ordinary hooks alone. A scripted model with an API key does not show that.
+- That hook may not be told when the desk answers. The bridge watches the session's state and reports `settled`.
+- A plan is announced, not asked: its dialog is about how to go on.
 - The phone allows or denies this one call. A bridge never sends a rule, a mode or an "always".
 - When the agent side goes away, an approval stays open at the desk.
 
@@ -142,6 +144,7 @@ Filled in from the tests of this milestone: see [`docs/harnesses.md`](../harness
 - Unit tests for the protocol, the server, `LiveClient` and `Sources`; the whole path through the real `Connector` and voice.
 - Each bridge against the **real harness** with a scripted model on loopback and a scratch home: a reply, words in, steering, stop, stop with words waiting, approve, deny, answered at the desk, a question, the agent side restarting. What could not be tested that way is listed as untested in `docs/harnesses.md`.
 - The pairing link: the same samples checked by the TypeScript and the Swift side.
+- The same bridges against a real login, where there is one: it showed what the scripted model could not (6.4).
 - By hand, on the owner's phone: scanning, and one live session with a real login.
 
 ## 11. Calls made here (for the owner to check)

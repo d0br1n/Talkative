@@ -50,6 +50,8 @@ export type LiveEvent =
   | { t: "desk"; id: string }
   /** An approval or a question is over. `allow`: how it was answered, if anyone knows. */
   | { t: "over"; id: string; allow?: boolean }
+  /** Nothing waits at the desk any more: what Claude Code's hook asked there (`claude.ts`) was answered. */
+  | { t: "settled" }
   /** The session ended. */
   | { t: "bye" };
 
@@ -76,6 +78,7 @@ const EVENTS: Record<LiveEvent["t"], FieldSpec> = {
   question: { id: "string", questions: { each: { id: "string", text: "string", options: "string[]" } } },
   desk: { id: "string" },
   over: { id: "string", "allow?": "boolean" },
+  settled: {},
   bye: {},
 };
 const SESSION: FieldSpec = { id: "string", harness: "string", title: "string", cwd: "string", "model?": "string", "mode?": MODES, "pid?": "number" };

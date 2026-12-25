@@ -53,7 +53,14 @@ interface Live {
   told: string;
   /** words a bridge has taken that entered no turn yet */
   waiting: Set<string>;
+  /** requests that something else than the bridge waits with, by id */
+  direct: Map<string, (a: Answer | null) => void>;
+  /** the permission mode, where the bridge itself is not told */
+  mode?: Mode;
 }
+
+/** The owner's answer on the phone. */
+export type Answer = { allow: boolean } | { answers: Record<string, string> };
 
 /** A worktree has a file there. An empty folder is none: a sandbox leaves those behind. */
 const isRepository = (dir: string): boolean => existsSync(join(dir, ".git", "HEAD")) || (statSync(join(dir, ".git"), { throwIfNoEntry: false })?.isFile() ?? false);
@@ -132,7 +139,7 @@ export class LiveClient implements Client {
       if (this.sessions.size >= MAX_SESSIONS) return true;
       s = {
         info: b.session, boot: b.boot, n: 0, project: projectOf(b.session.cwd), runs: [], messages: [], items: [], requests: [], background: [],
-        lastError: "", orders: [], ordered: 0, poll: null, seenAt: 0, changedAt: this.now(), endedAt: 0, askedAt: 0, told: "", waiting: new Set(),
+        lastError: "", orders: [], ordered: 0, poll: null, seenAt: 0, changedAt: this.now(), endedAt: 0, askedAt: 0, told: "", waiting: new Set(), direct: new Map(),
       };
       this.sessions.set(b.session.id, s);
     }
@@ -157,6 +164,46 @@ export class LiveClient implements Client {
     return true;
   }
 
+  // ---- what a session tells by another way than its bridge ----
+
+  knows(id: string): boolean {
+    return this.sessions.has(id);
+  }
+
+  tellMode(id: string, mode: Mode): void {
+    const s = this.sessions.get(id);
+    if (!s) return;
+    s.mode = mode;
+    this.tell(s);
+  }
+
+  tellJobs(id: string, jobs: { id: string; label: string }[]): void {
+    const s = this.sessions.get(id);
+    if (!s) return;
+    this.apply(s, { t: "background", jobs });
+    this.tell(s);
+  }
+
+  /** Put a request to the owner. Null when it was answered at the desk (`signal`), or the session ended. */
+  async ask(id: string, e: Extract<LiveEvent, { t: "approval" | "question" | "desk" }>, signal: AbortSignal): Promise<Answer | null> {
+    const s = this.sessions.get(id);
+    if (!s || signal.aborted) return null;
+    const over = (a: Answer | null) => {
+      s.direct.delete(e.id);
+      this.apply(s, { t: "over", id: e.id, ...(a && "allow" in a ? { allow: a.allow } : a ? { allow: true } : {}) });
+      this.tell(s);
+    };
+    const answer = new Promise<Answer | null>((resolve) => s.direct.set(e.id, resolve));
+    const gone = () => s.direct.get(e.id)?.(null);
+    signal.addEventListener("abort", gone);
+    this.apply(s, e);
+    this.tell(s);
+    const a = await answer;
+    signal.removeEventListener("abort", gone);
+    if (this.sessions.get(id) === s) over(a);
+    return a;
+  }
+
   /** The bridge started over, perhaps with its harness: what it does not mention any more is over. */
   private reboot(s: Live, b: Batch): void {
     s.boot = b.boot;
@@ -164,7 +211,7 @@ export class LiveClient implements Client {
     const asks = new Set(b.events.flatMap((e) => (e.t === "approval" || e.t === "question" || e.t === "desk" ? [e.id] : [])));
     const entered = new Set(b.events.flatMap((e) => (e.t === "turn" ? (e.by ?? []) : e.t === "took" ? [e.id] : [])));
     for (const r of s.runs) if (r.status === "running" && !turns.has(r.id)) this.apply(s, { t: "done", turn: r.id, how: "stopped" });
-    for (const r of s.requests) if (r.status === "pending" && !asks.has(r.id)) this.apply(s, { t: "over", id: r.id });
+    for (const r of s.requests) if (r.status === "pending" && !asks.has(r.id) && !s.direct.has(r.id)) this.apply(s, { t: "over", id: r.id });
     for (const id of [...s.waiting]) if (!entered.has(id)) this.apply(s, { t: "unsaid", id, why: "the session's terminal restarted" });
     s.background = [];
   }
@@ -303,12 +350,17 @@ export class LiveClient implements Client {
           type: "user_input", requestId: e.id,
           questions: e.questions.map((q) => ({ id: q.id, question: q.text, options: q.options.map((label) => ({ label })) })),
         });
+      case "settled":
+        for (const id of [...s.direct.keys()]) this.apply(s, { t: "over", id });
+        return;
       case "desk": return this.asked(s, e.id, DESK, {});
       case "over": {
         const r = s.requests.find((x) => x.id === e.id);
         if (!r || r.status !== "pending") return;
         r.status = "resolved";
         r.decision = e.allow === undefined ? null : e.allow ? "accept" : "decline";
+        s.direct.get(e.id)?.(null);
+        s.direct.delete(e.id);
         return this.pass(s, { kind: "request", request: { ...r } });
       }
     }
@@ -351,7 +403,7 @@ export class LiveClient implements Client {
     const ask = s.requests.find((r) => r.status === "pending");
     return {
       id: s.info.id, projectId: projectId(s), title: s.info.title || `${s.info.harness} session`,
-      model: { instanceId: instanceId(s.info.harness), model: s.info.model ?? "" }, mode: s.info.mode ? MODE[s.info.mode] : "",
+      model: { instanceId: instanceId(s.info.harness), model: s.info.model ?? "" }, mode: MODE[s.info.mode ?? s.mode!] ?? "",
       topLevel: true, archived: false, settled: false, snoozedAt: 0, snoozedUntil: 0,
       live: last?.status === "running", status: last?.status ?? "idle", latestRun: last?.id ?? "", stopped: last?.status === "interrupted",
       background: s.background, subagents: 0, pending: ask ? { id: ask.id, kind: ask.kind, onlyInT3: ask.kind === DESK, at: s.askedAt } : null,
@@ -383,6 +435,7 @@ export class LiveClient implements Client {
     this.sessions.delete(s.info.id);
     s.poll?.([]);
     for (const o of s.orders.splice(0)) o.fail(new Error("that session has ended"));
+    for (const end of s.direct.values()) end(null);
     if (this.ready) this.o.onShell({ kind: "threadGone", id: s.info.id });
   }
 
@@ -445,6 +498,8 @@ export class LiveClient implements Client {
       case "queued-run.cancel": return;
       case "runtime-request.respond": {
         const id = String(c.requestId);
+        const direct = this.sessions.get(threadId)?.direct.get(id);
+        if (direct) return direct(c.answers ? { answers: c.answers as Record<string, string> } : { allow: c.decision === "accept" });
         if (this.sessions.get(threadId)?.requests.find((r) => r.id === id)?.status !== "pending") throw new Error("it was answered in the terminal");
         return this.order(threadId, c.answers ? { t: "answer", id, answers: c.answers as Record<string, string> } : { t: "decide", id, allow: c.decision === "accept" });
       }

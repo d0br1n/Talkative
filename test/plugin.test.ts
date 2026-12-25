@@ -61,6 +61,13 @@ test("the skills use only what every harness reads, and name only files that are
   expect(statSync(join(PLUGIN, "skills/setup/scripts/install.sh")).mode & 0o111).toBeTruthy();
 });
 
+test("Claude Code's module uses nothing that a team's login keeps from it", () => {
+  // `cc-plugin-sec-default` passes these over in a module the user installed: ordinary hooks do that part
+  expect(text("plugins/talkative/claude/register.ts")).not.toMatch(/on\('(classic\.|prompt\.(compose|section|context|attachment)|skill\.prompt|session\.compact|settings\.read)/);
+  const hooks = JSON.parse(text("plugins/talkative/claude/hooks.json"));
+  expect(Object.keys(hooks.hooks)).toEqual(["PermissionRequest", "UserPromptSubmit", "Stop"]);
+});
+
 test("the installer verifies each program it downloads", () => {
   const sh = text("plugins/talkative/skills/setup/scripts/install.sh");
   expect(sh.match(/(bun|uv)_sum=[0-9a-f]{64}/g)!.length).toBe(9);

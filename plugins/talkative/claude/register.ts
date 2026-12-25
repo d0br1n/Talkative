@@ -1,12 +1,12 @@
 // Claude Code: links the session in this terminal to Talkative, and adds /talkative-pair.
+// What it asks goes to the phone by an ordinary hook (`hook.sh`): where an organization manages Claude Code, a module
+// that the user installed is not told of it.
 // Claude Code reads what a module does off its source: `$` goes only to functions declared at the top of a file.
 import type { Register } from 'claude-code'
 
 import { Bridge, cut, titleOf, type Command, type Session } from '../bridge/core'
 
 interface Say { id: string; text: string }
-type Answer = { allow: boolean } | { answers: Record<string, string> } | null
-interface Ask { tool: string; input: string; answer: (a: Answer) => void }
 
 const session: Session = { id: '', harness: 'Claude', title: '', cwd: '' }
 let bridge: Bridge | null = null
@@ -22,11 +22,13 @@ let says: Say[] = []
 let dropped: string[] = []
 /** the last turn was stopped from the phone, and none has begun since */
 let stopped = false
+/** a dialog is open here */
+let asked = false
 /** wakes the loop that hands over what waits */
 let handOver = () => {}
 let loop: object | null = null
-const asks = new Map<string, Ask>()
-let count = 0
+/** commands of this step that have not ended */
+let running = 0
 
 async function readHub($: any): Promise<string | null> {
   const home = (await $.env.get('TALKATIVE_HOME')) || `${await $.env.get('HOME')}/.talkative`
@@ -110,11 +112,6 @@ function act($: any, c: Command) {
         void abort($, turn)
       }
       return
-    case 'decide':
-      asks.get(c.id)?.answer({ allow: c.allow })
-      return
-    case 'answer':
-      asks.get(c.id)?.answer({ answers: c.answers })
   }
 }
 
@@ -143,71 +140,11 @@ async function link($: any) {
 function forget() {
   loop = null
   handOver()
-  for (const a of asks.values()) a.answer(null)
-  asks.clear()
   turn = null
+  running = 0
   held = []
   says = []
   dropped = []
-}
-
-const MODES: Record<string, Session['mode']> = {
-  default: 'ask', acceptEdits: 'ask', plan: 'ask', dontAsk: 'ask', auto: 'auto', bypassPermissions: 'full',
-}
-function modeIs(mode: string | undefined) {
-  const now = mode === undefined ? undefined : MODES[mode]
-  if (now === undefined || now === session.mode) return
-  session.mode = now
-  bridge?.changed()
-}
-
-/** What an approval is about, beyond its one line. */
-function detail(tool: string, input: any): string {
-  if (typeof input?.old_string === 'string') return `- ${input.old_string}\n+ ${input.new_string ?? ''}`
-  return String(input?.content ?? input?.description ?? '')
-}
-
-/** The dialog of a plan stays whatever a hook answers. */
-let planWaits: string | null = null
-
-/** Ask the owner on the phone while the dialog is open here. Null when it was answered here, or nobody is there. */
-async function onPhone($: any, tool: string, input: any): Promise<Answer> {
-  const mine = bridge
-  if (!mine?.linked) return null
-  const id = `${session.id}-${Date.now().toString(36)}-${++count}`
-  if (tool === 'ExitPlanMode') {
-    planWaits = id
-    mine.desk(id)
-    return null
-  }
-  let answered = false
-  const answer = new Promise<Answer>((resolve) => {
-    asks.set(id, { tool, input: JSON.stringify(input), answer: (a) => ((answered = true), resolve(a)) })
-  })
-  if (tool === 'AskUserQuestion') {
-    const questions = (input?.questions ?? []).map((q: any) => ({ id: q.question, text: q.question, options: (q.options ?? []).map((o: any) => String(o.label)) }))
-    mine.question(id, questions)
-  } else mine.approval(id, tool, input, detail(tool, input))
-  while (!answered) {
-    try {
-      await Promise.race([answer, mine.hold()])
-    } catch {
-      if (!answered) await $.clock.sleep(500)
-      // the dialog here stays
-      if (!answered && !mine.linked) asks.get(id)?.answer(null)
-    }
-  }
-  const a = await answer
-  asks.delete(id)
-  mine.over(id, a && 'allow' in a ? a.allow : a ? true : undefined)
-  return a
-}
-
-/** It was answered here: Claude Code does not tell the hook that waits. */
-function answeredHere(which: (a: Ask) => boolean) {
-  if (planWaits) bridge?.over(planWaits)
-  planWaits = null
-  for (const a of [...asks.values()]) if (which(a)) a.answer(null)
 }
 
 async function pair($: any): Promise<string> {
@@ -286,6 +223,7 @@ export const register: Register = (on) => {
       piece = await answer.next()
     }
     close()
+    running = piece.value.toolUses.length
     piece.value.toolUses.forEach((u, i) => {
       if (u.name !== 'AskUserQuestion') mine.tool(e.turnId, `${step}-tool-${i}`, 'start', u.name, u.input)
     })
@@ -295,7 +233,6 @@ export const register: Register = (on) => {
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined && bridge && e.turnId === turn) {
       turn = null
-      answeredHere(() => true)
       const how = e.reason === 'answer' ? 'ok' : e.reason === 'aborted' ? 'stopped' : 'failed'
       bridge.done(e.turnId, how, how === 'failed' ? (e.reason === 'refusal' ? 'the model refused' : 'the request to the model failed') : undefined)
       // it takes no words before the turn is wholly over
@@ -304,39 +241,21 @@ export const register: Register = (on) => {
     return next(e)
   })
 
+  // the ordinary hook that asks the phone is not told when the dialog here is answered
   on('session.state', async ($, e, next) => {
-    if (e.status !== 'waiting') answeredHere(() => true)
+    if (e.status !== 'waiting' && asked) bridge?.settled()
+    asked = e.status === 'waiting'
     return next(e)
   })
-  on('classic.UserPromptSubmit', async ($, e, next) => {
-    modeIs(e.permission_mode)
-    return next(e)
-  })
-  on('classic.PostToolUse', async ($, e, next) => {
-    modeIs(e.permission_mode)
-    // of several dialogs in a row, this one is over
-    if (asks.size) {
-      const input = JSON.stringify(e.tool_input)
-      answeredHere((a) => a.tool === e.tool_name && a.input === input)
-    }
-    return next(e)
-  })
-
   on('session.append', { door: 'tool-result' }, async ($, e, next) => {
-    if (stopped && e.agentId === undefined) {
+    if (e.agentId !== undefined) return next(e)
+    if (stopped) {
       const task = /running in background with ID: ([\w-]+)/.exec(JSON.stringify(e.message.content))
       if (task) void endTask($, task[1]!)
     }
-    return next(e)
-  })
-
-  on('classic.Stop', async ($, e, next) => {
-    bridge?.jobs((e.background_tasks ?? []).map((t) => ({ id: t.id, label: cut(t.description || t.command || t.type, 80) })))
-    return next(e)
-  })
-
-  on('classic.PostToolBatch', async ($, e, next) => {
-    if (e.agent_id === undefined && turn !== null && held.length) {
+    // between two steps: the last command of this one has ended
+    running -= e.message.content.filter((b) => b.type === 'tool_result').length
+    if (running <= 0 && turn !== null && held.length) {
       handOver()
       // long enough to be in line before the next step
       await $.clock.sleep(50)
@@ -344,12 +263,4 @@ export const register: Register = (on) => {
     return next(e)
   })
 
-  on('classic.PermissionRequest', async ($, e, next) => {
-    modeIs(e.permission_mode)
-    const a = await onPhone($, e.tool_name, e.tool_input)
-    if (!a) return next(e)
-    if ('answers' in a) return { decision: { behavior: 'allow', updatedInput: { ...(e.tool_input as object), answers: a.answers } } }
-    // this one call, never a rule or a mode
-    return { decision: a.allow ? { behavior: 'allow' } : { behavior: 'deny', message: 'The owner denied this.' } }
-  })
 }
