@@ -40,7 +40,7 @@ struct MainView: View {
             GeometryReader { room in
                 VStack(spacing: 12) {
                     transcript
-                    if !cards.isEmpty { approvals(cards, maxHeight: min(height * 0.45, room.size.height)) }
+                    if !cards.isEmpty { approvals(cards, maxHeight: min(height * 0.45, room.size.height - 12)) }
                 }
             }
             if typing { typeBar }
@@ -145,8 +145,9 @@ private struct StatusView: View {
     }
 }
 
-/// The pending approvals, the newest at the bottom: as tall as they are, up to `maxHeight`, then
-/// they scroll, so the controls stay on screen.
+/// The pending approvals, the oldest first: as tall as they are, up to `maxHeight`, then they scroll, so the controls
+/// stay on screen. What doesn't fit is cut off below: a card can be seen without its buttons, but its buttons not
+/// without what they are for.
 private struct ApprovalStack: View {
     let cards: [Approval]
     /// Ids of those whose answer has arrived.
@@ -158,30 +159,24 @@ private struct ApprovalStack: View {
     @State private var contentHeight: CGFloat = 0
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.vertical) {
-                VStack(spacing: 10) {
-                    ForEach(cards, id: \.id) { card in
-                        ApprovalCard(approval: card, done: answered.contains(card.id),
-                                     session: card.session == here ? nil : card.session) { decide(card.id, $0) }
-                            .equatable()
-                            .id(card.id)
-                    }
+        ScrollView(.vertical) {
+            VStack(spacing: 10) {
+                ForEach(cards, id: \.id) { card in
+                    ApprovalCard(approval: card, done: answered.contains(card.id),
+                                 session: card.session == here ? nil : card.session) { decide(card.id, $0) }
+                        .equatable()
                 }
-                .background(
-                    GeometryReader { g in
-                        Color.clear
-                            .onAppear { contentHeight = g.size.height }
-                            .onChange(of: g.size.height) { _, h in contentHeight = h }
-                    })
             }
-            .frame(height: min(contentHeight, max(maxHeight, 0)))
-            .scrollBounceBehavior(.basedOnSize)
-            .defaultScrollAnchor(.bottom)
-            .clipShape(.squircle(22))
-            .onChange(of: cards.last?.id) { _, id in
-                if let id { proxy.scrollTo(id, anchor: .bottom) }
-            }
+            .background(
+                GeometryReader { g in
+                    Color.clear
+                        .onAppear { contentHeight = g.size.height }
+                        .onChange(of: g.size.height) { _, h in contentHeight = h }
+                })
         }
+        .frame(height: min(contentHeight, max(maxHeight, 0)))
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicatorsFlash(onAppear: true)
+        .clipShape(.squircle(22))
     }
 }
