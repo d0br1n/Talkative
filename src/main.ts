@@ -4,11 +4,40 @@ import { resolve } from "node:path";
 import { flag, UsageError } from "./cli";
 import { codePath, homeDir, initConfig, loadConfig } from "./config";
 
-const USAGE = "usage: bun src/main.ts <init --bind <ip> --project <dir> [--force] | livekit | voice | agent | code>";
+const USAGE = `usage: talkative <command>          (in a checkout: bun src/main.ts <command>)
+
+  doctor [--json]             what is there and what is missing; changes nothing
+  setup [--bind <ip>]         get the speech engine, the models and LiveKit, and write the configuration
+  start [--force]             run everything now and at every login
+  pair                        show the QR code for the iPhone
+  live <on | off>             talk to the sessions open in terminals
+  t3 --url <url> [--mode <mode>] | t3 --off
+                              talk to the sessions of a T3 Code server
+  uninstall                   stop everything and remove the services
+
+  voice, agent                run one side in this terminal
+  code                        print the pairing code
+  init --bind <ip> --project <dir> [--force], livekit
+                              set up by hand (deploy/README.md)`;
 
 async function main(): Promise<number> {
   const [command, ...rest] = process.argv.slice(2);
   switch (command) {
+    case "doctor":
+    case "status": {
+      const { doctor } = await import("./setup/doctor");
+      const { system } = await import("./setup/system");
+      return await doctor(system, rest.includes("--json"));
+    }
+    case "setup":
+    case "start":
+    case "uninstall":
+    case "live": {
+      const s = await import("./setup/setup");
+      const { system } = await import("./setup/system");
+      if (command === "live") return s.live(rest);
+      return command === "uninstall" ? await s.uninstall(system) : await s[command](system, rest);
+    }
     case "init": {
       const bind = flag(rest, "bind");
       const project = flag(rest, "project");
@@ -31,6 +60,14 @@ async function main(): Promise<number> {
     case "agent": {
       const { runAgent } = await import("./agent/service");
       return await runAgent(loadConfig());
+    }
+    case "t3": {
+      const { setupT3 } = await import("./t3/setup");
+      return await setupT3(rest);
+    }
+    case "pair": {
+      const { pair } = await import("./setup/pair");
+      return await pair();
     }
     case "code": {
       let code = "";

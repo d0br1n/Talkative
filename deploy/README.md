@@ -1,5 +1,11 @@
 # Deploying Talkative
 
+**The short way** is the plugin's setup skill, or the same by hand: `bun src/main.ts setup`, `start`, `pair`
+(`bun src/main.ts` alone lists every command, and `doctor` says what is missing). It needs neither Docker nor the
+benchmark models, keeps everything in `~/.talkative`, and talks to the sessions open in your terminals
+([docs/harnesses.md](../docs/harnesses.md)). This page is the long way: every piece by hand, a single Claude of its
+own, and the voice side on another computer than the agents.
+
 Two programs: `voice` (speech, pairing, LiveKit room, the link server the agent dials) and
 `agent` (the Claude CLI in your project). LiveKit runs in Docker next to `voice`.
 Everything lives in `~/.talkative/` (override with `TALKATIVE_HOME`): `config.json`,
@@ -113,6 +119,54 @@ The laptop needs Bun, `bun install`, and Claude Code logged in; not uv, the mode
    laptop, a restarted server).
 4. Check from either machine with the fake phone, pairing against the server's address.
 
+## Talking to the sessions in your terminals
+
+    bun src/main.ts live on
+
+and restart `agent`. The plugins report to it on `127.0.0.1`, port 7892, with a token from `~/.talkative/live.json`
+(mode 600). That token puts words into your sessions: it is for this computer alone, and nothing forwards that port.
+It works beside T3 Code, whose sessions are in the same list. `bun src/main.ts live off` ends it, and
+`TALKATIVE_LIVE=off` in a terminal keeps its sessions out.
+
+## Talking to all your sessions, through T3 Code
+
+By default the agent side runs one Claude of its own. It can use the sessions of a
+[T3 Code](https://github.com/pingdotgg/t3code) server instead: Claude Code, Codex and the others,
+on the logins T3 Code already uses. T3 Code is not part of this project and runs unmodified. Install
+it and add your projects first; it must be running on the machine that runs `agent`.
+
+1. Issue a token that can read and drive sessions and nothing else, and hand it over. It is read from
+   standard input and kept in `~/.talkative/t3-token` (mode 600):
+
+       t3 auth session issue --scope orchestration:read --scope orchestration:operate \
+         --label talkative --ttl 90d --token-only | bun src/main.ts t3 --url http://127.0.0.1:3773
+
+   It prints what it found: the version, sessions, projects and the agents that are ready.
+2. Restart `agent`. It logs `agent: started on T3 Code at ...`.
+3. Check it with the fake phone: `--text "list sessions"`, then `--text "switch to <a session's name>"`.
+
+- The token expires after the `--ttl` (30 days without one). The voice then says "T3 Code won't let me
+  in.": repeat step 1. `t3 auth session list` and `t3 auth session revoke` manage tokens.
+- **The token lets its holder run agents as you.** It is only sent to this machine, a Tailscale
+  address or an `https` URL.
+- Sessions you start by voice can edit files without asking and ask on the phone for the rest
+  (`auto-accept-edits`). `--mode approval-required` asks for everything. Sessions started in T3 Code
+  keep their own mode, which is full access unless you changed it: those never ask.
+- **Auto mode:** `approvals: auto` in the app's Options lets the session you are talking to run commands
+  without asking you. It is the harness's own auto mode (Claude Code's, for Claude): it checks each
+  command, may still refuse or ask, and can let through something you regret. It acts on whatever the
+  microphone hears, so mute when you talk to someone else. T3 Code changes the mode only when the
+  session is at rest: a choice made while the agent or its background work runs counts from then on.
+  A session started from one in auto mode starts in it too. Nothing spoken turns it on.
+- `bun src/main.ts t3 --off` goes back to the single Claude.
+- This was tested with T3 Code 0.1.17. Its connection is not a public interface and an update can
+  break this. `bun scripts/t3-live-check.ts --project <name>` checks a new version and times it.
+
+**On Oracle Linux** T3 Code fails with `cannot execute binary file`, because Oracle's kernel refuses
+programs packed the way it is ([pingdotgg/t3code#12628](https://github.com/pingdotgg/t3code/issues/12628)).
+Extract the release archive and run `python3 scripts/t3-uek-fix.py <path to t3>`, again after each
+T3 Code update. It changes one size field in the file's header and none of its code.
+
 ## LiveKit
 
 The printed command runs `livekit/livekit-server:v1.13.11`, the version the end-to-end test
@@ -122,6 +176,8 @@ alone, and turns ICE over TCP off (`tcp_port: 0`): livekit cannot bind its TCP l
 address, and Tailscale carries the phone's UDP even when it relays through DERP.
 
 ## Pairing
+
+`bun src/main.ts pair` shows a QR code for the phone, with the address and the one-time code in it and nothing else.
 
 The phone posts the three-word code to `http://<bind>:7890/pair` and receives a 30-day room token.
 Five wrong codes in 60 s lock pairing for 60 s. The code changes each time `voice` starts and

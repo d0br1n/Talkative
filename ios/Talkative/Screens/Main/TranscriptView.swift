@@ -116,6 +116,19 @@ private struct EntryRow: View, Equatable {
                     .font(.mono(13))
                     .foregroundStyle(Color(p.muted))
             }
+        case .gone(let summary):
+            Indented {
+                Text(verbatim: "· No longer waiting: \(summary)")
+                    .font(.mono(13))
+                    .foregroundStyle(Color(p.muted))
+            }
+        case .session(_, let title, let harness):
+            Text(verbatim: "### \(title) · \(harness)")
+                .font(.mono(13, bold: true))
+                .foregroundStyle(Color(p.accent))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(Text(verbatim: "Now with \(title), \(harness)"))
+                .accessibilityAddTraits(.isHeader)
         }
     }
 

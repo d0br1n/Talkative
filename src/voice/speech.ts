@@ -3,6 +3,7 @@ const OUT_RATE = 48000;
 
 export interface SpeechWorkerOptions {
   python: string;
+  env?: Record<string, string>;
   stt: string;
   tts: string;
   memoryMaxMb?: number;
@@ -122,7 +123,7 @@ export class SpeechWorker {
     const cmd = useSystemd
       ? [systemd!, "--user", "--scope", "-q", "-p", `MemoryMax=${this.o.memoryMaxMb}M`, ...base]
       : base;
-    const proc = Bun.spawn(cmd, { cwd: this.o.cwd, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawn(cmd, { cwd: this.o.cwd, env: { ...process.env, ...this.o.env }, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
     let tail = "";
     const run: Running = {
       proc, pending: new Map(), ready: undefined as unknown as Promise<void>, dead: false,

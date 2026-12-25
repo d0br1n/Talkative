@@ -23,9 +23,17 @@ struct PairView: View {
                         .font(.mono(13))
                         .foregroundStyle(Color(p.danger))
                 }
-                Text(verbatim: "Pair this phone with your voice side. Start it with bun src/main.ts voice and read the code it prints.")
+                Text(verbatim: "Pair this phone with your computer. Show the code there with talkative pair, then scan it or type it in.")
                     .font(.mono(13))
                     .foregroundStyle(Color(p.muted))
+                Button { model.scanning = true } label: {
+                    Text(verbatim: "[ scan the code ]")
+                        .font(.mono(15, bold: true))
+                        .foregroundStyle(Color(p.background))
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(Color(p.accent))
+                }
+                .buttonStyle(.plain)
                 TerminalField(label: "pair › voice side", text: $address, placeholder: "100.101.102.103", keyboard: .URL)
                 VStack(alignment: .leading, spacing: 6) {
                     TerminalField(label: "pair › code", text: $code, placeholder: "amber wire lantern")
@@ -33,7 +41,7 @@ struct PairView: View {
                         .font(.mono(12))
                         .foregroundStyle(Color(p.muted))
                 }
-                BracketButton(title: pairing ? "[ connecting… ]" : "[ connect ]", style: .primary) {
+                BracketButton(title: pairing ? "[ connecting… ]" : "[ connect ]", style: .outline) {
                     Task { await connect() }
                 }
                 .disabled(pairing)

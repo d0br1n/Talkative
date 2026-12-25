@@ -1,16 +1,20 @@
 // The voice side's conversation: frames from the room in, turns to the agent
 // out, the agent's streamed replies spoken sentence by sentence, and the phone
 // told everything. Speech and the agent meet only here.
-import type { AgentToVoice, Effort, VoiceToAgent, Verbosity } from "../shared/link.js";
+import type { AgentToVoice, Effort, Mode, ModeChoice, VoiceToAgent, Verbosity } from "../shared/link.js";
 import type { FromPhone, ToPhone } from "../shared/phone.js";
 import { AgentPhase } from "./agent-phase.js";
+import { Announcements } from "./announcements.js";
 import { PendingApprovals } from "./approvals.js";
 import { matchCommand, type Command } from "./commands.js";
 import { DEFAULT_EAR_SETTINGS, Ear, type EarSettings } from "./ear.js";
 import { HeldLines, type Cuttable } from "./held.js";
-import { LINES, type Line } from "./lines.js";
+import { LINES } from "./lines.js";
 import { Mouth, type PhonePort, type Speaker, type Tts } from "./mouth.js";
+import { Replies } from "./replies.js";
 import { SentenceCollector } from "./sentences.js";
+import { approvalLine, eventLine, unmarked, failedLine, saidLine } from "./session-lines.js";
+import { SessionMode, type Moment } from "./session-mode.js";
 import { ClosedTurns } from "./turns.js";
 import { speakable } from "./speakable.js";
 
@@ -27,6 +31,8 @@ export interface AgentPort {
 
 /** The agent host's default approval timeout; the phone shows the deadline. */
 export const APPROVAL_TIMEOUT_MS = 1_800_000;
+/** How long the owner's words may go unacknowledged before they are told. */
+export const GOT_TIMEOUT_MS = 5000;
 
 export interface VoiceConversationOptions {
   stt: Stt;
@@ -42,15 +48,28 @@ export interface VoiceConversationOptions {
   /** The model and effort the agent host starts with. */
   model: string;
   effort: Effort;
+  /** How long the agent side may take to say it has the owner's words. */
+  gotTimeoutMs?: number;
+  /** How long the agent side may take to change session. */
+  switchTimeoutMs?: number;
+  /** How long after its last text a reply still holds back news of other sessions. */
+  replyGapMs?: number;
+  /** Before the number in the ids of the owner's turns: a voice that restarted must not use the old ones again. */
+  turnPrefix?: string;
   /** Where the phone's `log` messages go; dropped when absent. */
   phoneLog?: { write(level: "info" | "error", text: string): void };
 }
 
 interface Turn extends Cuttable {
   origin: "owner" | "agent";
+  /** the session it belongs to, in session mode */
+  session?: string;
   collector: SentenceCollector;
   /** the next sentence index */
   sentences: number;
+  /** its first sentence, and whether anything of it was heard */
+  first?: string;
+  sounded?: boolean;
 }
 
 /** Sent to the phone when a decision cannot reach the agent. */
@@ -58,9 +77,18 @@ export const DECIDE_NOT_SENT = "Not connected to the agent; your answer wasn't s
 
 /** Sent to the phone when a settings change cannot reach the agent. */
 export const SETTINGS_NOT_SENT = "Not connected to the agent; the change wasn't made.";
+/** The same when the owner wants to be asked again: that is not given up. */
+export const ASK_NOT_SENT = "Not connected to the agent; asking is turned on again once it is.";
 
-/** System lines go to the mouth under this turn id. */
+/** Sent to the phone when the microphone went off before the end of what was being said. */
+export const MUTED = "Muted before the end of your turn, so your last words weren't sent.";
+
+/** System lines go to the mouth under this turn id, announcements under one of their own that begins with it. */
 const VOICE_TURN = "voice";
+const isReply = (turnId: string) => !turnId.startsWith(VOICE_TURN) && !turnId.startsWith("question-");
+
+const approvalKey = (id: string) => `approval ${id}`;
+const questionKey = (id: string) => `question ${id}`;
 
 export class VoiceConversation {
   private readonly ear: Ear;
@@ -68,6 +96,14 @@ export class VoiceConversation {
   private verbosity: Verbosity;
   private model: string;
   private effort: Effort;
+  /** The focused session's, as the agent side last said; none without sessions. */
+  private mode: Mode | undefined;
+  private nextMode: ModeChoice | undefined;
+  /** The owner chose to be asked: the id of that choice, until the agent side says it has it. */
+  private ask: string | null = null;
+  private asks = 0;
+  /** The last link may have lost it. */
+  private askAgain = false;
 
   private readonly turns = new Map<string, Turn>();
   /** owner turns sent and not ended: the status's `thinking` */
@@ -87,6 +123,27 @@ export class VoiceConversation {
   /** what would start speaking while the owner is mid-utterance waits here */
   private readonly gate: HeldLines;
   private readonly approvals: PendingApprovals;
+  /** one of many sessions, once the agent side sends them */
+  private readonly sessions: SessionMode;
+  private readonly announcements: Announcements;
+  private readonly replies: Replies;
+  private backend: "claude" | "t3" | undefined;
+  /** what the phone said in its hello; it may not have said it yet */
+  private protocol = 1;
+  /** when the owner began the utterance under way */
+  private began: Moment = { question: null, moves: 0 };
+  /** the turns the utterance under way cut */
+  private barged: Turn[] = [];
+  /** the news of sessions that came, by id */
+  private readonly told = new Set<string>();
+  /** turns the agent side has not said it has */
+  private readonly unsure = new Map<string, ReturnType<typeof setTimeout>>();
+  /** what the agent got from the owner: turns, and stops */
+  private reached = 0;
+  /** the voice's own lines for a phone with the audio off, until they go out together */
+  private unspoken: string[] = [];
+  /** utterances being transcribed or acted on */
+  private transcribing = 0;
   private lastStatus = "";
   /** transcriptions in the order their utterances ended */
   private hearing: Promise<void> = Promise.resolve();
@@ -97,21 +154,58 @@ export class VoiceConversation {
     this.effort = o.effort;
     this.approvals = new PendingApprovals({
       phone: o.phone, now: o.now ?? Date.now, timeoutMs: o.approvalTimeoutMs ?? APPROVAL_TIMEOUT_MS,
+      protocol: () => this.protocol,
     });
     this.mouth = new Mouth({
       tts: o.tts,
       speaker: o.speaker,
-      phone: o.phone,
-      onSpeaking: (on) => (this.ear.speaking = on),
+      phone: { send: (m) => this.sounding(m) },
+      onSpeaking: (on) => {
+        this.ear.speaking = on;
+        if (!on) this.announcements.release();
+      },
     });
     this.ear = new Ear({
       ...DEFAULT_EAR_SETTINGS,
       ...o.ear,
       onUtterance: (pcm) => this.onUtterance(pcm),
-      onSpeechStart: () => {},
-      onBargeIn: () => this.bargeIn(),
+      onSpeechStart: () => (this.began = this.sessions.moment),
+      onBargeIn: () => (this.barged = this.bargeIn()),
     });
     this.gate = new HeldLines(this.mouth, () => this.ear.inUtterance);
+    const coming = (turnId: string) => this.coming(turnId);
+    const unsay = (turnId: string) => {
+      this.gate.forget(turnId);
+      this.mouth.forget(turnId);
+    };
+    this.replies = new Replies({ quiet: () => this.announcements.release(), gapMs: o.replyGapMs });
+    this.announcements = new Announcements({
+      say: (turnId, text) => (this.audio ? this.gate.say({ turnId, index: 0, text }, true) : this.say(text)),
+      unsay,
+      coming,
+      ownerBusy: () => this.ear.inUtterance || this.transcribing > 0,
+      replying: () => this.replying(),
+    });
+    this.sessions = new SessionMode({
+      send: (m) => this.linkUp && o.agent.send(m),
+      phone: (m) => o.phone.send(m),
+      protocol: () => this.protocol,
+      down: () => this.down(),
+      say: (text) => this.say(text),
+      refuse: (line) => this.announcements.now(line),
+      announce: (q, line) => this.announcements.add(line, false, questionKey(q.id)),
+      aside: (turnId, text) => this.aside(turnId, text),
+      coming,
+      unsay,
+      turn: (text, session, question) => this.sendTurn(text, { session, ...(question !== undefined && { question }) }),
+      cut: () => {
+        this.gate.dropReplies();
+        this.cut();
+      },
+      moved: (focus) => this.moved(focus),
+      unheard: () => this.tellUnheard(),
+      switchTimeoutMs: o.switchTimeoutMs,
+    });
   }
 
   // ---- the room ----
@@ -120,23 +214,38 @@ export class VoiceConversation {
   onFrame(frame48k: Int16Array): void {
     if (!this.mic) return;
     this.ear.push(frame48k);
-    if (this.gate.waiting && !this.ear.inUtterance) this.gate.release();
+    if (this.ear.inUtterance) return;
+    // the sound that cut these was no utterance
+    if (this.barged.length) this.resume(this.takeBarged());
+    if (this.gate.waiting) this.gate.release();
+    if (this.announcements.waiting) this.announcements.release();
   }
 
   private onUtterance(pcm16k: Int16Array): void {
+    this.transcribing++;
+    // what they knew when they began: a question or a change of focus since then is not what they meant
+    const knew = this.began;
+    const barged = this.takeBarged();
     // each link catches its own errors, so one bad utterance never stops the ones after it
     this.hearing = this.hearing.then(async () => {
       let text: string;
       try {
         text = (await this.o.stt.transcribe(pcm16k)).trim();
       } catch (e) {
+        this.resume(barged);
         return this.fail(`transcription failed: ${(e as Error).message}`);
       }
+      const { reached } = this;
       try {
-        if (text) this.heard(text);
+        if (text) this.heard(text, knew);
       } catch (e) {
         this.fail((e as Error).message);
       }
+      if (this.reached === reached) this.resume(barged);
+      else this.replies.clear();
+    }).finally(() => {
+      this.transcribing--;
+      this.announcements.release();
     });
   }
 
@@ -147,20 +256,51 @@ export class VoiceConversation {
     } catch {}
   }
 
-  /** The voice is talking and the owner talks over it: stop the voice, not the agent. */
-  private bargeIn(): void {
-    this.silenceVoiced();
-    this.mouth.stop();
+  /** The voice is talking and the owner talks over it: stop the voice, not the agent. Returns the turns it cut. */
+  private bargeIn(): Turn[] {
+    const cut = [...this.turns.values()].filter((t) => t.voiced && !t.silenced);
+    for (const turn of cut) turn.silenced = true;
+    this.cut();
+    return cut;
   }
 
-  private heard(text: string): void {
+  /** Cut what sounds and all that is queued. News that had not begun goes back in line. */
+  private cut(): void {
+    this.sessions.cutting();
+    this.announcements.putBack();
+    this.mouth.stop();
+    // after the lines this cut makes room for; no frame may come to do it, with the mic off
+    queueMicrotask(() => this.announcements.release());
+  }
+
+  private takeBarged(): Turn[] {
+    const cut = this.barged;
+    this.barged = [];
+    return cut;
+  }
+
+  /** The owner's sound brought the agent nothing, so it goes on, and its runs are long: so does what the voice says of it. */
+  private resume(cut: Turn[]): void {
+    if (!this.sessions.on) return;
+    for (const turn of cut) turn.silenced = false;
+    this.sessions.resume();
+    this.tellUnheard();
+  }
+
+  private heard(text: string, knew = this.sessions.moment): void {
     this.o.phone.send({ t: "heard", text });
-    const command = matchCommand(text);
-    if (command) this.command(command);
+    const command = matchCommand(text, !this.sessions.on || knew.question !== null || this.replies.asking);
+    // "Continue" may be an option of the question
+    if (command !== "stop" && this.sessions.answer(text, knew)) return;
+    if (command) {
+      this.sessions.unasked();
+      this.command(command);
+    } else if (this.sessions.on) this.sessions.heard(text, knew);
     else this.sendTurn(text);
   }
 
   private settings(m: Extract<FromPhone, { t: "settings" }>): void {
+    if (this.t3) return this.sessionSettings(m);
     const change: { model?: string; effort?: Effort } = {};
     if (m.model !== undefined && m.model !== this.model) change.model = m.model;
     if (m.effort !== undefined && m.effort !== this.effort) change.effort = m.effort;
@@ -180,18 +320,44 @@ export class VoiceConversation {
     this.sendSettings();
   }
 
-  private sendSettings(): void {
-    this.o.phone.send({ t: "settings", verbosity: this.verbosity, model: this.model, effort: this.effort });
+  /** They act on the focused session, or not at all: the agent's next state says which. No restart follows. */
+  private sessionSettings({ verbosity, model, effort, mode }: Extract<FromPhone, { t: "settings" }>): void {
+    if (verbosity !== undefined) this.verbosity = verbosity;
+    if (model !== undefined || effort !== undefined || mode !== undefined) {
+      const m: VoiceToAgent = {
+        t: "settings", ...(model !== undefined && { model }), ...(effort !== undefined && { effort }), ...(mode !== undefined && { mode }),
+      };
+      if (mode !== undefined) this.ask = mode === "ask" ? `ask-${++this.asks}` : null;
+      if (mode === "ask") m.id = this.ask!;
+      if (!this.linkUp || !this.o.agent.send(m)) this.o.phone.send({ t: "error", text: mode === "ask" ? ASK_NOT_SENT : SETTINGS_NOT_SENT });
+    }
+    this.sendSettings();
   }
 
-  private command(c: Command): void {
+  /** The choice to be asked that the last link may have lost goes out once on this one, before any words. */
+  private askIfNeeded(): void {
+    if (this.ask !== null && this.askAgain) this.o.agent.send({ t: "settings", mode: "ask", id: this.ask });
+    this.askAgain = false;
+  }
+
+  private sendSettings(): void {
+    const { verbosity, model, effort, mode, nextMode } = this;
+    this.o.phone.send({ t: "settings", verbosity, model, effort, ...(mode && { mode }), ...(nextMode && { nextMode }) });
+  }
+
+  private command(c: Command, byPhone = false): void {
     switch (c) {
       case "stop":
+        this.reached++;
         this.silenceAll();
-        this.mouth.stop();
+        this.replies.clear();
+        this.cut();
+        this.sessions.stop();
         this.o.agent.send({ t: "interrupt" });
+        this.announcements.release();
         return;
       case "new conversation":
+        if (this.sessions.on) return this.sessions.newSession({}, byPhone);
         this.silenceAll();
         this.mouth.stop();
         if (this.linkUp && this.o.agent.send({ t: "newConversation" })) {
@@ -211,22 +377,46 @@ export class VoiceConversation {
     }
   }
 
-  private sendTurn(text: string): void {
-    const turnId = `o-${this.sentTurns + 1}`;
-    const reachable = this.linkUp && this.agentPhase.phase !== "crashed";
-    if (!reachable || !this.o.agent.send({ t: "turn", turnId, text, verbosity: this.verbosity })) {
-      this.say(LINES.notConnected);
+  private sendTurn(text: string, to: { session?: string; question?: string } = {}): void {
+    const turnId = `${this.o.turnPrefix ?? "o"}-${this.sentTurns + 1}`;
+    const down = this.down();
+    if (!down) this.askIfNeeded();
+    if (down || !this.o.agent.send({ t: "turn", turnId, text, verbosity: this.verbosity, ...to })) {
+      const line = down ?? LINES.notConnected;
+      if (to.session === undefined) this.say(line);
+      else this.announcements.now(line);
       return;
     }
+    if (to.session !== undefined) this.unsure.set(turnId, setTimeout(() => this.maybeLost([turnId]), this.o.gotTimeoutMs ?? GOT_TIMEOUT_MS));
     this.sentTurns++;
+    this.reached++;
+    this.replies.asking = false;
     this.ownerTurns.add(turnId);
+    if (to.session !== undefined) this.turn(turnId).session = to.session;
     this.status();
+  }
+
+  /** The agent side never said it has these words: a dead connection takes them without a word. */
+  private maybeLost(turnIds: string[]): void {
+    for (const id of turnIds) {
+      clearTimeout(this.unsure.get(id));
+      this.unsure.delete(id);
+    }
+    if (turnIds.length) this.announcements.now(LINES.maybeLost);
+  }
+
+  /** Why the agent cannot take words now, or null when it can. */
+  private down(): string | null {
+    return this.linkUp ? this.agentPhase.down : LINES.notConnected;
   }
 
   private setAudio(on: boolean): void {
     this.audio = on;
     if (!on) {
       this.gate.clear();
+      this.announcements.clear();
+      this.replies.clear();
+      this.sessions.silent();
       this.mouth.stop();
     }
     this.status();
@@ -240,6 +430,7 @@ export class VoiceConversation {
     if (up) {
       // not ready yet: the agent's state, sent on every welcome, says what it is (and whether it is back)
       this.agentPhase.linkUp(this.everUp ? "drop" : "first");
+      this.askAgain = true;
       this.everUp = true;
       this.status();
       return;
@@ -253,6 +444,9 @@ export class VoiceConversation {
     this.jobs.clear();
     this.status();
     this.say(LINES.lost);
+    this.maybeLost([...this.unsure.keys()]);
+    this.sessions.linkDown();
+    this.announcements.release();
   }
 
   onAgent(m: AgentToVoice): void {
@@ -263,10 +457,23 @@ export class VoiceConversation {
       case "agent":
         this.agentState(m);
         return;
-      case "turnStart":
-        // a stop may have silenced it before its start arrived
-        this.turn(m.turnId).origin = m.origin;
+      case "got":
+        clearTimeout(this.unsure.get(m.turnId));
+        this.unsure.delete(m.turnId);
+        if (m.turnId === this.ask) this.ask = null;
         return;
+      case "turnStart": {
+        // a stop may have silenced it before its start arrived
+        const turn = this.turn(m.turnId);
+        turn.origin = m.origin;
+        turn.session = m.session ?? turn.session;
+        if (this.t3 && m.origin === "owner" && !this.ownerTurns.has(m.turnId)) {
+          // open since before the link dropped, or since another voice
+          this.ownerTurns.add(m.turnId);
+          this.status();
+        }
+        return;
+      }
       case "blockStart":
         this.o.phone.send({ t: "blockStart", turnId: m.turnId, block: m.block });
         return;
@@ -281,6 +488,7 @@ export class VoiceConversation {
         // the next block's text follows with no space: what is left here is a sentence of its own
         const turn = this.turns.get(m.turnId);
         if (turn) this.speakUnits(m.turnId, turn, turn.collector.flush());
+        if (this.sessions.on) this.o.agent.send({ t: "got", what: `${m.turnId}/${m.block}` });
         return;
       }
       case "tool":
@@ -297,12 +505,17 @@ export class VoiceConversation {
         if (turn) this.speakUnits(m.turnId, turn, turn.collector.flush());
         this.turns.delete(m.turnId);
         this.ownerTurns.delete(m.turnId);
+        if (turn) this.heardOf(m.turnId, turn, m.ok);
         if (!m.ok) {
           if (m.error) this.o.phone.send({ t: "error", text: m.error });
+          if (m.refused) this.announcements.now(LINES.notSent);
+          // a session's run can fail long after its first words
+          else if (this.sessions.on) this.sessions.speaks(turn?.session) && this.announcements.now(failedLine(m.error));
           // a failure is never silent: unless the owner cut it, or it said something already
-          if (!turn?.silenced && !turn?.sentences) this.say(LINES.turnFailed);
+          else if (!turn?.silenced && !turn?.sentences && this.sessions.speaks(turn?.session)) this.say(LINES.turnFailed);
         }
         this.status();
+        this.announcements.release();
         return;
       }
       case "approval":
@@ -310,21 +523,66 @@ export class VoiceConversation {
         return;
       case "approvalDone": {
         const was = this.approvals.done(m.id);
+        this.announcements.drop((key) => key === approvalKey(m.id));
         this.o.phone.send({ t: "approvalDone", id: m.id, allow: m.allow, by: m.by });
-        if (was) this.say(m.by === "timeout" ? LINES.timedOut : m.allow ? LINES.approved : LINES.denied);
+        if (was === "here") this.say(m.by === "timeout" ? LINES.timedOut : m.allow ? LINES.approved : LINES.denied);
         return;
       }
+      case "sessions":
+        if (m.waiting) this.stillWaiting(new Set(m.waiting));
+        this.sessions.update(m);
+        this.status();
+        // a reply that waits for the owner's answer no longer holds the news back
+        this.announcements.release();
+        return;
+      case "question":
+        this.sessions.asks(m);
+        return;
+      case "questionDone":
+        this.announcements.drop((key) => key === questionKey(m.id));
+        this.sessions.forget(m.id);
+        return;
+      case "sessionEvent":
+        this.o.agent.send({ t: "got", what: `event/${m.id}` });
+        if (this.told.has(m.id)) return; // our receipt was lost
+        this.told.add(m.id);
+        this.announcements.add(eventLine(this.sessions.info(m.session), m.kind, m.text), true);
+        return;
+      case "notice":
+        this.o.phone.send({ t: "narration", text: m.text });
+        if (m.refused !== undefined && this.sessions.refused(m.refused, unmarked(m.text))) return;
+        // with the audio off that was all
+        if (this.audio) this.announcements.add(unmarked(m.text), false);
+        return;
     }
+  }
+
+  /** What was settled while the link was down ended without a word to the voice. */
+  private stillWaiting(ids: ReadonlySet<string>): void {
+    const over = new Set(this.approvals.only(ids).map(approvalKey));
+    if (over.size) this.announcements.drop((key) => over.has(key));
+    this.sessions.waiting(ids);
   }
 
   private agentState(m: Extract<AgentToVoice, { t: "agent" }>): void {
     const { state, detail } = m;
-    if (state !== "ready") this.closed.clear();
+    if (m.backend) this.backend = m.backend;
+    if (m.backend === "claude") this.sessions.off();
+    // out of T3 Code's reach the agent side goes on with the turns it had
+    if (state === "starting" || state === "restarting" || state === "crashed") this.closed.clear();
     // a restarted coordinator does not end the jobs it dropped
     if (state === "restarting" || state === "crashed") this.jobs.clear();
     // only a fresh agent host says starting: nothing there can answer the old approvals
     if (state === "starting") {
       this.approvals.dropAll();
+      this.announcements.drop((key) => key.startsWith(approvalKey("")));
+      this.sessions.restarted();
+    }
+    const moded = m.mode !== this.mode || m.nextMode !== this.nextMode;
+    this.mode = m.mode;
+    this.nextMode = m.nextMode;
+    if (m.mode !== undefined) this.askIfNeeded();
+    if (state === "starting" && !this.t3) {
       // a fresh host starts with its configured values: bring it to the ones in force, and its
       // restart for them is not announced
       const model = m.model ?? this.o.model;
@@ -333,14 +591,22 @@ export class VoiceConversation {
         this.agentPhase.askedRestart();
         if (this.o.agent.send({ t: "settings", model: this.model, effort: this.effort })) this.settingsInFlight = true;
       }
-    } else this.adopt(m);
+      if (moded) this.sendSettings();
+    } else this.adopt(m, moded);
     const { line, report } = this.agentPhase.update(state, detail);
     this.status();
     if (report) {
-      console.error(`voice: the agent can't start: ${report}`);
+      console.error(`voice: ${state === "crashed" ? "the agent can't start" : `T3 Code is ${state}`}: ${report}`);
       this.o.phone.send({ t: "error", text: report });
     }
-    if (line) this.say(line);
+    if (!line) return;
+    if (this.t3) this.announcements.now(line);
+    else this.say(line);
+  }
+
+  /** Its sessions are T3 Code's: each has its own model and effort, and neither they nor a new session restart anything. */
+  private get t3(): boolean {
+    return this.sessions.on || this.backend === "t3";
   }
 
   /**
@@ -348,12 +614,11 @@ export class VoiceConversation {
    * starts from its config): take them and tell the phone when they changed. A state sent before
    * the restart our own settings asked for still carries the old ones, so those wait for it.
    */
-  private adopt(m: Extract<AgentToVoice, { t: "agent" }>): void {
+  private adopt(m: Extract<AgentToVoice, { t: "agent" }>, changed: boolean): void {
     if (this.settingsInFlight) {
       if (m.state !== "restarting") return;
       this.settingsInFlight = false;
     }
-    let changed = false;
     if (m.model !== undefined && m.model !== this.model) {
       this.model = m.model;
       changed = true;
@@ -367,7 +632,9 @@ export class VoiceConversation {
 
   private approval(m: Extract<AgentToVoice, { t: "approval" }>): void {
     // a re-send after a reconnect replaces the entry by id, keeps its deadline, and is not announced again
-    if (this.approvals.add(m)) this.say(LINES.needApproval);
+    if (!this.approvals.add(m)) return;
+    if (m.session === undefined) this.say(LINES.needApproval);
+    else this.announcements.add(approvalLine(m.session), false, approvalKey(m.id));
   }
 
   // ---- the phone ----
@@ -375,14 +642,14 @@ export class VoiceConversation {
   onPhone(m: FromPhone): void {
     switch (m.t) {
       case "hello":
+        this.protocol = m.protocol;
         this.onPhoneJoined();
         return;
       case "mic":
         this.mic = m.on;
-        if (!m.on) {
-          this.ear.reset();
-          this.gate.release();
-        }
+        // mute is also how the owner takes back what was not meant for the agent: it is dropped, but not in silence
+        if (!m.on && this.ear.pausing) this.o.phone.send({ t: "narration", text: MUTED });
+        if (!m.on) this.unhear();
         return;
       case "audio":
         this.setAudio(m.on);
@@ -396,8 +663,10 @@ export class VoiceConversation {
         this.settings(m);
         return;
       case "command":
-        if (m.name === "quiet") this.bargeIn();
-        else this.command(m.name);
+        if (m.name === "quiet") {
+          this.bargeIn();
+          this.replies.clear();
+        } else this.command(m.name, true);
         return;
       case "log":
         this.o.phoneLog?.write(m.level, m.text);
@@ -406,13 +675,20 @@ export class VoiceConversation {
         // a card whose end the phone missed (it timed out, or a fresh agent host dropped it while
         // the phone was away) would wait forever: end it there, and the agent never knew it
         if (!this.approvals.has(m.id)) {
+          if (this.backend !== "claude" && !(this.linkUp && this.agentPhase.phase === "ready")) {
+            // the agent side has not said yet what waits: this may
+            this.o.phone.send({ t: "error", text: DECIDE_NOT_SENT });
+            return;
+          }
           this.o.phone.send({ t: "approvalDone", id: m.id, allow: false, by: "timeout" });
           return;
         }
         // it stays pending either way: the agent still holds the request
-        if (!this.o.agent.send({ t: "decide", id: m.id, allow: m.allow })) {
-          this.o.phone.send({ t: "error", text: DECIDE_NOT_SENT });
-        }
+        if (this.o.agent.send({ t: "decide", id: m.id, allow: m.allow })) this.approvals.answered(m.id);
+        else this.o.phone.send({ t: "error", text: DECIDE_NOT_SENT });
+        return;
+      case "focus":
+        this.sessions.picked(m.id);
         return;
     }
   }
@@ -421,13 +697,22 @@ export class VoiceConversation {
   onPhoneJoined(): void {
     this.approvals.resend();
     this.status(true);
+    this.sessions.joined();
+    // last: the phone takes it for the end of what is pending
     this.sendSettings();
   }
 
   /** The phone went away: a half-recorded utterance will never end, so drop it and say what waited. */
   onPhoneGone(): void {
+    this.unhear();
+    this.sessions.left();
+  }
+
+  private unhear(): void {
     this.ear.reset();
+    this.resume(this.takeBarged());
     this.gate.release();
+    this.announcements.release();
   }
 
   // ---- speaking ----
@@ -453,20 +738,75 @@ export class VoiceConversation {
       if (!speak) continue;
       const index = turn.sentences++;
       this.o.phone.send({ t: "sentence", turnId, index, text: speak });
-      if (!this.audio || turn.silenced) continue;
-      // a reply nobody asked for never talks over the owner
-      this.gate.say({ turn, turnId, index, text: speak }, turn.origin === "agent");
+      turn.first ??= speak;
+      if (!this.audio || turn.silenced || !this.sessions.speaks(turn.session)) continue;
+      if (this.sessions.on && isReply(turnId)) this.replies.said(speak);
+      // a reply nobody asked for never talks over the owner; with many sessions runs are long, and none does
+      this.gate.say({ turn, turnId, index, text: speak }, turn.origin === "agent" || this.sessions.on);
+    }
+  }
+
+  /** A text that is no agent's reply, shown and spoken like one nobody asked for. */
+  private aside(turnId: string, text: string): Turn {
+    const turn = this.newTurn("agent");
+    this.o.phone.send({ t: "blockStart", turnId, block: 0 });
+    this.o.phone.send({ t: "delta", turnId, block: 0, text });
+    this.o.phone.send({ t: "blockEnd", turnId, block: 0 });
+    this.speakUnits(turnId, turn, [...turn.collector.push(text), ...turn.collector.flush()]);
+    return turn;
+  }
+
+  /** The mouth tells the phone what starts to sound. */
+  private sounding(m: ToPhone): void {
+    if (m.t !== "speaking") return this.o.phone.send(m);
+    this.sessions.sounding(m.turnId);
+    this.replies.sounding(m.turnId);
+    const turn = this.turns.get(m.turnId);
+    if (turn) turn.sounded = true;
+    // an announcement is one of the voice's lines to the phone
+    const own = this.announcements.sounding(m.turnId);
+    this.o.phone.send(own ? { t: "speaking", turnId: VOICE_TURN, index: this.lines++ } : m);
+  }
+
+  /** Whether anything of a turn has yet to begin to sound. */
+  private coming(turnId: string): boolean {
+    return this.gate.coming(turnId) || this.mouth.coming(turnId);
+  }
+
+  /**
+   * Whether the owner is listening to a reply. One that waits for them may never end, and does not count; nor does
+   * one that has gone quiet, whose agent may work for minutes.
+   */
+  private replying(): boolean {
+    if (this.sessions.blocked) return false;
+    if (this.mouth.has(isReply)) return true;
+    return this.replies.recent && [...this.turns.values()].some((t) => t.voiced && !t.silenced && this.sessions.speaks(t.session));
+  }
+
+  /** A reply ended. Its lines may still be cut before any of them is heard. */
+  private heardOf(turnId: string, turn: Turn, ok: boolean): void {
+    if (!this.sessions.on || !this.audio || !ok || turn.silenced || turn.sounded) return;
+    if (turn.first !== undefined && turn.session !== undefined) this.replies.ended(turnId, turn.session, turn.first);
+  }
+
+  /** Tell of replies cut before they were heard. The agent side takes them for heard. */
+  private tellUnheard(): void {
+    for (const { session, first } of this.replies.take((turnId) => this.coming(turnId))) {
+      const s = this.sessions.info(session);
+      if (s) this.announcements.add(s.state === "idle" || s.state === "failed" ? eventLine(s, "finished", first) : saidLine(s, first), true);
     }
   }
 
   /** A line in the voice's own words, held like an unprompted reply. */
-  private say(line: Line): void {
-    if (!this.audio) return;
+  private say(line: string): void {
+    if (!this.audio) return this.t3 ? this.show(line) : undefined;
     this.gate.say({ turnId: VOICE_TURN, index: this.lines++, text: line }, true);
   }
 
-  private silenceVoiced(): void {
-    for (const turn of this.turns.values()) if (turn.voiced) turn.silenced = true;
+  /** The phone keeps only the last narration, so lines said together go out as one. */
+  private show(line: string): void {
+    if (this.unspoken.push(line) > 1) return;
+    queueMicrotask(() => this.o.phone.send({ t: "narration", text: this.unspoken.splice(0).join(" ") }));
   }
 
   private silenceAll(): void {
@@ -476,10 +816,19 @@ export class VoiceConversation {
     this.gate.clear();
   }
 
+  /** The owner went to another session: the turns of the others stay unsaid. */
+  private moved(focus: string | null): void {
+    for (const id of this.ownerTurns) this.turn(id);
+    for (const turn of this.turns.values()) if (focus === null || turn.session !== focus) turn.silenced = true;
+    this.replies.asking = false;
+    this.ask = null; // it was for the other one
+  }
+
   private status(force = false): void {
-    const phase = this.agentPhase.phase;
-    const agent = !this.linkUp || phase === "crashed" ? "down" : phase === "ready" ? "ready" : "restarting";
-    const s: ToPhone = { t: "status", agent, thinking: this.ownerTurns.size > 0, jobs: this.jobs.size, audio: this.audio };
+    const agent = this.down() ? "down" : this.agentPhase.phase === "ready" ? "ready" : "restarting";
+    // an agent that waits for the owner is not thinking: it is their turn
+    const thinking = this.ownerTurns.size > 0 && !this.sessions.blocked;
+    const s: ToPhone = { t: "status", agent, thinking, jobs: this.jobs.size, audio: this.audio };
     const key = JSON.stringify(s);
     if (!force && key === this.lastStatus) return;
     this.lastStatus = key;

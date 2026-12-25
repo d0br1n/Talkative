@@ -67,6 +67,42 @@ final class PhoneProtocolTests: XCTestCase {
         XCTAssertThrowsError(try PhoneCodec.decodeToPhone(Data("5".utf8)))
     }
 
+    private func sessions(state: String, focus: String = "null") -> Data {
+        Data(#"{"t":"sessions","sessions":[{"id":"a","title":"A","project":"p","harness":"Claude","state":"idle","followed":true},{"id":"b","title":"B","project":"p","harness":"Codex","state":"\#(state)","followed":false}],"focus":\#(focus)}"#.utf8)
+    }
+
+    func testAnUnknownSessionStateKeepsTheWholeList() throws {
+        let data = sessions(state: "paused", focus: #""b""#)
+        let m = try PhoneCodec.decodeToPhone(data)
+        XCTAssertEqual(m, .sessions([
+            SessionInfo(id: "a", title: "A", project: "p", harness: "Claude", state: .idle, followed: true),
+            SessionInfo(id: "b", title: "B", project: "p", harness: "Codex", state: .other("paused"), followed: false),
+        ], focus: "b"))
+        XCTAssertEqual(try canon(PhoneCodec.encode(m)), try canon(data))
+    }
+
+    func testAKnownStateIsNeverOther() {
+        for s in ["needsApproval", "needsAnswer", "working", "failed", "idle"] {
+            XCTAssertEqual(SessionState(rawValue: s).rawValue, s)
+            XCTAssertNotEqual(SessionState(rawValue: s), .other(s))
+        }
+    }
+
+    func testFocusMayBeNullButNotMissing() throws {
+        guard case .sessions(_, let focus) = try PhoneCodec.decodeToPhone(sessions(state: "idle")) else { return XCTFail() }
+        XCTAssertNil(focus)
+        XCTAssertThrowsError(try PhoneCodec.decodeToPhone(Data(#"{"t":"sessions","sessions":[]}"#.utf8)))
+    }
+
+    func testAnApprovalMayHaveNoDeadline() throws {
+        let m = try PhoneCodec.decodeToPhone(Data(#"{"t":"approval","id":"p","tool":"Bash","summary":"s","detail":"d","session":"Fix it"}"#.utf8))
+        XCTAssertEqual(m, .approval(id: "p", tool: "Bash", summary: "s", detail: "d", expiresAt: nil, session: "Fix it"))
+    }
+
+    func testThePhoneSaysProtocol2() {
+        XCTAssertEqual(phoneProtocolVersion, 2)
+    }
+
     func testOversizeEncodeThrows() {
         XCTAssertThrowsError(try PhoneCodec.encode(FromPhone.said(text: String(repeating: "x", count: 70_000)))) {
             XCTAssertTrue($0 is PhoneProtocolError)

@@ -31,6 +31,8 @@ export interface PairingOptions {
   now?: () => number;
   /** Called with each new code: at start, and after every successful pair (the service rewrites the code file). */
   onCode?: (code: string) => void;
+  /** A phone has just paired, before the new code. */
+  onPaired?: () => void;
 }
 
 /** Hands the phone a long-lived room token in exchange for the three-word code shown on the server. */
@@ -84,12 +86,13 @@ export class Pairing {
   private async handle(req: Request): Promise<Response> {
     const url = new URL(req.url);
     if (req.method !== "POST" || url.pathname !== "/pair") return new Response("not found", { status: 404 });
-    const t = this.now();
-    if (t < this.lockedUntil) return new Response("locked", { status: 429 });
     let given = "";
     if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY) return new Response("too large", { status: 413 });
     const text = await req.text();
     if (Buffer.byteLength(text) > MAX_BODY) return new Response("too large", { status: 413 });
+    // after the wait for the body: guesses held open meanwhile would all have passed
+    const t = this.now();
+    if (t < this.lockedUntil) return new Response("locked", { status: 429 });
     try {
       const body = JSON.parse(text) as { code?: unknown };
       if (typeof body.code === "string") given = body.code.trim().toLowerCase().replace(/\s+/g, " ");
@@ -106,9 +109,10 @@ export class Pairing {
       return new Response("wrong code", { status: 403 });
     }
     this.failures = [];
+    this.o.onPaired?.();
     // one code, one phone: a second pairing needs the code shown after this one
     this.newCode();
-    console.log("voice: a phone paired; the pairing code changed (`bun src/main.ts code` prints it)");
+    console.log("voice: a phone paired; the pairing code changed (`talkative pair` shows it)");
     const token = new AccessToken(this.o.apiKey, this.o.apiSecret, { identity: "phone", ttl: TOKEN_TTL });
     token.addGrant({
       roomJoin: true, room: this.o.room, canPublish: true, canSubscribe: true, canPublishData: true,

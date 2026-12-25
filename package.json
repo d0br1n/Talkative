@@ -6,12 +6,18 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },
+  "pi": {
+    "extensions": ["./plugins/talkative/pi/index.ts"],
+    "skills": ["./plugins/talkative/skills"]
+  },
   "dependencies": {
     "@livekit/rtc-node": "^1.2.3",
+    "lean-qr": "2.7.4",
     "livekit-server-sdk": "^2.20.1"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",
+    "jsqr": "^1.4.0",
     "typescript": "^7.0.2"
   }
 }

@@ -49,17 +49,24 @@ It prints `voice: ready. pairing code: ...` when it is ready. To read the code a
 
     bun src/main.ts code
 
-Setting up the voice side from a clean clone is in [deploy/README.md](../../deploy/README.md).
+The setup skill of the plugin does all this for you: see [docs/harnesses.md](../harnesses.md). Setting up the voice side from a clean clone is in [deploy/README.md](../../deploy/README.md).
 Both the phone and the voice side must be on the same tailnet.
 
 ## 5. Pair the phone
 
-1. Open Talkative. The first screen is the pairing screen.
-2. In `pair › voice side`, enter the voice side's Tailscale IP, which `tailscale ip -4` prints on
-   that machine. If the pairing port is not the default 7890, add it as `host:port`.
-3. In `pair › code`, enter the three-word code.
-4. Tap `[ connect ]`.
-5. iOS asks for microphone access. Allow it.
+On the computer, show the pairing code:
+
+    ~/.talkative/bin/talkative pair        # or, in a checkout: bun src/main.ts pair
+
+In Claude Code, `/talkative-qr` shows it too, without passing it to the model.
+
+1. Open Talkative and tap `[ scan the code ]`, or point the iPhone's own camera at the code and tap
+   the link it finds.
+2. The app shows the address of the computer. Check that it is yours, and tap `Pair with this computer`.
+   Whoever runs the computer you pair with hears your microphone.
+3. iOS asks for microphone access. Allow it.
+
+To type it instead: enter the address and the three words shown under the QR code, and tap `[ connect ]`.
 
 The code changes after every successful pair and each time `voice` starts, so read it again before
 you pair a second phone. Five wrong codes lock pairing for 60 seconds.

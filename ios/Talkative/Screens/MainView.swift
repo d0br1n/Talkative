@@ -2,8 +2,8 @@ import SwiftUI
 import TalkativeCore
 import UIKit
 
-/// The main screen: header, status line, the mark, the transcript, pending approvals, and
-/// `[ stop ]` / `[ type ]`.
+/// The main screen: header, status line, the focused session, the mark, the transcript, pending
+/// approvals, and `[ stop ]` / `[ type ]` / `[ mute ]`.
 struct MainView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.tokens) private var tokens
@@ -11,9 +11,11 @@ struct MainView: View {
     /// The main screen's height (less the keyboard), for bounding the approval panels.
     @State private var height: CGFloat = 0
     let openOptions: () -> Void
+    let openSessions: () -> Void
 
-    init(openOptions: @escaping () -> Void) {
+    init(openOptions: @escaping () -> Void, openSessions: @escaping () -> Void) {
         self.openOptions = openOptions
+        self.openSessions = openSessions
     }
 
     var body: some View {
@@ -31,7 +33,12 @@ struct MainView: View {
                 .accessibilityLabel("Options")
             }
 
-            StatusLineView(line: StatusLine.text(model.state))
+            VStack(alignment: .leading, spacing: 0) {
+                StatusLineView(line: StatusLine.text(model.state))
+                if let line = SessionLine.text(model.state) {
+                    SessionBar(line: line, open: openSessions)
+                }
+            }
 
             // Hidden while typing, so `[ stop ]` and `[ type ]` stay above the keyboard on small phones.
             if !typing {
@@ -48,7 +55,9 @@ struct MainView: View {
                 .frame(maxHeight: .infinity)
 
             if !model.state.approvals.isEmpty {
-                ApprovalStack(approvals: model.state.approvals, maxHeight: height * 0.45) { id, allow in
+                // Less with the session bar on screen, so `[ stop ]` and `[ type ]` still fit on small phones.
+                let share: CGFloat = model.state.sessions.isEmpty ? 0.45 : 0.38
+                ApprovalStack(approvals: model.state.approvals, maxHeight: height * share) { id, allow in
                     model.decide(id: id, allow: allow)
                 }
             }
@@ -60,6 +69,8 @@ struct MainView: View {
             HStack(spacing: 12) {
                 BracketButton(title: "[ stop ]", style: .outline) { model.send(.command(.stop)) }
                 BracketButton(title: "[ type ]", style: .quiet) { typing.toggle() }
+                // Away from `[ stop ]`: a slip there would end the agent's work.
+                MuteButton(on: model.state.mic) { model.send(.mic(on: $0)) }
             }
         }
         .foregroundStyle(Color(p.text))
@@ -74,6 +85,18 @@ struct MainView: View {
         .onChange(of: model.state.newApprovals) { old, new in
             if new > old { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
         }
+    }
+}
+
+/// Turns the microphone off and on. Filled while it is off, so a muted phone is plain to see.
+private struct MuteButton: View {
+    /// The microphone is on.
+    let on: Bool
+    let set: (Bool) -> Void
+
+    var body: some View {
+        BracketButton(title: on ? "[ mute ]" : "[ unmute ]", style: on ? .quiet : .filled) { set(!on) }
+            .accessibilityLabel(on ? "Mute the microphone" : "Unmute the microphone")
     }
 }
 

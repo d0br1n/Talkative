@@ -53,6 +53,29 @@ test("five failures lock pairing for 60 s, even for the right code", async () =>
   expect((await post(p!.code)).status).toBe(200);
 });
 
+test("guesses that were held open do not pass the lock", async () => {
+  make();
+  await p!.start();
+  const guess = (code: string) => {
+    let send!: () => void;
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode(`{"code":`));
+        send = () => { c.enqueue(new TextEncoder().encode(`"${code}"}`)); c.close(); };
+      },
+    });
+    return { send, status: fetch(`http://127.0.0.1:${p!.port}/pair`, { method: "POST", body, duplex: "half" } as RequestInit).then((r) => r.status) };
+  };
+  const held = [...Array.from({ length: 5 }, () => guess("wrong")), guess(p!.code)];
+  await Bun.sleep(50);
+  const got: number[] = [];
+  for (const g of held) {
+    g.send();
+    got.push(await g.status);
+  }
+  expect(got).toEqual([403, 403, 403, 403, 403, 429]);
+});
+
 test("the code is regenerated at each start", async () => {
   make();
   const codes = new Set<string>();

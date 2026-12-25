@@ -1,4 +1,4 @@
-# systemd user unit: the agent side (runs the Claude CLI in your project).
+# systemd user unit: the agent side (runs the Claude CLI in your project, or talks to T3 Code).
 # Install: copy to ~/.config/systemd/user/, edit WorkingDirectory, then
 #   systemctl --user daemon-reload && systemctl --user enable --now talkative-agent
 # Run `loginctl enable-linger $USER` once, or the unit stops when you log out.

@@ -947,33 +947,37 @@ name = "talkative-bench"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "faster-whisper" },
-    { name = "jiwer" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "onnxruntime" },
     { name = "sherpa-onnx" },
     { name = "sherpa-onnx-core" },
-    { name = "soundfile" },
 ]
 
 [package.dev-dependencies]
+bench = [
+    { name = "faster-whisper" },
+    { name = "jiwer" },
+    { name = "onnxruntime" },
+    { name = "soundfile" },
+]
 dev = [
     { name = "pytest" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "faster-whisper", specifier = ">=1.2.1" },
-    { name = "jiwer", specifier = ">=4.0.0" },
     { name = "numpy", specifier = ">=2.4.6" },
-    { name = "onnxruntime", specifier = ">=1.32.0" },
     { name = "sherpa-onnx", specifier = "==1.13.8" },
     { name = "sherpa-onnx-core", specifier = "==1.13.8" },
-    { name = "soundfile", specifier = ">=0.14.0" },
 ]
 
 [package.metadata.requires-dev]
+bench = [
+    { name = "faster-whisper", specifier = ">=1.2.1" },
+    { name = "jiwer", specifier = ">=4.0.0" },
+    { name = "onnxruntime", specifier = ">=1.32.0" },
+    { name = "soundfile", specifier = ">=0.14.0" },
+]
 dev = [{ name = "pytest" }]
 
 [[package]]

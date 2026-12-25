@@ -13,6 +13,7 @@
       "appPermissions": {
         "entitlements": [],
         "privacy": {
+          "NSCameraUsageDescription": "Talkative scans the code on your computer to pair with it.",
           "NSMicrophoneUsageDescription": "Talkative listens so you can talk with your agent."
         }
       },

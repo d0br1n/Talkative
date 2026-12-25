@@ -1,0 +1,342 @@
+// The bridge's end of a live session: shared by every harness that runs our code inside the session.
+// No imports: a plugin is installed on its own, and each harness brings its own runtime.
+// The agent side's end is src/live/ in the repository; docs/specs/2026-12-25-harness-plugins-design.md explains both.
+
+export type Step = "run" | "edit" | "read" | "find" | "search" | "other";
+
+export interface Session {
+  /** `live-<harness>-<the harness's own id>` */
+  id: string;
+  harness: string;
+  title: string;
+  cwd: string;
+  model?: string;
+  mode?: "ask" | "auto" | "full";
+}
+
+export type Command =
+  | { t: "say"; id: string; text: string }
+  | { t: "stop"; turn: string }
+  | { t: "decide"; id: string; allow: boolean }
+  | { t: "answer"; id: string; answers: Record<string, string> };
+
+/** What the harness lends the bridge. */
+export interface Ports {
+  /** The text of `live.json`, or null when Talkative is not set up here. */
+  hub(): Promise<string | null>;
+  http(url: string, init: { method: string; headers: Record<string, string>; body?: string; timeoutMs: number }): Promise<{ status: number; text: string }>;
+  sleep(ms: number): Promise<void>;
+  /** The session as it is now. */
+  session(): Session;
+  /** Do what the owner asked for on the phone. */
+  act(c: Command): void;
+}
+
+type Event = { t: string; [key: string]: unknown };
+
+const VERSION = 1;
+/** How soon to look for the agent side again, first and later. */
+const RETRY_MS = 2_000;
+const IDLE_RETRY_MS = 10_000;
+const BATCH = 200;
+const WHAT_CAP = 2_000;
+
+/** One line of at most this length, never ending in half a character. */
+export function cut(s: string, cap = WHAT_CAP): string {
+  return s.length > cap ? s.slice(0, cap - 1).replace(/[\uD800-\uDBFF]$/, "") + "…" : s;
+}
+
+/** The first line of what the owner asked for, as a title. */
+export function titleOf(prompt: string): string {
+  const line = prompt.split("\n").map((l) => l.trim()).find((l) => l && !l.startsWith("<")) ?? "";
+  return cut(line, 60);
+}
+
+const STEPS: [RegExp, Step][] = [
+  [/^(bash|shell|run|exec|terminal|powershell|local_shell|run_shell_command|execute)/i, "run"],
+  [/^(edit|write|multiedit|notebookedit|apply_?patch|patch|replace|create|str_replace)/i, "edit"],
+  [/^(websearch|webfetch|web_?fetch|web_?search|google_web_search|fetch)/i, "search"],
+  [/^(grep|glob|find|search|ls|list)/i, "find"],
+  [/^(read|view|cat|open)/i, "read"],
+];
+
+/** What a tool call does, in the owner's words: a kind, and the one argument that says most. */
+export function describe(tool: string, input: unknown): { step: Step; what: string } {
+  const step = STEPS.find(([name]) => name.test(tool))?.[1] ?? "other";
+  const args = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
+  const pick = ["command", "cmd", "file_path", "filePath", "path", "absolute_path", "pattern", "query", "url", "description"].map((k) => args[k]).find((v) => typeof v === "string" && v)
+    ?? (Array.isArray(args.command) ? args.command.join(" ") : undefined);
+  const what = typeof pick === "string" ? pick : "";
+  return { step, what: cut(step === "other" ? (what ? `${tool}: ${what}` : tool) : what || tool) };
+}
+
+/**
+ * Reports a session to the agent side and brings back what the owner wants. It never throws, never makes the
+ * harness wait, and is silent when Talkative is not there. The agent side may restart at any time: then the
+ * bridge starts over with its journal, which is the last turn and whatever is still open.
+ */
+export class Bridge {
+  private boot = "";
+  private n = 0;
+  private out: Event[] = [];
+  private turn: Event[] = [];
+  private readonly asks = new Map<string, Event>();
+  private background: Event | null = null;
+  private readonly lengths = new Map<string, number>();
+  private hubInfo: { url: string; token: string } | null = null;
+  private running = false;
+  private known = false;
+  /** another terminal has this session open and was used last: quiet until something happens in this one */
+  private asleep = false;
+  /** the last dialog at the desk was answered there or on the phone, and none has opened since */
+  private quiet = false;
+  private wake: (() => void) | null = null;
+  /** counts the starts, so that a loop from before a stop ends */
+  private life = 0;
+
+  private readonly o: Ports;
+
+  // written out: Copilot's Node drops types, and cannot turn them into code
+  constructor(o: Ports) {
+    this.o = o;
+  }
+
+  /** The agent side listens: an approval may wait for the phone. */
+  get linked(): boolean {
+    return this.known && this.n > 0;
+  }
+
+  start(): void {
+    if (this.running) return;
+    this.running = true;
+    const life = ++this.life;
+    void this.loop(life, () => this.push());
+    void this.loop(life, () => this.pull());
+  }
+
+  /** The session ends. Resolves once that is told, or could not be. `goesOn`: another bridge takes it over at once. */
+  async stop(goesOn = false): Promise<void> {
+    if (!this.running) return;
+    this.running = false;
+    this.life++;
+    this.wake?.();
+    if (goesOn || !this.known || !this.hubInfo) return;
+    try {
+      // a batch on its way has the next number: this one would be taken for a repeat of it
+      const sent = await Promise.race([this.posting?.then(() => true) ?? true, this.o.sleep(1_000)]);
+      this.out.push({ t: "bye" });
+      while (sent && this.known && this.out.length) await this.post(1_000);
+    } catch {}
+    this.known = false;
+  }
+
+  // ---- what happens in the session ----
+
+  /** The agent began to work. `by`: ids of `say` commands it began with. */
+  began(turn: string, by: string[] = []): void {
+    this.asleep = false;
+    this.lengths.clear();
+    this.turn = [];
+    this.add({ t: "turn", turn, ...(by.length ? { by } : {}) });
+  }
+
+  /** The words of this `say` entered the running turn. */
+  took(id: string, turn: string): void {
+    this.add({ t: "took", id, turn });
+  }
+
+  /** The words of this `say` will not reach the agent. No reason when the owner took them back. */
+  unsaid(id: string, why?: string): void {
+    this.add({ t: "unsaid", id, ...(why ? { why } : {}) });
+  }
+
+  /** The next piece of a message. */
+  text(turn: string, msg: string, add: string, done = false): void {
+    const at = this.lengths.get(msg) ?? 0;
+    if (!add && !done) return;
+    this.lengths.set(msg, at + add.length);
+    const last = this.turn.at(-1);
+    // the journal keeps whole messages, not pieces
+    if (last?.t === "text" && last.msg === msg) {
+      last.add = String(last.add) + add;
+      if (done) last.done = true;
+    } else this.turn.push({ t: "text", turn, msg, at, add, ...(done ? { done } : {}) });
+    this.send({ t: "text", turn, msg, at, add, ...(done ? { done } : {}) });
+  }
+
+  /** A message as it is now, for a harness that reports it whole each time. */
+  whole(turn: string, msg: string, text: string, done = false): void {
+    const at = this.lengths.get(msg) ?? 0;
+    this.text(turn, msg, text.slice(at), done);
+  }
+
+  tool(turn: string, id: string, phase: "start" | "end", tool: string, input: unknown): void {
+    this.add({ t: "tool", turn, id, phase, ...describe(tool, input) });
+  }
+
+  done(turn: string, how: "ok" | "stopped" | "failed", error?: string): void {
+    this.add({ t: "done", turn, how, ...(error ? { error: cut(error, 500) } : {}) });
+  }
+
+  /** All that still runs in the background. */
+  jobs(jobs: { id: string; label: string }[]): void {
+    if (JSON.stringify(this.background?.jobs ?? []) === JSON.stringify(jobs)) return;
+    this.background = { t: "background", jobs };
+    this.send(this.background);
+  }
+
+  approval(id: string, tool: string, input: unknown, detail?: string): void {
+    const e = { t: "approval", id, ...describe(tool, input), ...(detail ? { detail: cut(detail, 4_000) } : {}) };
+    this.asks.set(id, e);
+    this.send(e);
+  }
+
+  question(id: string, questions: { id: string; text: string; options: string[] }[]): void {
+    const e = { t: "question", id, questions };
+    this.asks.set(id, e);
+    this.send(e);
+  }
+
+  /** It waits for something the phone cannot give. */
+  desk(id: string): void {
+    const e = { t: "desk", id };
+    this.asks.set(id, e);
+    this.send(e);
+  }
+
+  /** An approval or a question is over, wherever it was answered. `allow`: how, if it is known. */
+  over(id: string, allow?: boolean): void {
+    if (!this.asks.delete(id)) return;
+    this.send({ t: "over", id, ...(allow === undefined ? {} : { allow }) });
+  }
+
+  /** Nothing waits for an answer at the desk any more. */
+  settled(): void {
+    this.quiet = true;
+    this.send({ t: "settled" });
+  }
+
+  /** A dialog opened at the desk. */
+  waiting(): void {
+    this.quiet = false;
+  }
+
+  /** The session has a new title, model or mode: tell of it although nothing happened. */
+  changed(): void {
+    this.send(null);
+  }
+
+  // ---- the agent side ----
+
+  private add(e: Event): void {
+    this.turn.push(e);
+    this.send(e);
+  }
+
+  private stale = false;
+
+  private send(e: Event | null): void {
+    // without an agent side the journal is all that is kept
+    if (this.known && e) this.out.push({ ...e });
+    if (!e) this.stale = true;
+    this.wake?.();
+  }
+
+  private async loop(life: number, step: () => Promise<void>): Promise<void> {
+    let failures = 0;
+    while (this.running && this.life === life) {
+      try {
+        await step();
+        failures = 0;
+      } catch {
+        this.known = false;
+        this.wake?.(); // the other loop may be waiting for something to send
+        // where Talkative is set up, its agent side waits only a moment for the sessions after it started
+        try { await this.o.sleep(failures++ < 30 || this.hubInfo ? RETRY_MS : IDLE_RETRY_MS); } catch { return; }
+      }
+    }
+  }
+
+  /** Send what there is, then wait for more. */
+  private async push(): Promise<void> {
+    if (!this.known && !this.asleep) return await this.hello();
+    if (this.asleep || (!this.out.length && !this.stale)) {
+      await new Promise<void>((resolve) => {
+        this.wake = resolve;
+      });
+      this.wake = null;
+      return;
+    }
+    await (this.posting = this.post(10_000));
+  }
+
+  /** Start over with an agent side that does not know this session. */
+  private async hello(): Promise<void> {
+    const text = await this.o.hub();
+    const hub = text ? JSON.parse(text) : null;
+    if (typeof hub?.url !== "string" || typeof hub?.token !== "string" || hub.v !== VERSION) throw new Error("not set up");
+    // the token goes to this machine and nowhere else, whatever the file says
+    if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(hub.url)) throw new Error("not a local address");
+    this.hubInfo = { url: hub.url, token: hub.token };
+    this.boot = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    this.n = 0;
+    this.after = 0;
+    this.out = [...this.turn, ...(this.background ? [this.background] : []), ...this.asks.values(), ...(this.quiet ? [{ t: "settled" }] : [])].map((e) => ({ ...e }));
+    this.known = true;
+    await (this.posting = this.post(10_000));
+    this.polls?.();
+  }
+
+  private posting: Promise<void> | null = null;
+
+  private async post(timeoutMs: number): Promise<void> {
+    const events = this.out.slice(0, BATCH);
+    this.stale = false;
+    const r = await this.call("POST", "/v1/up", timeoutMs, JSON.stringify({ v: VERSION, boot: this.boot, n: this.n + 1, session: this.o.session(), events }));
+    if (r.status === 410) return this.sleep();
+    // a batch it cannot read would be refused for ever
+    if (r.status !== 200 && r.status !== 400) throw new Error(`answered ${r.status}`);
+    this.n++;
+    this.out.splice(0, events.length);
+  }
+
+  private after = 0;
+  private polls: (() => void) | null = null;
+
+  /** The session belongs to another terminal now. */
+  private sleep(): void {
+    this.asleep = true;
+    this.known = false;
+  }
+
+  private async pull(): Promise<void> {
+    const { asleep } = this;
+    if (asleep || !this.known || this.n === 0) {
+      await Promise.race([new Promise<void>((resolve) => (this.polls = resolve)), this.o.sleep(asleep ? IDLE_RETRY_MS : RETRY_MS)]);
+      this.polls = null;
+      if (!asleep || !this.asleep) return;
+    }
+    const { boot } = this;
+    const r = await this.call("GET", `/v1/down?id=${encodeURIComponent(this.o.session().id)}&boot=${boot}&after=${this.after}`, 40_000);
+    if (boot !== this.boot) return;
+    if (r.status === 410) return this.sleep();
+    if (this.asleep) {
+      // the other terminal is gone
+      this.asleep = false;
+      return this.wake?.();
+    }
+    if (r.status !== 200) throw new Error(`answered ${r.status}`);
+    for (const c of JSON.parse(r.text).commands as (Command & { n: number })[]) {
+      if (c.n <= this.after) continue;
+      this.after = c.n;
+      try { this.o.act(c); } catch {}
+    }
+  }
+
+  private async call(method: string, path: string, timeoutMs: number, body?: string): Promise<{ status: number; text: string }> {
+    const { url, token } = this.hubInfo!;
+    return await this.o.http(url + path, {
+      method, timeoutMs, headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) }, ...(body === undefined ? {} : { body }),
+    });
+  }
+}

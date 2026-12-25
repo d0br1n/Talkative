@@ -39,6 +39,15 @@ struct OptionsView: View {
                                 .foregroundStyle(Color(p.muted))
                         }
                         Choice(label: "effort", options: Effort.allCases, selection: effort)
+                        if let note = model.state.settings?.modeNote {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Choice(label: "approvals", options: ModeChoice.allCases, selection: mode)
+                                Text(verbatim: note)
+                                    .font(.mono(12))
+                                    .foregroundStyle(Color(p.muted))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
                     }
                     .disabled(model.state.settings == nil)
 
@@ -105,6 +114,13 @@ struct OptionsView: View {
         )
     }
 
+    private var mode: Binding<ModeChoice?> {
+        Binding(
+            get: { model.state.settings?.modeChoice },
+            set: { if let m = $0 { model.send(.settings(verbosity: nil, model: nil, effort: nil, mode: m)) } }
+        )
+    }
+
     // MARK: - Pieces
 
     private func toggle(_ label: String, on: Bool, set: @escaping (Bool) -> Void) -> some View {
@@ -133,6 +149,6 @@ struct OptionsView: View {
     private var footer: String {
         let host = model.credentials?.pairURL.host ?? "-"
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-        return "voice side \(host) · protocol 1 · app \(version)"
+        return "voice side \(host) · protocol \(phoneProtocolVersion) · app \(version)"
     }
 }

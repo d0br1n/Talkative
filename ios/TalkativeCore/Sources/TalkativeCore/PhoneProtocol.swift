@@ -1,6 +1,6 @@
 import Foundation
 
-public let phoneProtocolVersion = 1
+public let phoneProtocolVersion = 2
 public let maxPhoneMessageBytes = 60_000
 
 public enum Verbosity: String, Codable, CaseIterable { case brief, normal, full }
@@ -9,6 +9,36 @@ public enum PhoneModel: String, Codable, CaseIterable { case haiku, sonnet, opus
 public enum PhoneCommand: String, Codable { case stop, newConversation = "new conversation", quiet }
 public enum LogLevel: String, Codable { case info, error }
 public enum DecidedBy: String { case owner, timeout }
+
+/// What the owner can choose for a session: its agent asks before it acts, or its harness judges each action.
+public enum ModeChoice: String, CaseIterable { case ask, auto }
+
+/// What a session's agent does before it acts.
+public enum AgentMode: Equatable {
+    case ask, auto
+    /// It never asks. Only T3 Code gives this.
+    case full
+    /// A mode this app does not know, from a newer voice side: the settings must still arrive, since they end a replay.
+    case other(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "ask": self = .ask
+        case "auto": self = .auto
+        case "full": self = .full
+        default: self = .other(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .ask: return "ask"
+        case .auto: return "auto"
+        case .full: return "full"
+        case .other(let s): return s
+        }
+    }
+}
 
 public struct PhoneProtocolError: Error, Equatable {
     public let message: String
@@ -26,9 +56,13 @@ public enum ToPhone: Equatable {
     case narration(text: String)
     case status(agent: AgentHealth, thinking: Bool, jobs: Int, audio: Bool)
     case error(text: String)
-    case approval(id: String, tool: String, summary: String, detail: String, expiresAt: Int64)
+    /// Without `expiresAt` it waits until it is answered. `session` is its session's title.
+    case approval(id: String, tool: String, summary: String, detail: String, expiresAt: Int64? = nil, session: String? = nil)
     case approvalDone(id: String, allow: Bool, by: DecidedBy)
-    case settings(verbosity: Verbosity, model: String, effort: Effort)
+    /// Without `mode` there is none to choose. `nextMode` is the owner's choice, in force once the agent has finished.
+    case settings(verbosity: Verbosity, model: String, effort: Effort, mode: AgentMode? = nil, nextMode: ModeChoice? = nil)
+    /// Every session and the id of the focused one.
+    case sessions([SessionInfo], focus: String?)
 }
 
 public enum FromPhone: Equatable {
@@ -37,9 +71,10 @@ public enum FromPhone: Equatable {
     case audio(on: Bool)
     case said(text: String)
     case decide(id: String, allow: Bool)
-    case settings(verbosity: Verbosity?, model: PhoneModel?, effort: Effort?)
+    case settings(verbosity: Verbosity?, model: PhoneModel?, effort: Effort?, mode: ModeChoice? = nil)
     case command(PhoneCommand)
     case log(level: LogLevel, text: String)
+    case focus(id: String)
 }
 
 public enum PhoneCodec {
@@ -61,14 +96,26 @@ public enum PhoneCodec {
         case "error": return .error(text: try r.string("text"))
         case "settings":
             return .settings(verbosity: try r.enumValue("verbosity"), model: try r.string("model"),
-                             effort: try r.enumValue("effort"))
+                             effort: try r.enumValue("effort"),
+                             mode: try r.optional("mode", r.string).map(AgentMode.init(rawValue:)),
+                             nextMode: try r.optional("nextMode", r.string).flatMap(ModeChoice.init(rawValue:)))
         case "approval":
             return .approval(id: try r.string("id"), tool: try r.string("tool"), summary: try r.string("summary"),
-                             detail: try r.string("detail"), expiresAt: try r.int64("expiresAt"))
+                             detail: try r.string("detail"), expiresAt: try r.optional("expiresAt", r.int64),
+                             session: try r.optional("session", r.string))
         case "approvalDone":
             return .approvalDone(id: try r.string("id"), allow: try r.bool("allow"), by: try r.enumValue("by"))
+        case "sessions":
+            return .sessions(try r.list("sessions").map(session), focus: try r.nullableString("focus"))
         default: throw PhoneProtocolError("unknown message type: \(r.type)")
         }
+    }
+
+    /// Strict on every field but `state`: a state this app does not know must not lose the whole list.
+    private static func session(_ r: Reader) throws -> SessionInfo {
+        SessionInfo(id: try r.string("id"), title: try r.string("title"), project: try r.string("project"),
+                    harness: try r.string("harness"), state: SessionState(rawValue: try r.string("state")),
+                    followed: try r.bool("followed"))
     }
 
     public static func decodeFromPhone(_ data: Data) throws -> FromPhone {
@@ -81,9 +128,10 @@ public enum PhoneCodec {
         case "decide": return .decide(id: try r.string("id"), allow: try r.bool("allow"))
         case "settings":
             return .settings(verbosity: try r.optionalEnum("verbosity"), model: try r.optionalEnum("model"),
-                             effort: try r.optionalEnum("effort"))
+                             effort: try r.optionalEnum("effort"), mode: try r.optionalEnum("mode"))
         case "command": return .command(try r.enumValue("name"))
         case "log": return .log(level: try r.enumValue("level"), text: try r.string("text"))
+        case "focus": return .focus(id: try r.string("id"))
         default: throw PhoneProtocolError("unknown message type: \(r.type)")
         }
     }
@@ -96,19 +144,21 @@ public enum PhoneCodec {
         case .audio(let on): o = ["t": "audio", "on": on]
         case .said(let text): o = ["t": "said", "text": text]
         case .decide(let id, let allow): o = ["t": "decide", "id": id, "allow": allow]
-        case .settings(let v, let mo, let e):
+        case .settings(let v, let mo, let e, let mode):
             o = ["t": "settings"]
             if let v { o["verbosity"] = v.rawValue }
             if let mo { o["model"] = mo.rawValue }
             if let e { o["effort"] = e.rawValue }
+            if let mode { o["mode"] = mode.rawValue }
         case .command(let c): o = ["t": "command", "name": c.rawValue]
         case .log(let l, let text): o = ["t": "log", "level": l.rawValue, "text": text]
+        case .focus(let id): o = ["t": "focus", "id": id]
         }
         return try serialize(o)
     }
 
     public static func encode(_ m: ToPhone) throws -> Data {
-        let o: [String: Any]
+        var o: [String: Any]
         switch m {
         case .heard(let text): o = ["t": "heard", "text": text]
         case .blockStart(let id, let b): o = ["t": "blockStart", "turnId": id, "block": b]
@@ -120,12 +170,22 @@ public enum PhoneCodec {
         case .status(let a, let th, let j, let au):
             o = ["t": "status", "agent": a.rawValue, "thinking": th, "jobs": j, "audio": au]
         case .error(let text): o = ["t": "error", "text": text]
-        case .approval(let id, let tool, let s, let d, let e):
-            o = ["t": "approval", "id": id, "tool": tool, "summary": s, "detail": d, "expiresAt": e]
+        case .approval(let id, let tool, let s, let d, let e, let session):
+            o = ["t": "approval", "id": id, "tool": tool, "summary": s, "detail": d]
+            if let e { o["expiresAt"] = e }
+            if let session { o["session"] = session }
         case .approvalDone(let id, let allow, let by):
             o = ["t": "approvalDone", "id": id, "allow": allow, "by": by.rawValue]
-        case .settings(let v, let m, let e):
+        case .settings(let v, let m, let e, let mode, let nextMode):
             o = ["t": "settings", "verbosity": v.rawValue, "model": m, "effort": e.rawValue]
+            if let mode { o["mode"] = mode.rawValue }
+            if let nextMode { o["nextMode"] = nextMode.rawValue }
+        case .sessions(let list, let focus):
+            let sessions: [[String: Any]] = list.map {
+                ["id": $0.id, "title": $0.title, "project": $0.project, "harness": $0.harness,
+                 "state": $0.state.rawValue, "followed": $0.followed]
+            }
+            o = ["t": "sessions", "sessions": sessions, "focus": focus ?? NSNull()]
         }
         return try serialize(o)
     }
@@ -153,6 +213,12 @@ private struct Reader {
         guard let t = o["t"] as? String else { throw PhoneProtocolError("unknown message type: \(String(describing: o["t"]))") }
         obj = o
         type = t
+    }
+
+    /// An object inside a message; `type` names the message in errors.
+    private init(type: String, obj: [String: Any]) {
+        self.type = type
+        self.obj = obj
     }
 
     private static func isBool(_ v: Any) -> Bool {
@@ -187,6 +253,24 @@ private struct Reader {
     }
 
     func int(_ k: String) throws -> Int { Int(try int64(k)) }
+
+    func list(_ k: String) throws -> [Reader] {
+        guard let items = try value(k) as? [Any] else { throw PhoneProtocolError("\(type): bad field \(k)") }
+        return try items.map {
+            guard let o = $0 as? [String: Any] else { throw PhoneProtocolError("\(type): bad field \(k)") }
+            return Reader(type: type, obj: o)
+        }
+    }
+
+    /// Required, but may be null.
+    func nullableString(_ k: String) throws -> String? {
+        obj[k] is NSNull ? nil : try string(k)
+    }
+
+    /// May be left out, but not null.
+    func optional<T>(_ k: String, _ read: (String) throws -> T) throws -> T? {
+        obj[k] == nil ? nil : try read(k)
+    }
 
     func enumValue<E: RawRepresentable>(_ k: String) throws -> E where E.RawValue == String {
         guard let e = E(rawValue: try string(k)) else { throw PhoneProtocolError("\(type): bad field \(k)") }
