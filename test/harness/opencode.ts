@@ -56,6 +56,8 @@ await check({
     // as an owner installs it from GitHub, only from a repository on this machine
     const repo = join(home, "repo");
     cpSync(plugin, join(repo, "plugins", "talkative"), { recursive: true });
+    // version 1 reads this one, and version 2 must not
+    cpSync(join(plugin, "..", "..", "package.json"), join(repo, "package.json"));
     for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["-c", "user.name=check", "-c", "user.email=check@example.invalid", "commit", "-qm", "check"]]) run(["git", ...args], repo);
     run([OPENCODE, "plugin", "add", `git+file://${repo}#path:plugins/talkative`], project);
     return { argv: [OPENCODE], env };

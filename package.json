@@ -6,6 +6,13 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },
+  "engines": {
+    "opencode": ">=1.14.49"
+  },
+  "exports": {
+    "./server": "./plugins/talkative/opencode/server.ts",
+    "./tui": "./plugins/talkative/opencode/tui.ts"
+  },
   "pi": {
     "extensions": ["./plugins/talkative/pi/index.ts"],
     "skills": ["./plugins/talkative/skills"]

@@ -1,11 +1,13 @@
 // OpenCode 2, in its terminal: links the sessions that are open in it to Talkative, and adds /talkative-qr.
+// OpenCode 1 loads the same file, and `v1.ts` puts its terminal into the words of version 2.
 // The terminal and not OpenCode's server: one server runs behind all terminals, goes on without them, and also
 // works for `opencode run` and other programs. A session is linked when somebody sits at it.
 import { execFile } from "node:child_process";
-import { mkdirSync, readFileSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { home, http, hub, sleep } from "../bridge/node";
 import { OpenSession, type Client, type Form, type Happening, type Now, type Permission } from "./session";
+import { Old, type Api } from "./v1";
 
 interface Info { title?: string; outcome?: Now["outcome"]; model?: { id: string }; location: { directory: string } }
 interface Job { id: string; title?: string; command?: string; description?: string; kind: string }
@@ -108,15 +110,65 @@ export class Claim {
   }
 }
 
+/**
+ * For terminals that do not hear each other. The one used last has the session, and to open it there is no use of it:
+ * while another one works in it, that one keeps it until it is done.
+ */
+export class Working {
+  private readonly path: string;
+  private on = false;
+
+  constructor(id: string, private readonly pid = process.pid) {
+    this.path = join(home(), "open", `${id}.works`);
+  }
+
+  /** Whether the agent works in this terminal. */
+  is(on: boolean): void {
+    if (on === this.on) return;
+    this.on = on;
+    if (!on) return void this.drop();
+    try {
+      // not where Talkative is not set up
+      if (!existsSync(join(home(), "live.json"))) return;
+      mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
+      writeFileSync(this.path, String(this.pid), { mode: 0o600 });
+    } catch {}
+  }
+
+  private other(): number {
+    try {
+      const pid = Number(readFileSync(this.path, "utf8"));
+      return pid !== this.pid && alive(pid) && Date.now() - statSync(this.path).mtimeMs < CLAIM_MS ? pid : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  take = (): boolean => this.on || !this.other();
+
+  renew(): void {
+    if (!this.on || this.other()) return;
+    try { utimesSync(this.path, new Date(), new Date()); } catch {}
+  }
+
+  drop(): boolean {
+    try { if (Number(readFileSync(this.path, "utf8")) === this.pid) unlinkSync(this.path); } catch {}
+    return false;
+  }
+}
+
 /** Links what is open in this terminal, for as long as it is. */
 export class Links {
-  private readonly open = new Map<string, { session: OpenSession; claim: Claim }>();
+  private readonly open = new Map<string, { session: OpenSession; claim: Claim | Working }>();
   /** The strip of tabs is shared by all terminals in a folder: those that were shown in this one are its own. */
   private shown = new Set<string>();
   private c!: Context;
   private deaf = () => {};
   private timer: ReturnType<typeof setInterval> | undefined;
   private ending: ReturnType<typeof setTimeout> | undefined;
+
+  /** `shared`: other terminals hear the same of a session. */
+  constructor(private readonly shared = true) {}
 
   /** OpenCode begins this plugin, perhaps again: what is linked stays so. */
   begin(c: Context): void {
@@ -129,10 +181,10 @@ export class Links {
   }
 
   /** OpenCode ends this plugin: with itself, or because its server has restarted or its plugins have changed. */
-  async end(): Promise<void> {
+  async end(forGood = this.c.renderer.isDestroyed): Promise<void> {
     clearInterval(this.timer);
     this.deaf();
-    if (this.c.renderer.isDestroyed) await this.close();
+    if (forGood) await this.close();
     else this.ending = setTimeout(() => void this.close(), RELOAD_MS);
   }
 
@@ -161,14 +213,15 @@ export class Links {
       const info = data.session.get(id);
       if (!info) continue;
       const is = { title: info.title, model: info.model?.id, cwd: info.location.directory };
-      const known = this.open.get(id);
-      if (known) known.session.is(is);
-      else this.link(id, { ...is, title: info.title ?? "" });
+      if (!this.open.has(id)) this.link(id, { ...is, title: info.title ?? "" });
+      const { session, claim } = this.open.get(id)!;
+      session.is(is);
+      if (claim instanceof Working) claim.is(session.works);
     }
   }
 
   private link(id: string, is: { title: string; model?: string; cwd: string }): void {
-    const claim = new Claim(`opencode-${id}`);
+    const claim = new (this.shared ? Claim : Working)(`opencode-${id}`);
     const session = new OpenSession(id, { id: `live-opencode-${id}`, harness: "OpenCode", ...is }, () => this.c.client, {
       hub: async () => {
         if ((await hub()) === null) return null;
@@ -223,6 +276,9 @@ const links = new Links();
 const run = (file: string, ...args: string[]): Promise<{ out: string; err: string }> =>
   new Promise((resolve) => execFile(file, args, { timeout: 15_000 }, (e, out, err) => resolve({ out: e ? "" : out, err: err.trim() || (e?.message ?? "") })));
 
+/** What OpenCode calls its own copy. Version 1 does not find that line in a folder with a `#` in its name, as those from GitHub are. */
+const OPENTUI: string = "opentui:runtime-module:%40opentui%2Fcore";
+
 /** Show the pairing code here only: nothing of it enters the conversation. */
 async function pair(c: Context): Promise<void> {
   const { out, err } = await run(join(home(), "bin", "talkative"), "pair");
@@ -232,7 +288,7 @@ async function pair(c: Context): Promise<void> {
   const code = lines.filter((l) => l.startsWith("\x1b[")).map((l) => l.replace(/\x1b\[[\d;]*m/g, ""));
   const words = lines.filter((l) => !l.startsWith("\x1b[")).join("\n").replace(/\s{2,}/g, "\n\n").trim();
   // @ts-ignore: OpenCode puts its own copy here, by looking for exactly this line. Only for this: linking must not depend on it
-  const { BoxRenderable, TextRenderable } = await import("@opentui/core");
+  const { BoxRenderable, TextRenderable } = await import("@opentui/core").catch(() => import(OPENTUI));
   c.ui.dialog.show(() => {
     const box = new BoxRenderable(c.renderer, { flexDirection: "row", gap: 2, paddingLeft: 1, paddingRight: 1 });
     box.add(new TextRenderable(c.renderer, { content: code.join("\n"), fg: "#000000", bg: "#ffffff", flexShrink: 0, wrapMode: "none", selectable: false }));
@@ -242,18 +298,32 @@ async function pair(c: Context): Promise<void> {
   c.ui.dialog.set({ size: "large", centered: true });
 }
 
+function addCommand(c: Context): void {
+  c.keymap.layer(() => ({
+    mode: "global",
+    commands: [{
+      id: "talkative.pair", title: "Pair your iPhone: show the QR code", group: "Talkative", palette: true, slash: { name: "talkative-qr" },
+      run: () => void pair(c).catch((e) => c.ui.dialog.alert({ title: "Talkative", message: String(e) })),
+    }],
+  }));
+}
+
 export default {
   id: "talkative",
   setup(c: Context) {
-    c.keymap.layer(() => ({
-      mode: "global",
-      commands: [{
-        id: "talkative.pair", title: "Pair your iPhone: show the QR code", group: "Talkative", palette: true, slash: { name: "talkative-qr" },
-        run: () => void pair(c).catch((e) => c.ui.dialog.alert({ title: "Talkative", message: String(e) })),
-      }],
-    }));
+    addCommand(c);
     if (process.env.TALKATIVE_LIVE === "off") return;
     links.begin(c);
     return () => links.end();
+  },
+  /** OpenCode 1 calls this instead. It ends its plugins only with itself. */
+  async tui(api: Api): Promise<void> {
+    const old = new Old(api);
+    const c = old.context();
+    addCommand(c);
+    if (process.env.TALKATIVE_LIVE === "off") return;
+    const all = new Links(old.shared);
+    all.begin(c);
+    api.lifecycle.onDispose(() => all.end(true));
   },
 };

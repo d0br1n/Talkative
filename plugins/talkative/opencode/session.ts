@@ -5,7 +5,7 @@ import { Bridge, cut, describe, titleOf, type Command, type Ports, type Session 
 export interface Happening { type: string; id?: string; created?: number; data: any }
 
 export interface Permission { id: string; sessionID: string; action: string; resources: string[]; message?: string; source?: { messageID: string; id: string } }
-interface Field { key: string; type: string; title?: string; description?: string; options?: { value: string; label: string }[]; when?: unknown }
+export interface Field { key: string; type: string; title?: string; description?: string; options?: { value: string; label: string }[]; when?: unknown }
 export interface Form { id: string; sessionID: string; title: string; fields: Field[] }
 type Answer = Record<string, string | number | boolean | string[]>;
 
@@ -63,6 +63,12 @@ export function valueOf(f: Field, said: string): string | number | boolean | str
 export class OpenSession {
   private readonly bridge: Bridge;
   private turn: string | null = null;
+  /** it began with words from the phone */
+  private asked = false;
+  /** the last run that was stopped from the phone */
+  private stopped = "";
+  /** the last interrupt, until it is through */
+  private halt: Promise<unknown> = Promise.resolve();
   private since = 0;
   /** by OpenCode's clock */
   private heardAt = 0;
@@ -91,6 +97,11 @@ export class OpenSession {
     if (this.opening) clearTimeout(this.opening.timer);
     for (const a of this.asks.values()) clearTimeout(a.timer);
     await this.bridge.stop(goesOn);
+  }
+
+  /** The agent works in it. */
+  get works(): boolean {
+    return this.turn !== null || this.opening !== null;
   }
 
   is(o: { title?: string; model?: string; cwd: string }): void {
@@ -208,6 +219,7 @@ export class OpenSession {
     clearTimeout(o.timer);
     this.opening = null;
     this.turn = o.turn;
+    this.asked = o.by.length > 0;
     this.texts.clear();
     this.bridge.began(o.turn, o.by);
   }
@@ -250,7 +262,7 @@ export class OpenSession {
   private act(c: Command): void {
     switch (c.t) {
       case "say": return this.say(c.id, c.text);
-      case "stop": return this.stop(c.turn);
+      case "stop": return this.stop(c.turn, c.keep);
       case "decide": {
         const a = this.asks.get(c.id);
         // this one call, never a rule. With a reason the agent goes on without it, as in the other harnesses
@@ -279,9 +291,14 @@ export class OpenSession {
     });
   }
 
-  private stop(turn: string): void {
-    const waiting = [...this.says];
-    this.says.clear();
+  /** `keep`: it was sent again by itself, and what waits by now was said after it. */
+  private stop(turn: string, keep = false): void {
+    // the phone's words have just begun a run, and its news and this command have crossed
+    if (!turn && this.opening?.by.length) this.begin();
+    if (!turn && this.asked) turn = this.turn ?? "";
+    if (keep && turn && turn === this.stopped) return;
+    const waiting = keep ? [] : [...this.says];
+    for (const [message] of waiting) this.says.delete(message);
     const known = waiting.map(([message, id]) => {
       this.bridge.unsaid(id);
       return new Promise<void>((resolve) => this.dropped.set(message, resolve));
@@ -292,9 +309,12 @@ export class OpenSession {
         for (const [inboxID] of waiting) if (this.dropped.has(inboxID)) this.client().session.inbox.cancel({ sessionID: this.id, inboxID }).catch(() => {});
         // it answers the same when they are in a run already, and only its events tell
         await Promise.race([Promise.all(known), new Promise((resolve) => setTimeout(resolve, KNOWN_MS))]);
+        // some had begun a run: it has to be over, or it would go on with what is said next
+        await this.halt;
       }));
     }
     if (turn !== this.turn) return;
+    this.stopped = turn;
     // an interrupt ends what waits for the answer, but leaves the dialog open at the desk
     const dialogs = [...this.asks].map(([id, a]) => (a.form
       ? this.client().session.form.cancel({ sessionID: a.sessionID, formID: id })
@@ -303,7 +323,7 @@ export class OpenSession {
   }
 
   private interrupt(): Promise<unknown> {
-    return this.client().session.interrupt({ sessionID: this.id }).catch(() => {});
+    return (this.halt = this.client().session.interrupt({ sessionID: this.id }).catch(() => {}));
   }
 
   /** Words that were taken back are out of OpenCode's way. False when nobody took them back. */
