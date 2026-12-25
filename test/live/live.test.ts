@@ -265,6 +265,22 @@ test("words that were handed out are not handed out again to the next bridge", a
   expect(again.got).toEqual([]);
 });
 
+test("a stop that is repeated by itself does not take back what the owner said after it", async () => {
+  const a = agentSide(scratch());
+  const live = a.live();
+  const session = { id: "live-claude-1", harness: "Claude", title: "fix the login", cwd: "/nowhere/shop" };
+  live.up({ v: 1, boot: "b", n: 1, session, events: [{ t: "turn", turn: "t-1" }] });
+  const stop = (more: object) => void live.command({ type: "run.interrupt", threadId: session.id, runId: "t-1", ...more }).catch(() => {});
+  stop({ holdQueue: true });
+  // sent again for the words that began the turn: more has been said by now
+  stop({});
+  const got = await live.down(session.id, "b", 0, 1_000);
+  expect(got?.map((c) => c.command.t)).toEqual(["stop"]);
+  // the owner says stop once more
+  stop({ holdQueue: true });
+  expect((await live.down(session.id, "b", got!.at(-1)!.n, 1_000))?.map((c) => c.command.t)).toEqual(["stop"]);
+});
+
 test("stop takes back words that began no turn yet, however long they would wait", async () => {
   const { a, got, said } = await make();
   a.c.turn("o-1", "wait for it", "normal");

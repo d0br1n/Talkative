@@ -45,6 +45,8 @@ interface Live {
   lastError: string;
   orders: Order[];
   ordered: number;
+  /** the turn that was last stopped from the phone */
+  stopped: string;
   /** the poll that waits for a command; null ends it for a bridge that no longer has the session */
   poll: ((c: { n: number; command: LiveCommand }[] | null) => void) | null;
   seenAt: number;
@@ -144,7 +146,7 @@ export class LiveClient implements Client {
       if (this.sessions.size >= MAX_SESSIONS) return true;
       s = {
         info: b.session, boot: b.boot, n: 0, project: projectOf(b.session.cwd), runs: [], messages: [], items: [], requests: [], background: [],
-        lastError: "", orders: [], ordered: 0, poll: null, seenAt: 0, changedAt: this.now(), endedAt: 0, askedAt: 0, told: "", waiting: new Set(), direct: new Map(), quiet: false,
+        lastError: "", orders: [], ordered: 0, stopped: "", poll: null, seenAt: 0, changedAt: this.now(), endedAt: 0, askedAt: 0, told: "", waiting: new Set(), direct: new Map(), quiet: false,
       };
       this.sessions.set(b.session.id, s);
     }
@@ -524,7 +526,18 @@ export class LiveClient implements Client {
   async command(c: Record<string, unknown>): Promise<void> {
     const threadId = String(c.threadId);
     switch (c.type) {
-      case "run.interrupt": return this.order(threadId, { t: "stop", turn: String(c.runId) });
+      case "run.interrupt": {
+        const [s, turn] = [this.sessions.get(threadId), String(c.runId)];
+        // the connector repeats it for the words that began the turn. A bridge would take back what was said since
+        if (s && turn && !c.holdQueue && s.stopped === turn) return;
+        if (s) s.stopped = turn;
+        try {
+          return await this.order(threadId, { t: "stop", turn });
+        } catch (e) {
+          if (s) s.stopped = "";
+          throw e;
+        }
+      }
       case "queued-run.cancel": return;
       case "runtime-request.respond": {
         const id = String(c.requestId);
