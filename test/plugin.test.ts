@@ -20,7 +20,7 @@ test("every manifest gives the same name, version, description and licence, and 
   expect(MANIFESTS.length).toBeGreaterThanOrEqual(3);
   const all = MANIFESTS.map((f) => JSON.parse(readFileSync(f, "utf8")));
   for (const key of ["name", "version", "description", "license"]) expect(new Set(all.map((m) => m[key])).size).toBe(1);
-  expect(text("plugins/talkative/skills/setup/scripts/install.sh")).toContain(`\nVERSION=${all[0].version}\n`);
+  expect(text("plugins/talkative/skills/talkative-setup/scripts/install.sh")).toContain(`\nVERSION=${all[0].version}\n`);
 });
 
 test("every marketplace points at the plugin", () => {
@@ -44,7 +44,7 @@ test("Codex drops symlinks, and reads a manifest at the plugin's root before its
 
 test("the skills use only what every harness reads, and name only files that are there", () => {
   const skills = ALL.filter((f) => f.endsWith("SKILL.md"));
-  expect(skills.map((f) => relative(PLUGIN, f)).sort()).toEqual(["skills/pair/SKILL.md", "skills/setup/SKILL.md", "skills/status/SKILL.md"]);
+  expect(skills.map((f) => relative(PLUGIN, f)).sort()).toEqual(["skills/talkative-pair/SKILL.md", "skills/talkative-setup/SKILL.md", "skills/talkative-status/SKILL.md"]);
   for (const f of skills) {
     const [, head, body] = readFileSync(f, "utf8").split(/^---$/m) as [string, string, string];
     const fields = head.trim().split("\n").map((l) => l.split(":")[0]!);
@@ -58,7 +58,7 @@ test("the skills use only what every harness reads, and name only files that are
       expect(existsSync(join(f, "..", path!))).toBe(true);
     }
   }
-  expect(statSync(join(PLUGIN, "skills/setup/scripts/install.sh")).mode & 0o111).toBeTruthy();
+  expect(statSync(join(PLUGIN, "skills/talkative-setup/scripts/install.sh")).mode & 0o111).toBeTruthy();
 });
 
 test("Claude Code's module uses nothing that a team's login keeps from it", () => {
@@ -69,13 +69,13 @@ test("Claude Code's module uses nothing that a team's login keeps from it", () =
 });
 
 test("the installer verifies each program it downloads", () => {
-  const sh = text("plugins/talkative/skills/setup/scripts/install.sh");
+  const sh = text("plugins/talkative/skills/talkative-setup/scripts/install.sh");
   expect(sh.match(/(bun|uv)_sum=[0-9a-f]{64}/g)!.length).toBe(9);
   expect(sh).not.toContain("sudo ");
 });
 
 test("the help for problems names the ports and versions in use", () => {
-  const help = text("plugins/talkative/skills/setup/references/problems.md");
+  const help = text("plugins/talkative/skills/talkative-setup/references/problems.md");
   expect(help).toContain(`7880 and ${DEFAULT_PAIR_PORT}`);
   // sessions in terminals are for this computer alone
   expect(help).not.toContain(String(LIVE_PORT));

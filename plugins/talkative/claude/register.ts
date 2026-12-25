@@ -1,4 +1,4 @@
-// Claude Code: links the session in this terminal to Talkative, and adds /talkative-pair.
+// Claude Code: links the session in this terminal to Talkative, and adds /talkative-qr.
 // What it asks goes to the phone by an ordinary hook (`hook.sh`): where an organization manages Claude Code, a module
 // that the user installed is not told of it.
 // Claude Code reads what a module does off its source: `$` goes only to functions declared at the top of a file.
@@ -151,9 +151,9 @@ async function pair($: any): Promise<string> {
   const home = (await $.env.get('TALKATIVE_HOME')) || `${await $.env.get('HOME')}/.talkative`
   try {
     const r = await $.process.run([`${home}/bin/talkative`, 'pair'], { timeoutMs: 15000 })
-    return r.exitCode === 0 ? r.stdout : r.stderr || 'Pairing did not work. Run /talkative:setup.'
+    return r.exitCode === 0 ? r.stdout : r.stderr || 'Pairing did not work. Run /talkative:talkative-setup.'
   } catch {
-    return 'Talkative is not installed on this computer yet. Run /talkative:setup.'
+    return 'Talkative is not installed on this computer yet. Run /talkative:talkative-setup.'
   }
 }
 
@@ -161,13 +161,13 @@ export const register: Register = (on) => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     try {
-      await $.command.register({ name: 'talkative-pair', description: 'Pair your iPhone: show the QR code, to you only' })
+      await $.command.register({ name: 'talkative-qr', description: 'Pair your iPhone: show the QR code, to you only' })
     } catch {}
     // only a session somebody sits at: not `claude -p`, not what T3 Code or an SDK runs
     if (e.isInteractive && e.surface === 'terminal') void link($)
     return started
   })
-  on('command.run', { command: 'talkative-pair' }, async ($) => ({ text: await pair($), isTextDisplayOnly: true }))
+  on('command.run', { command: 'talkative-qr' }, async ($) => ({ text: await pair($), isTextDisplayOnly: true }))
 
   on('session.end', async ($, e, next) => {
     const was = bridge

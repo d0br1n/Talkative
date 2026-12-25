@@ -19,7 +19,7 @@ Look at what `~/.talkative/bin/talkative doctor` says first. It changes nothing.
 
 ## "That code didn't match"
 
-A code works once, and changes when the voice side restarts. Show a new one (the `pair` skill). Five wrong codes lock pairing for a minute.
+A code works once, and changes when the voice side restarts. Show a new one (the `talkative-pair` skill). Five wrong codes lock pairing for a minute.
 
 ## A session is not in the list
 

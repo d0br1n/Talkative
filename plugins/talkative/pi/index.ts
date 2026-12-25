@@ -1,4 +1,4 @@
-// Pi: links the session in this terminal to Talkative, and adds /talkative-pair.
+// Pi: links the session in this terminal to Talkative, and adds /talkative-qr.
 // Pi loads this file as it is, from the `pi` key of the repository's package.json.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -45,9 +45,9 @@ const named = (prompt: string): string => titleOf(prompt.replace(/^<skill name="
 
 async function pair(pi: Pi, ctx: Context): Promise<void> {
   const program = join(home(), "bin", "talkative");
-  if (!existsSync(program)) return ctx.ui.notify("Talkative is not installed on this computer yet. Run /skill:setup.", "error");
+  if (!existsSync(program)) return ctx.ui.notify("Talkative is not installed on this computer yet. Run /skill:talkative-setup.", "error");
   const r = await pi.exec(program, ["pair"], { timeout: 15_000 });
-  ctx.ui.notify(r.code === 0 ? r.stdout.trimEnd() : r.stderr.trim() || "Pairing did not work. Run /skill:setup.", r.code === 0 ? "info" : "error");
+  ctx.ui.notify(r.code === 0 ? r.stdout.trimEnd() : r.stderr.trim() || "Pairing did not work. Run /skill:talkative-setup.", r.code === 0 ? "info" : "error");
 }
 
 /** Pi runs this again for every session it goes to: nothing is kept outside. */
@@ -134,7 +134,7 @@ export default function talkative(pi: Pi): void {
     ctx.ui.setEditorText(back.reduce((all, text) => all.replace(text, () => ""), after).trim());
   }
 
-  pi.registerCommand("talkative-pair", { description: "Pair your iPhone: show the QR code, to you only", handler: (_, c) => pair(pi, c) });
+  pi.registerCommand("talkative-qr", { description: "Pair your iPhone: show the QR code, to you only", handler: (_, c) => pair(pi, c) });
 
   pi.on("session_start", (_, c) => {
     // only a session somebody sits at: not print mode, not what another program or a subagent runs

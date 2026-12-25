@@ -76,7 +76,7 @@ await check({
     async pairCode(w) {
       await w.t.resize(80, 24);
       await sleep(300);
-      await w.t.type("/talkative-pair");
+      await w.t.type("/talkative-qr");
       await sleep(500);
       await w.t.keys("Enter");
       await w.t.until((s) => s.split("\n").filter((l) => /[▀▄█]{3}/.test(l)).length > 12);

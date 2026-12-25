@@ -8,7 +8,7 @@ Talkative is a plugin for your coding agent. Install it there, and its setup ski
 
     claude plugin install talkative --marketplace d0br1n/Talkative
 
-then start `claude` and type `/talkative:setup`. [docs/harnesses.md](docs/harnesses.md) has the commands for the other harnesses, and says what each of them allows.
+then start `claude`, type `/talkative-setup` and pick it from the list. [docs/harnesses.md](docs/harnesses.md) has the commands for the other harnesses, and says what each of them allows.
 
 You need a computer with Linux or macOS (or Windows with WSL2), [Tailscale](https://tailscale.com) on it and on the phone, and about 700 MB of disk. The iPhone app is installed with SideStore: [docs/ios/install.md](docs/ios/install.md).
 

@@ -58,7 +58,7 @@ On the computer, show the pairing code:
 
     ~/.talkative/bin/talkative pair        # or, in a checkout: bun src/main.ts pair
 
-In Claude Code, `/talkative-pair` shows it too, without passing it to the model.
+In Claude Code, `/talkative-qr` shows it too, without passing it to the model.
 
 1. Open Talkative and tap `[ scan the code ]`, or point the iPhone's own camera at the code and tap
    the link it finds.

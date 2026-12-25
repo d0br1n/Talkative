@@ -15,5 +15,5 @@
     "websiteURL": "https://github.com/d0br1n/Talkative",
     "defaultPrompt": ["Set up Talkative on this computer", "Show me how to pair my iPhone"]
   },
-  "extensions": { "com.openai": { "onboardingSkill": "./skills/setup/SKILL.md" } }
+  "extensions": { "com.openai": { "onboardingSkill": "./skills/talkative-setup/SKILL.md" } }
 }

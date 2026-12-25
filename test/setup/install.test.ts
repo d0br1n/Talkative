@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const SCRIPT = join(import.meta.dir, "../../plugins/talkative/skills/setup/scripts/install.sh");
+const SCRIPT = join(import.meta.dir, "../../plugins/talkative/skills/talkative-setup/scripts/install.sh");
 const pinned = (name: string) => new RegExp(`^${name}=(.+)$`, "m").exec(readFileSync(SCRIPT, "utf8"))![1]!;
 const VERSION = pinned("VERSION");
 

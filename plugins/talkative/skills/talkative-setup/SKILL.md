@@ -1,5 +1,5 @@
 ---
-name: setup
+name: talkative-setup
 description: Set up Talkative on this computer, so that the user can talk to their coding agents from an iPhone. Also repairs and updates it. Use when they want to install, set up, fix, update or remove Talkative.
 license: MIT
 compatibility: Linux, macOS, or Windows inside WSL2. Needs a network connection and a shell on the user's own computer.
@@ -44,7 +44,7 @@ Run `doctor --json` after each fix, until only `phone` is left. If a step does n
 ## 3. The iPhone
 
 1. **The app.** It is not in the App Store; the user installs it with SideStore, which takes a while the first time. Give them <https://github.com/d0br1n/Talkative/blob/main/docs/ios/install.md>, and wait. If they have it, go on.
-2. **Pairing.** Follow the `pair` skill of this plugin: `../pair/SKILL.md`.
+2. **Pairing.** Follow the `talkative-pair` skill: `../talkative-pair/SKILL.md`.
 
 ## 4. Try it
 

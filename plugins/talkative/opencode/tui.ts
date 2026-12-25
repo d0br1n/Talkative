@@ -1,4 +1,4 @@
-// OpenCode 2, in its terminal: links the sessions that are open in it to Talkative, and adds /talkative-pair.
+// OpenCode 2, in its terminal: links the sessions that are open in it to Talkative, and adds /talkative-qr.
 // The terminal and not OpenCode's server: one server runs behind all terminals, goes on without them, and also
 // works for `opencode run` and other programs. A session is linked when somebody sits at it.
 import { execFile } from "node:child_process";
@@ -225,7 +225,7 @@ export default {
     c.keymap.layer(() => ({
       mode: "global",
       commands: [{
-        id: "talkative.pair", title: "Pair your iPhone: show the QR code", group: "Talkative", palette: true, slash: { name: "talkative-pair" },
+        id: "talkative.pair", title: "Pair your iPhone: show the QR code", group: "Talkative", palette: true, slash: { name: "talkative-qr" },
         run: () => void pair(c).catch((e) => c.ui.dialog.alert({ title: "Talkative", message: String(e) })),
       }],
     }));
