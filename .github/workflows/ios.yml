@@ -39,7 +39,11 @@ jobs:
   # Pictures of every screen, to look at before a build goes out. The release does not wait for them.
   screens:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        set: [big-dark, small-dark, big-light]
     permissions:
       contents: read
     steps:
@@ -55,11 +59,11 @@ jobs:
             ~/Library/Caches/org.swift.swiftpm
           key: spm-${{ runner.os }}-${{ hashFiles('ios/project.yml') }}
           restore-keys: spm-${{ runner.os }}-
-      - run: ios/scripts/screens.sh ios/build/screens
+      - run: ios/scripts/screens.sh ios/build/screens ${{ matrix.set }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screens
+          name: screens-${{ matrix.set }}
           path: ios/build/screens
           retention-days: 14
   release:

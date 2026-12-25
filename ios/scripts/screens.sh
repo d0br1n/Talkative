@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# Pictures of the app in the simulator, in every situation of Demo.swift: screens.sh <out-dir>
-# (macOS with Xcode and XcodeGen; runs on the CI runner). A big and a small iPhone, dark and light.
+# Pictures of the app in the simulator, in every situation of Demo.swift: screens.sh <out-dir> [big-dark|small-dark|big-light]
+# (macOS with Xcode and XcodeGen; runs on the CI runner). A big and a small iPhone, dark and light; all of them
+# without a second argument.
 set -euo pipefail
+only="${2:-}"
+case "$only" in ""|big-dark|small-dark|big-light) ;; *) echo "no such set: $only" >&2; exit 2 ;; esac
 out="$(mkdir -p "$1" && cd "$1" && pwd)"
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$repo"
@@ -42,10 +45,12 @@ shoot() { # <label> <device type> <appearance> <situations...>
   xcrun simctl delete "$id"
 }
 
-all=(empty working speaking approval two approving muted stopping typing code down settings sessions pair computer relay offer)
-shoot big "$(device ' Pro$')" dark "${all[@]}" & big=$!
-shoot small "$(device 'SE .3rd')" dark approval two typing asked settings sessions pair working computer relay offer & small=$!
-# macOS has bash 3.2: no wait -n
-wait "$big"; wait "$small"
-shoot big "$(device ' Pro$')" light working approval muted settings sessions pair code computer relay offer
+take() { # <set>
+  case "$1" in
+    big-dark) shoot big "$(device ' Pro$')" dark empty working speaking approval two approving muted stopping typing code down settings sessions pair computer relay offer ;;
+    small-dark) shoot small "$(device 'SE .3rd')" dark approval two typing asked settings sessions pair working computer relay offer ;;
+    big-light) shoot big "$(device ' Pro$')" light working approval muted settings sessions pair code computer relay offer ;;
+  esac
+}
+if [ -n "$only" ]; then take "$only"; else for set in big-dark small-dark big-light; do take "$set"; done; fi
 ls -la "$out"
