@@ -19,10 +19,10 @@ Run the checks in order. Some depend on the phone being paired.
 
 ### 1. Pair
 
-Do: Open the app, enter the voice side's Tailscale IP in `pair › voice side` and the code in
-`pair › code`, tap `[ connect ]`, and allow the microphone.
+Do: Open the app. Enter the voice side's Tailscale IP under Address and the three words under Code,
+tap Connect, and allow the microphone.
 
-Expect: The pairing screen goes away and the main screen shows the connection coming up. Say
+Expect: Connect is grey until both are filled in, says "Connecting" and then "Paired". The pairing screen goes away and the main screen shows the connection coming up. Say
 something and the agent answers.
 
 Result:
@@ -61,18 +61,17 @@ Result:
 Do: Start a conversation on Wi-Fi. Turn Wi-Fi off, or walk out of range, so the phone moves to
 cellular. Then turn Wi-Fi on again.
 
-Expect: The status line shows `… reconnecting` while the network changes. The app reconnects on its own, and
-you can keep talking. You do not need to open Options or pair again.
+Expect: The status line shows "Reconnecting" while the network changes. The app reconnects on its own, and
+you can keep talking. You do not need to open Settings or pair again.
 
 Result:
 
-### 6. Approve from the panel
+### 6. Approve from the card
 
-Do: Ask the agent to do something that needs approval. An `┌─ approval needed` panel shows up with
-`[ approve ]`, `[ deny ]` and a 30-minute countdown. Tap `[ approve ]`. Then ask for another and
-tap `[ deny ]`.
+Do: Ask the agent to do something that needs approval. A card ("Approve this command?") shows up
+with Deny, Approve and a 30-minute countdown. Tap Approve. Then ask for another and tap Deny.
 
-Expect: Approving lets the agent go on. Denying makes it stop that action and say so. The panel
+Expect: Approving lets the agent go on. Denying makes it stop that action and say so. The card
 goes away after you choose.
 
 Result:
@@ -81,7 +80,7 @@ Result:
 
 Do: While the voice is speaking a long reply, press the stem on your AirPods. This is iOS 17
 press-to-mute, and it only works on AirPods that support it. If yours do not, write that down and
-use `[ stop ]` on the main screen instead.
+use Stop on the main screen instead.
 
 Expect: The voice stops. The agent is not interrupted and keeps working. You can then speak or
 type as normal.
@@ -102,9 +101,9 @@ Result:
 
 ### 9. Approvals survive locking the phone for 5 minutes
 
-Do: Get an approval panel on screen, lock the phone, and wait 5 minutes. Unlock it.
+Do: Get an approval card on screen, lock the phone, and wait 5 minutes. Unlock it.
 
-Expect: The panel is still there, the countdown has run down by about 5 minutes, and `[ approve ]`
+Expect: The card is still there, the countdown has run down by about 5 minutes, and Approve
 still works.
 
 Result:
@@ -114,32 +113,30 @@ Result:
 Do: Open Settings, then Accessibility, then Motion, and turn on Reduce Motion. Return to
 Talkative while the agent is working or speaking.
 
-Expect: The voice-bar mark (the 15 rows of bars under the status line on the main screen) freezes
-to a still frame, and the wordmark's flicker stops too. Turn Reduce Motion off and both move again.
+Expect: The five voice bars stand still, and buttons dim under your finger instead of shrinking. Turn
+Reduce Motion off and both move again.
 
 Result:
 
-### 11. The light theme (amber printout)
+### 11. Light mode
 
 Do: Set the iPhone to Light appearance (Settings, Display & Brightness). Open the main screen,
-Options and the pairing screen.
+Settings, Sessions and the pairing screen.
 
-Expect: The app shows its light theme, the amber printout: a cream background (#F5EEE0), dark ink
-text (#1B1409) and a burnt-orange accent (#A85200). There is no glow, no scanlines and no vignette.
-Text is readable everywhere. It fails if a screen stays dark, if you see glow, scanlines or a
-vignette, or if any text is hard to read. Note which screen. Dark appearance is the phosphor
-monitor theme, so switching back should bring that one back.
+Expect: A light grey ground, white cards, dark text and orange bars. Text is readable everywhere. It
+fails if a screen stays dark or if any text is hard to read. Note which screen.
 
 Result:
 
-### 12. The options work
+### 12. The settings work
 
-Do: Open Options (the gear). Change verbosity, model and effort, and turn the voice audio and
-microphone switches off and on. Try `[ new conversation ]`, then `[ leave ]` and `[ rejoin ]`.
+Do: Open Settings (the button at the top right). Change the reply length, model and effort, and turn
+"Read replies aloud" and "Microphone" off and on. Start a new session from the list of sessions, or a
+new conversation in Settings when there are no sessions. Then tap Disconnect and Connect.
 
-Expect: Each change takes effect: the agent's replies change with verbosity, silence follows the
-audio switch, and nothing is heard from you while the microphone is off. A new conversation starts
-fresh. Leave and rejoin work without pairing again.
+Expect: Each change says "Saving" and then "Saved", and takes effect: replies get shorter or longer,
+silence follows the switch, and nothing is heard from you while the microphone is off. Disconnecting
+and connecting work without pairing again.
 
 Result:
 
@@ -169,7 +166,7 @@ Result:
 
 These need the agent side connected to T3 Code (`bun src/main.ts t3`, see section 10 of
 [the T3 connector design](../specs/2026-12-24-t3-connector-design.md)), with at least two sessions
-open in T3 Code. The name of the session you are talking to shows under the status line.
+open in T3 Code. The session you are talking to shows at the top of the main screen.
 
 ### 15. Switch sessions by voice with the screen locked
 
@@ -178,20 +175,20 @@ and the name of another session. Ask it something only that session knows. Then 
 talking to". Unlock the phone.
 
 Expect: You hear the numbered list, then the new session's title and harness, and the answer comes
-from that session. The last question names it too. After unlocking, its name is under the status
-line, and the transcript has a `###` heading with its title and harness where you switched, once.
+from that session. The last question names it too. After unlocking, its name is at the
+top, and the transcript has a line with its title where you switched, once.
 
 Result:
 
 ### 16. Switch sessions on screen
 
-Do: While the voice is speaking a reply, tap the session's name under the status line. Read the
+Do: While the voice is speaking a reply, tap the session at the top of the screen. Read the
 list, then tap another session. Open the list again. Repeat once with VoiceOver on, and once with
 the largest text size.
 
-Expect: The list shows each session's title, project, harness and state in words, with `[current]`
-on the one you are talking to. Tapping one closes the list, stops the reply being spoken, and the
-voice says the new title and harness. `[current]` has moved when you open the list again. With
+Expect: The list shows each session's title, project, harness and state in words, with a tick
+on the one you are talking to. Tapping one shows a spinner, then the tick, and closes the list. It stops
+the reply being spoken, and the voice says the new title and harness. With
 VoiceOver, each row reads its title, state, project and harness, and the current one is announced
 as selected. At the largest text size nothing overlaps.
 
@@ -200,13 +197,13 @@ Result:
 ### 17. An approval from a session you are not talking to
 
 Do: Ask one session for something that needs approval, and switch to another session before the
-request arrives. Wait more than 30 minutes, then tap `[ approve ]`. Then get a second request, lock
+request arrives. Wait more than 30 minutes, then tap Approve. Then get a second request, lock
 the phone, turn on Airplane Mode, and answer that request in T3 Code at the desk. Turn Airplane
 Mode off and unlock the phone.
 
-Expect: The panel names the session it came from, shows no countdown, and says "Waits until you
-answer here or in T3 Code." It is still there after 30 minutes, and approving lets that session go
-on while you keep talking to the other one. The second panel goes away by itself once the phone has
+Expect: The card names the session it came from, shows no countdown, and says "Waits until you
+answer here or in T3 Code". It is still there after 30 minutes, and approving lets that session go
+on while you keep talking to the other one. The second card goes away by itself once the phone has
 reconnected, and the transcript keeps a `No longer waiting:` line for it.
 
 Result:
@@ -214,22 +211,22 @@ Result:
 ### 18. A Codex session
 
 Do: With Codex installed and signed in on the T3 Code machine, switch to a Codex session. Ask it a
-question, interrupt it with `[ stop ]`, ask it for something that needs approval, and answer the
-panel. Then open Options and change the model.
+question, interrupt it with Stop, ask it for something that needs approval, and answer the
+card. Then open Settings and change the model.
 
-Expect: The name under the status line and the heading say Codex. Replies are spoken and shown as
+Expect: The session at the top says Codex. Replies are spoken and shown as
 they are for Claude, stop and approve work, and the app says why the model did not change.
 
 Result:
 
 ### 19. The voice side restarts while the app is open
 
-Do: Get two approval panels from T3 Code sessions, turn the voice audio off in Options, and leave the
+Do: Get two approval cards from T3 Code sessions, turn "Read replies aloud" off in Settings, and leave the
 app open. Stop the voice side, answer one of the two requests in T3 Code, and start the voice side
 again. Say "switch to" and the name of another session, then turn the voice audio back on.
 
-Expect: Without a tap, the answered panel goes away and the other stays, with no countdown and no
-second vibration. The voice stays silent until you turn it on. The name under the status line
+Expect: Without a tap, the answered card goes away and the other stays, with no countdown and no
+second vibration. The voice stays silent until you turn it on. The session at the top
 follows the switch, and the list in the sessions sheet is never empty. The phone log has
 a line that ends in `joined the room`.
 
@@ -237,14 +234,27 @@ Result:
 
 ### 20. Mute and auto mode
 
-Do: Tap `[ mute ]` on the main screen, talk, and tap `[ unmute ]`. In a T3 Code session, ask for a
-command that needs approval. While the panel waits, open Options, set approvals to `auto`, and approve
-the panel. When the agent has finished, ask for another command. Then set approvals back to `ask` and
-ask for a third.
+Do: Tap Mute, talk, and tap Unmute. In a T3 Code session, ask for a command that needs approval. While
+the card waits, open Settings, choose "Run without asking", and approve the card. When the agent has
+finished, ask for another command. Then choose "Ask me first" and ask for a third.
 
-Expect: While muted the button is filled, the status line says so, and nothing you say appears. Options
-says that auto starts when the agent finishes. After that the name under the status line ends in
-`auto` and the second command runs without a panel. The third one asks again.
+Expect: While muted the button is amber, the screen says "Muted", the bars are short dashes, and
+nothing you say appears. In Settings the tick stays on "Ask me first", with a spinner on the other, until
+the agent has finished. After that the session shows "Auto" and the second command runs without a
+card. The third one asks again.
+
+Result:
+
+### 21. The buttons
+
+Do: With the microphone on, tap each button on the main screen and hold one for a moment. Ask for
+something long, then tap Stop while the agent works, and again while it speaks. Type a message and send
+it. Turn on Airplane Mode, type another and send it.
+
+Expect: Every tap can be felt, also while the microphone is on, and a tap does not cut the agent off or
+put words in the transcript. Stop is grey when nothing runs, red while the agent works or speaks, and says
+"Stopping" and then "Stopped". The first message appears and the field closes. The second one stays in the
+field, and the transcript says that it was not sent.
 
 Result:
 

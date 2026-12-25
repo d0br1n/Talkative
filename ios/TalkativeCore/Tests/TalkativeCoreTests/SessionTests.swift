@@ -4,8 +4,8 @@ import XCTest
 final class SessionTests: XCTestCase {
     func testEveryStateHasWords() {
         let words: [(SessionState, String)] = [
-            (.needsApproval, "needs approval"), (.needsAnswer, "needs an answer"), (.working, "working"),
-            (.failed, "failed"), (.idle, "idle"), (.other("paused"), "state unknown"),
+            (.needsApproval, "Needs approval"), (.needsAnswer, "Needs an answer"), (.working, "Working"),
+            (.failed, "Failed"), (.idle, "Idle"), (.other("paused"), "State unknown"),
         ]
         for (state, text) in words { XCTAssertEqual(state.words, text) }
     }
@@ -16,24 +16,26 @@ final class SessionTests: XCTestCase {
         for s in [SessionState.working, .failed, .idle, .other("paused")] { XCTAssertFalse(s.needsOwner, "\(s)") }
     }
 
-    func testTheSessionLine() {
+    func testTheSessionHeader() {
         var s = ConversationState()
-        XCTAssertNil(SessionLine.text(s))
-        s.sessions = [SessionInfo(id: "a", title: "Fix the ear", project: "p", harness: "Codex", state: .idle, followed: true)]
-        XCTAssertEqual(SessionLine.text(s), "no session chosen")
+        XCTAssertNil(SessionHeader(s))
+        s.sessions = [SessionInfo(id: "a", title: "Fix the ear", project: "Talkative", harness: "Codex", state: .idle, followed: true)]
+        XCTAssertEqual(SessionHeader(s)?.title, "Choose a session")
+        XCTAssertNil(SessionHeader(s)?.detail)
         s.focus = "a"
-        XCTAssertEqual(SessionLine.text(s), "Fix the ear · Codex")
+        XCTAssertEqual(SessionHeader(s)?.title, "Fix the ear")
+        XCTAssertEqual(SessionHeader(s)?.detail, "Talkative, Codex")
         // what acts without asking says so on the main screen; what is only chosen does not yet
-        let lines: [(AgentMode?, ModeChoice?, String)] = [
-            (.ask, nil, "Fix the ear · Codex"), (.ask, .auto, "Fix the ear · Codex"), (.auto, nil, "Fix the ear · Codex · auto"),
-            (.auto, .ask, "Fix the ear · Codex · auto"), (.full, nil, "Fix the ear · Codex · full access"), (.other("x"), nil, "Fix the ear · Codex"),
+        let badges: [(AgentMode?, ModeChoice?, String?)] = [
+            (.ask, nil, nil), (.ask, .auto, nil), (.auto, nil, "Auto"), (.auto, .ask, "Auto"), (.full, nil, "Full access"), (.other("x"), nil, nil),
         ]
-        for (mode, next, line) in lines {
+        for (mode, next, badge) in badges {
             s.settings = ServerSettings(verbosity: .normal, model: "opus", effort: .high, mode: mode, nextMode: next)
-            XCTAssertEqual(SessionLine.text(s), line)
+            XCTAssertEqual(SessionHeader(s)?.badge, badge)
         }
         s.focus = "new"
-        XCTAssertEqual(SessionLine.text(s), "a session not in the list")
+        XCTAssertEqual(SessionHeader(s)?.title, "New session")
+        XCTAssertNil(SessionHeader(s)?.badge)
     }
 
     func testTheModeAsTheOwnerSeesIt() {
@@ -43,13 +45,43 @@ final class SessionTests: XCTestCase {
         XCTAssertNil(settings(nil).modeNote)
         XCTAssertNil(settings(nil).modeChoice)
         XCTAssertEqual(settings(.ask).modeChoice, .ask)
-        XCTAssertEqual(settings(.auto).modeChoice, .auto)
+        XCTAssertEqual(settings(.auto, .ask).modeChoice, .auto, "the mode in force, not the coming one")
         XCTAssertNil(settings(.full).modeChoice)
         XCTAssertNil(settings(.other("read-only")).modeChoice)
-        XCTAssertEqual(settings(.ask, .auto).modeChoice, .auto)
-        XCTAssertEqual(settings(.ask, .auto).modeNote, "Changes to auto when the agent finishes what it's doing.")
-        for m in [AgentMode.auto, .full] { XCTAssertTrue(settings(m).modeNote!.contains("without asking you"), "\(m)") }
+        XCTAssertEqual(settings(.ask, .auto).modeNote, "Changes when the agent finishes what it's doing.")
+        XCTAssertTrue(settings(.auto).modeNote!.contains("Mute"))
+        XCTAssertTrue(settings(.full).modeNote!.contains("without asking you"))
         XCTAssertTrue(settings(.other("read-only")).modeNote!.contains("read-only"))
+        XCTAssertTrue(ModeChoice.auto.explanation.contains("can miss"))
+    }
+
+    func testTheModeInForceKeepsItsTickUntilTheChosenOneTakesOver() {
+        var s = ConversationState(connection: .connected)
+        func mode(_ m: AgentMode, _ next: ModeChoice? = nil) {
+            reduce(&s, .received(.settings(verbosity: .normal, model: "opus", effort: .high, mode: m, nextMode: next)))
+        }
+        func marks() -> [ModeMark] { [s.mark(of: .ask), s.mark(of: .auto)] }
+        XCTAssertEqual(marks(), [.none, .none])
+        mode(.ask)
+        XCTAssertEqual(marks(), [.inForce, .none])
+        reduce(&s, .sent(.settings(verbosity: nil, model: nil, effort: nil, mode: .auto)))
+        XCTAssertEqual(marks(), [.inForce, .coming])
+        mode(.ask)
+        XCTAssertEqual(marks(), [.inForce, .coming], "the voice's first answer still has the old mode")
+        mode(.ask, .auto)
+        XCTAssertEqual(marks(), [.inForce, .coming])
+        XCTAssertTrue(s.wish.isEmpty)
+        mode(.auto)
+        XCTAssertEqual(marks(), [.none, .inForce])
+        // back to being asked: until it is certain, auto keeps the tick
+        reduce(&s, .sent(.settings(verbosity: nil, model: nil, effort: nil, mode: .ask)))
+        XCTAssertEqual(marks(), [.coming, .inForce])
+        mode(.auto, .ask)
+        XCTAssertEqual(marks(), [.coming, .inForce])
+        mode(.ask)
+        XCTAssertEqual(marks(), [.inForce, .none])
+        reduce(&s, .connection(.left))
+        XCTAssertEqual(marks(), [.none, .none], "it can change while the phone is away")
     }
 
     /// The settings end a replay, so a mode from a newer voice side must not lose them.

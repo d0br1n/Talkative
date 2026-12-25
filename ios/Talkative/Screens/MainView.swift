@@ -1,79 +1,48 @@
 import SwiftUI
 import TalkativeCore
-import UIKit
 
-/// The main screen: header, status line, the focused session, the mark, the transcript, pending
-/// approvals, and `[ stop ]` / `[ type ]` / `[ mute ]`.
+/// The main screen: the name and settings, the session, the voice bars with what is going on, the
+/// transcript, pending approvals, and stop, type and mute.
 struct MainView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.tokens) private var tokens
-    @State private var typing = false
-    /// The main screen's height (less the keyboard), for bounding the approval panels.
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var typing = Demo.isTyping
+    /// The main screen's height (less the keyboard), for bounding the approvals.
     @State private var height: CGFloat = 0
-    let openOptions: () -> Void
+    let openSettings: () -> Void
     let openSessions: () -> Void
 
-    init(openOptions: @escaping () -> Void, openSessions: @escaping () -> Void) {
-        self.openOptions = openOptions
-        self.openSessions = openSessions
+    /// The title of the session on screen, unless another has the same: then a card must say which it is from.
+    private var onScreen: String? {
+        guard let title = model.state.focusedSession?.title else { return nil }
+        return model.state.sessions.filter { $0.title == title }.count == 1 ? title : nil
     }
 
+    /// Nothing has been said yet, by either side.
+    private var isFresh: Bool {
+        model.state.entries.allSatisfy { if case .session = $0 { return true } else { return false } }
+    }
+
+    private var rise: AnyTransition { reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity) }
+    private var spring: Animation { reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.38, dampingFraction: 0.82) }
+
     var body: some View {
-        let p = tokens.palette
-        VStack(alignment: .leading, spacing: 12) {
-            WordmarkHeader {
-                Button(action: openOptions) {
-                    Text(verbatim: "⚙")
-                        .font(.mono(20))
-                        .foregroundStyle(Color(p.text))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Options")
-            }
-
-            VStack(alignment: .leading, spacing: 0) {
-                StatusLineView(line: StatusLine.text(model.state))
-                if let line = SessionLine.text(model.state) {
-                    SessionBar(line: line, open: openSessions)
-                }
-            }
-
-            // Hidden while typing, so `[ stop ]` and `[ type ]` stay above the keyboard on small phones.
-            if !typing {
-                MarkView()
-            }
-
-            Text(verbatim: "## transcript")
-                .font(.mono(15, bold: true))
-                .foregroundStyle(Color(p.accent))
-                .phosphorGlow()
-
-            TranscriptView(entries: model.state.entries)
-                .equatable()
-                .frame(maxHeight: .infinity)
-
-            if !model.state.approvals.isEmpty {
-                // Less with the session bar on screen, so `[ stop ]` and `[ type ]` still fit on small phones.
-                let share: CGFloat = model.state.sessions.isEmpty ? 0.45 : 0.38
-                ApprovalStack(approvals: model.state.approvals, maxHeight: height * share) { id, allow in
-                    model.decide(id: id, allow: allow)
-                }
-            }
-
-            if typing {
-                TypeBar(send: { model.say($0) }, close: { typing = false })
-            }
-
-            HStack(spacing: 12) {
-                BracketButton(title: "[ stop ]", style: .outline) { model.send(.command(.stop)) }
-                BracketButton(title: "[ type ]", style: .quiet) { typing.toggle() }
-                // Away from `[ stop ]`: a slip there would end the agent's work.
-                MuteButton(on: model.state.mic) { model.send(.mic(on: $0)) }
-            }
+        let cards = model.cards
+        // the keyboard of a small phone leaves room for little more than an approval and the controls
+        let cramped = typing && !cards.isEmpty && height < 480
+        VStack(spacing: 12) {
+            if !cramped { top }
+            // Hidden while typing, and smaller next to an approval on a small phone, so the controls stay.
+            if !typing { mark(height: cards.isEmpty || height > 700 ? 140 : 96) }
+            transcript
+            if !cards.isEmpty { approvals(cards) }
+            if typing { typeBar }
+            ControlBar(typing: $typing)
         }
-        .foregroundStyle(Color(p.text))
+        .animation(spring, value: typing)
+        .animation(spring, value: cards.map(\.id))
+        .animation(.easeOut(duration: 0.25), value: model.state.sessions.isEmpty)
         .background(
             GeometryReader { g in
                 Color.clear
@@ -81,48 +50,120 @@ struct MainView: View {
                     .onChange(of: g.size.height) { _, h in height = h }
             })
         .padding(.horizontal, 16)
+        .padding(.top, 4)
         .padding(.bottom, 8)
-        .onChange(of: model.state.newApprovals) { old, new in
-            if new > old { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+        .sensoryFeedback(.warning, trigger: model.state.newApprovals) { before, now in now > before }
+        .sensoryFeedback(.error, trigger: model.state.unsent) { before, now in now > before }
+    }
+
+    // MARK: - Pieces
+
+    @ViewBuilder private var top: some View {
+        HStack {
+            Wordmark(height: 24)
+            Spacer()
+            IconButton(systemImage: "slider.horizontal.3", label: "Settings", action: openSettings)
+        }
+        if let header = SessionHeader(model.state) {
+            SessionBar(header: header, open: openSessions)
+                .transition(.opacity)
+        }
+    }
+
+    private func mark(height: CGFloat) -> some View {
+        VStack(spacing: 8) {
+            VoiceBarsView(height: height)
+            StatusView(status: StatusLine(model.state, speaking: model.speaking))
+        }
+        .padding(.top, 4)
+        .transition(.opacity)
+    }
+
+    private var transcript: some View {
+        TranscriptView(entries: model.state.entries)
+            .equatable()
+            .frame(maxHeight: .infinity)
+            .overlay {
+                if isFresh, model.state.connection == .connected, model.state.agent == .ready {
+                    Text(verbatim: model.state.mic ? "Start talking." : "Unmute to start talking.")
+                        .foregroundStyle(tokens.muted)
+                }
+            }
+    }
+
+    private func approvals(_ cards: [Approval]) -> some View {
+        ApprovalStack(cards: cards, answered: Set(model.answered.map(\.card.id)), here: onScreen, maxHeight: height * 0.45) { id, allow in
+            model.decide(id: id, allow: allow)
+        }
+        // before the transcript, and never more than there is: the controls stay on screen
+        .layoutPriority(1)
+        .transition(rise)
+    }
+
+    private var typeBar: some View {
+        TypeBar(heard: model.state.heard, lastHeard: model.state.lastHeard, failures: model.state.failures,
+                send: { model.say($0) }, close: { typing = false })
+            .transition(rise)
+    }
+}
+
+/// `StatusLine`: the words, and under them what else is worth knowing.
+private struct StatusView: View {
+    let status: StatusLine
+    @Environment(\.tokens) private var tokens
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Text(verbatim: status.title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(ink)
+                .contentTransition(.opacity)
+            // keeps its place, so nothing below moves when it comes and goes
+            Text(verbatim: status.detail ?? " ")
+                .font(.footnote)
+                .foregroundStyle(tokens.muted)
+                .contentTransition(.opacity)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .animation(.easeOut(duration: 0.2), value: status)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: [status.title, status.detail].compactMap { $0 }.joined(separator: ", ")))
+        .accessibilityAddTraits(.updatesFrequently)
+    }
+
+    private var ink: Color {
+        switch status.tone {
+        case .normal: return tokens.text
+        case .needsOwner: return tokens.accentText
+        case .problem: return tokens.danger
         }
     }
 }
 
-/// Turns the microphone off and on. Filled while it is off, so a muted phone is plain to see.
-private struct MuteButton: View {
-    /// The microphone is on.
-    let on: Bool
-    let set: (Bool) -> Void
-
-    var body: some View {
-        BracketButton(title: on ? "[ mute ]" : "[ unmute ]", style: on ? .quiet : .filled) { set(!on) }
-            .accessibilityLabel(on ? "Mute the microphone" : "Unmute the microphone")
-    }
-}
-
 /// The pending approvals, the newest at the bottom: as tall as they are, up to `maxHeight`, then
-/// they scroll, so `[ stop ]` and `[ type ]` stay on screen.
+/// they scroll, so the controls stay on screen.
 private struct ApprovalStack: View {
-    let approvals: [Approval]
+    let cards: [Approval]
+    /// Ids of those whose answer has arrived.
+    let answered: Set<String>
+    /// The title of the session on screen.
+    let here: String?
     let maxHeight: CGFloat
     let decide: (String, Bool) -> Void
     @State private var contentHeight: CGFloat = 0
 
-    /// Room for the panels' amber shadow, which the scroll view would otherwise clip.
-    private static let shadowRoom: CGFloat = 12
-
     var body: some View {
-        let cap = maxHeight > 0 ? maxHeight : .infinity
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
-                VStack(spacing: 12) {
-                    ForEach(approvals, id: \.id) { a in
-                        ApprovalPanel(approval: a) { allow in decide(a.id, allow) }
+                VStack(spacing: 10) {
+                    ForEach(cards, id: \.id) { card in
+                        ApprovalCard(approval: card, done: answered.contains(card.id),
+                                     session: card.session == here ? nil : card.session) { decide(card.id, $0) }
                             .equatable()
-                            .id(a.id)
+                            .id(card.id)
                     }
                 }
-                .padding(ApprovalStack.shadowRoom)
                 .background(
                     GeometryReader { g in
                         Color.clear
@@ -130,34 +171,13 @@ private struct ApprovalStack: View {
                             .onChange(of: g.size.height) { _, h in contentHeight = h }
                     })
             }
-            .frame(height: min(contentHeight, cap))
+            .frame(maxHeight: min(contentHeight, maxHeight > 0 ? maxHeight : .infinity))
+            .scrollBounceBehavior(.basedOnSize)
             .defaultScrollAnchor(.bottom)
-            .padding(.horizontal, -ApprovalStack.shadowRoom)
-            .padding(.vertical, -ApprovalStack.shadowRoom / 2)
-            .onChange(of: approvals.last?.id) { _, id in
+            .clipShape(.squircle(22))
+            .onChange(of: cards.last?.id) { _, id in
                 if let id { proxy.scrollTo(id, anchor: .bottom) }
             }
         }
-    }
-}
-
-/// `StatusLine.text`, 13 pt, its leading glyph in accent, or danger for `✕`.
-private struct StatusLineView: View {
-    let line: String
-    @Environment(\.tokens) private var tokens
-
-    var body: some View {
-        let p = tokens.palette
-        let glyph = line.first.map(String.init) ?? ""
-        let rest = String(line.dropFirst())
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text(verbatim: glyph)
-                .foregroundStyle(glyph == "✕" ? Color(p.danger) : Color(p.accent))
-            Text(verbatim: rest)
-                .foregroundStyle(Color(p.text))
-        }
-        .font(.mono(13))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(line)
     }
 }

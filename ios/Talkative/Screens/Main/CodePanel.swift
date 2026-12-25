@@ -8,37 +8,32 @@ struct CodePanel: View {
     let text: String
     @Environment(\.tokens) private var tokens
 
-    init(kind: Kind, text: String) {
-        self.kind = kind
-        self.text = text
-    }
-
     var body: some View {
-        let p = tokens.palette
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Text(verbatim: kind == .code ? "┌─ code" : "┌─ table")
+                Text(verbatim: kind == .code ? "Code" : "Table")
                 Spacer(minLength: 0)
-                Text(verbatim: "on screen only")
+                Text(verbatim: "Not read aloud")
             }
-            .font(.mono(12))
-            .foregroundStyle(Color(p.muted))
-            .padding(.horizontal, 10)
-            .padding(.top, 8)
+            .font(.caption)
+            .foregroundStyle(tokens.muted)
+            .padding(.horizontal, 14)
+            .padding(.top, 10)
             .accessibilityElement(children: .combine)
 
-            ScrollView(.horizontal, showsIndicators: true) {
+            ScrollView(.horizontal) {
                 Text(verbatim: CodePanel.trimmed(text))
-                    .font(.mono(12))
-                    .foregroundStyle(Color(p.text))
+                    .font(.code)
+                    .foregroundStyle(tokens.text)
                     .lineLimit(nil)
                     .fixedSize(horizontal: true, vertical: true)
                     .textSelection(.enabled)
-                    .padding(10)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(Rectangle().stroke(Color(p.border), lineWidth: 1))
+        .background(tokens.surface, in: .squircle(16))
     }
 
     /// Drops the newline the closing fence leaves behind, keeping the code's own indentation.

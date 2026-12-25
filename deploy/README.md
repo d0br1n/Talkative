@@ -137,7 +137,7 @@ it and add your projects first; it must be running on the machine that runs `age
 - Sessions you start by voice can edit files without asking and ask on the phone for the rest
   (`auto-accept-edits`). `--mode approval-required` asks for everything. Sessions started in T3 Code
   keep their own mode, which is full access unless you changed it: those never ask.
-- **Auto mode:** `approvals: auto` in the app's Options lets the session you are talking to run commands
+- **Auto mode:** "Run without asking" in the app's Settings lets the session you are talking to run commands
   without asking you. It is the harness's own auto mode (Claude Code's, for Claude): it checks each
   command, may still refuse or ask, and can let through something you regret. It acts on whatever the
   microphone hears, so mute when you talk to someone else. T3 Code changes the mode only when the

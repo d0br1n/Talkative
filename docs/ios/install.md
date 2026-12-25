@@ -55,17 +55,17 @@ Both the phone and the voice side must be on the same tailnet.
 ## 5. Pair the phone
 
 1. Open Talkative. The first screen is the pairing screen.
-2. In `pair › voice side`, enter the voice side's Tailscale IP, which `tailscale ip -4` prints on
+2. Under Address, enter the voice side's Tailscale IP, which `tailscale ip -4` prints on
    that machine. If the pairing port is not the default 7890, add it as `host:port`.
-3. In `pair › code`, enter the three-word code.
-4. Tap `[ connect ]`.
+3. Under Code, enter the three-word code.
+4. Tap Connect.
 5. iOS asks for microphone access. Allow it.
 
 The code changes after every successful pair and each time `voice` starts, so read it again before
 you pair a second phone. Five wrong codes lock pairing for 60 seconds.
 
 The phone keeps its pairing for 30 days. To pair again, or to pair with a different voice side,
-open Options (the gear) and tap `[ unpair this phone ]`.
+open Settings (at the top right) and tap "Unpair this iPhone".
 
 ## If it does not connect
 

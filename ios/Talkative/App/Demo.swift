@@ -1,0 +1,76 @@
+import Foundation
+import TalkativeCore
+
+/// Situations to look at in the simulator, for `ios/scripts/screens.sh`: `-demo approval` and so on.
+/// None of it is in the app for a phone.
+enum Demo: String, CaseIterable {
+    case empty, working, speaking, approval, two, approving, asked, muted, stopping, typing, code, down, settings, sessions, pair
+
+    #if targetEnvironment(simulator)
+    static let current = UserDefaults.standard.string(forKey: "demo").flatMap(Demo.init(rawValue:))
+    #else
+    static let current: Demo? = nil
+    #endif
+
+    static var isTyping: Bool { current == .typing }
+}
+
+#if targetEnvironment(simulator)
+extension Demo {
+    static let credentials = Credentials(pairURL: URL(string: "http://100.101.102.103:7890")!, livekitURL: "ws://100.101.102.103:7880", token: "demo")
+    static let voice = (0..<14).map { 0.95 - 0.04 * Double($0) }
+
+    var actions: [StoreAction] {
+        if self == .pair { return [] }
+        let list = [
+            SessionInfo(id: "a", title: "Voice sound check", project: "Talkative", harness: "Claude Code", state: at, followed: true),
+            SessionInfo(id: "b", title: "iPhone redesign", project: "Talkative", harness: "Claude Code", state: .needsApproval, followed: true),
+            SessionInfo(id: "c", title: "Release notes for the next version", project: "Talkative", harness: "Codex", state: .idle, followed: false),
+        ]
+        var a: [StoreAction] = [.connection(self == .down ? .reconnecting : .connected),
+                                .received(.status(agent: .ready, thinking: at == .working, jobs: self == .working ? 1 : 0, audio: true)),
+                                .received(.sessions(list, focus: "a"))]
+        let mode: AgentMode = self == .working || self == .settings ? .auto : .ask
+        a.append(.received(.settings(verbosity: .normal, model: "opus", effort: .default, mode: mode, nextMode: self == .settings ? .ask : nil)))
+        if self == .empty { return a }
+        a += [.received(.heard(text: "How's the refactor going?")),
+              .received(.delta(turnId: "1", block: 0, text: "Two of the three modules are done. The tests are still running.")),
+              .received(.heard(text: "Push it when they pass."))]
+        switch self {
+        case .approval, .approving, .two:
+            if self == .two {
+                a.append(.received(.approval(id: "w", tool: "Edit", summary: "Edit: ios/project.yml", detail: "Raise the version", session: "iPhone redesign")))
+            }
+            a.append(.received(.approval(id: "x", tool: "Run", summary: "Run: git push origin main",
+                                         detail: "git push origin main\n\nPushes the finished branch.", session: "Voice sound check")))
+            if self == .approving { a.append(.sent(.decide(id: "x", allow: true))) }
+        case .speaking:
+            a += [.received(.approval(id: "x", tool: "Run", summary: "Run: git push origin main", detail: "", session: "Voice sound check")),
+                  .received(.approvalDone(id: "x", allow: true, by: .owner)),
+                  .received(.delta(turnId: "2", block: 0, text: "Pushed. The build is running, and I'll tell you when it's done.")),
+                  .received(.sentence(turnId: "2", index: 0, text: "Pushed.")),
+                  .received(.sentence(turnId: "2", index: 1, text: "The build is running, and I'll tell you when it's done.")),
+                  .received(.speaking(turnId: "2", index: 0))]
+        case .code:
+            a += [.received(.delta(turnId: "2", block: 0, text: "This is the change.\n```\nfunc stop() {\n    room.leave(reason: .owner, notify: true, after: 0)\n}\n```\nIt also says why.")),
+                  .received(.narration(text: "Edit: RoomController.swift")), .received(.error(text: "The agent could not read that file."))]
+        case .asked:
+            a.append(.received(.delta(turnId: "2", block: 0, text: "Should I push to staging or to production?")))
+        case .muted:
+            a.append(.sent(.mic(on: false)))
+        default:
+            break
+        }
+        return a
+    }
+
+    private var at: SessionState {
+        switch self {
+        case .working, .stopping, .settings, .typing, .speaking: return .working
+        case .approval, .approving, .two: return .needsApproval
+        case .asked: return .needsAnswer
+        default: return .idle
+        }
+    }
+}
+#endif

@@ -12,4 +12,5 @@ events*.jsonl
 
 ios/TalkativeCore/.build/
 ios/build/
+ios/build-sim/
 ios/*.xcodeproj/
