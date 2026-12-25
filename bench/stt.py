@@ -7,7 +7,8 @@ from typing import Protocol
 
 import numpy as np
 
-MODELS = Path(__file__).resolve().parent.parent / "models"
+# An installed Talkative keeps them outside the program, which an update replaces.
+MODELS = Path(os.environ.get("TALKATIVE_MODELS") or Path(__file__).resolve().parent.parent / "models")
 WHISPER_ROOT = MODELS / "faster-whisper"
 
 # Project words from the reading card, passed to Whisper as initial_prompt.

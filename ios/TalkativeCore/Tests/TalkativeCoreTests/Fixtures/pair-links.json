@@ -1,0 +1,37 @@
+{
+  "good": [
+    { "link": "talkative://pair?v=1&a=100.101.102.103&c=amber-wire-lantern", "address": "100.101.102.103", "code": "amber wire lantern", "private": true },
+    { "link": "talkative://pair?v=1&a=100.101.102.103:7000&c=amber-wire-lantern", "address": "100.101.102.103:7000", "code": "amber wire lantern", "private": true },
+    { "link": "talkative://pair?v=1&a=nasa.tail1234.ts.net&c=oak-fern-dune", "address": "nasa.tail1234.ts.net", "code": "oak fern dune", "private": true },
+    { "link": "talkative://pair?v=1&a=192.168.1.20&c=oak-fern-dune", "address": "192.168.1.20", "code": "oak fern dune", "private": true },
+    { "link": "talkative://pair?v=1&a=203.0.113.9&c=oak-fern-dune", "address": "203.0.113.9", "code": "oak fern dune", "private": false },
+    { "link": "talkative://pair?v=1&a=100.200.1.1&c=oak-fern-dune", "address": "100.200.1.1", "code": "oak fern dune", "private": false },
+    { "link": "talkative://pair?v=1&a=evil.example&c=oak-fern-dune", "address": "evil.example", "code": "oak fern dune", "private": false },
+    { "link": "talkative://pair?v=1&a=100.64.0.1.evil.example&c=oak-fern-dune", "address": "100.64.0.1.evil.example", "code": "oak fern dune", "private": false },
+    { "link": "talkative://pair?v=1&a=010.8.8.8&c=oak-fern-dune", "address": "010.8.8.8", "code": "oak fern dune", "private": false },
+    { "link": "talkative://pair?v=1&a=0100.64.0.1&c=oak-fern-dune", "address": "0100.64.0.1", "code": "oak fern dune", "private": false },
+    { "link": "talkative://pair?v=1&a=%0A%0A%0AEVIL.example:7890&c=oak-fern-dune", "address": "evil.example", "code": "oak fern dune", "private": false }
+  ],
+  "bad": [
+    "talkative://pair",
+    "talkative://pair?v=2&a=100.101.102.103&c=amber-wire-lantern",
+    "talkative://pair?a=100.101.102.103&c=amber-wire-lantern",
+    "talkative://pair?v=1&c=amber-wire-lantern",
+    "talkative://pair?v=1&a=100.101.102.103",
+    "talkative://pair?v=1&a=100.101.102.103&c=amber",
+    "talkative://pair?v=1&a=100.101.102.103&c=amber-wire-lantern-oak",
+    "talkative://pair?v=1&a=100.101.102.103&c=amber-wire-l4ntern",
+    "talkative://pair?v=1&a=100.101.102.103/x&c=amber-wire-lantern",
+    "talkative://pair?v=1&a=me@evil.example&c=amber-wire-lantern",
+    "talkative://pair?v=1&a=evil.example%23.ts.net&c=amber-wire-lantern",
+    "talkative://pair?v=1&a=evil.example%00.ts.net&c=amber-wire-lantern",
+    "talkative://pair?v=1&a=n%C3%A0sa.tail1234.ts.net&c=amber-wire-lantern",
+    "talkative://pair?v=1&a=[fd7a:115c:a1e0::1]&c=amber-wire-lantern",
+    "talkative://pair?v=1&a=100.101.102.103&c=amber-wire-lan%E2%80%8Dtern",
+    "talkative://pair?v=1&a=100.101.102.103&%61=evil.example&c=amber-wire-lantern",
+    "talkative://pair?v=1&a=100.101.102.103&a=evil.example&c=amber-wire-lantern",
+    "talkative://unpair?v=1&a=100.101.102.103&c=amber-wire-lantern",
+    "https://pair?v=1&a=100.101.102.103&c=amber-wire-lantern",
+    "hello"
+  ]
+}
