@@ -103,6 +103,8 @@ public struct ConversationState: Equatable {
     public var entries: [Entry] = []
     public var approvals: [Approval] = []
     public var settings: ServerSettings?
+    /// The computer's own settings, and what is being saved of them.
+    public internal(set) var computer = ComputerState()
     /// Counts approvals that newly arrived; the view watches it for the haptic.
     public var newApprovals = 0
     /// Counts the times the phone wants to hear once more what the voice has; the app then says hello again.
@@ -148,6 +150,8 @@ public enum StoreAction {
     /// Ends every approval whose deadline passed `expireGrace` ago, as the voice side would have: a card whose
     /// `approvalDone` was lost while the phone was away must not wait forever.
     case expire(now: Date)
+    /// The computer did not answer the owner's change of its settings in time.
+    case setupOver(id: String)
 }
 
 let maxEntries = 500
@@ -165,16 +169,19 @@ public func reduce(_ state: inout ConversationState, _ action: StoreAction) {
             for i in state.approvals.indices { state.approvals[i].sending = false }
         }
         if c == .connected { joined(&state) }
+        state.computer.doubt()
     case .voiceJoined:
         // the voice that left may have taken a decide with it
         for i in state.approvals.indices { state.approvals[i].sending = false }
         joined(&state)
+        state.computer.doubt()
     case .sent(let m):
         switch m {
         case .decide(let id, _):
             if let i = state.approvals.firstIndex(where: { $0.id == id }) { state.approvals[i].sending = true }
         case .mic(let on): state.mic = on
         case .audio(let on): state.audio = on
+        case .setup(let id, let change): state.computer.sent(id: id, change)
         default: break
         }
     case .unsent(let m):
@@ -184,9 +191,11 @@ public func reduce(_ state: inout ConversationState, _ action: StoreAction) {
             for i in state.approvals.indices { state.approvals[i].sending = false }
         case .command, .settings, .said, .mic, .audio, .focus:
             state.entries.append(.error(ConversationState.notSent))
+        case .setup(let id, _): state.computer.unsent(id: id)
         case .hello, .log:
             break
         }
+    case .setupOver(let id): state.computer.over(id: id)
     case .expire(let now):
         let due = state.approvals.filter { $0.isOverdue(now: now) }
         for a in due {
@@ -273,6 +282,10 @@ private func receive(_ state: inout ConversationState, _ m: ToPhone) {
             summary = card.summary
         }
         state.entries.append(.decision(summary: summary, allow: allow, by: by))
+    case .setup(let setup, let id, let error):
+        state.computer.received(setup, id: id, error: error)
+    case .move, .token:
+        break // about the room itself: the app does them
     }
 }
 

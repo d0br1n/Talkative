@@ -3,7 +3,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { encodePhone } from "../src/shared/phone";
-import { BAD_SAMPLES, FROM_PHONE_SAMPLES, TO_PHONE_SAMPLES } from "../test/shared/phone-samples";
+import {
+  BAD_SAMPLES, FROM_PHONE_SAMPLES, SETUP_BAD_SAMPLES, SETUP_FROM_PHONE_SAMPLES, SETUP_TO_PHONE_SAMPLES, TO_PHONE_SAMPLES,
+} from "../test/shared/phone-samples";
 
 export const FIXTURE_PATH = new URL(
   "../ios/TalkativeCore/Tests/TalkativeCoreTests/Fixtures/phone-messages.json",
@@ -15,6 +17,8 @@ export function fixtures() {
     toPhone: TO_PHONE_SAMPLES.map(encodePhone),
     fromPhone: FROM_PHONE_SAMPLES.map(encodePhone),
     bad: BAD_SAMPLES,
+    // protocol 3: apart, until the Swift codec knows them
+    setup: { toPhone: SETUP_TO_PHONE_SAMPLES.map(encodePhone), fromPhone: SETUP_FROM_PHONE_SAMPLES.map(encodePhone), bad: SETUP_BAD_SAMPLES },
   };
 }
 

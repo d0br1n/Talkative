@@ -25,7 +25,7 @@
     "{\"t\":\"sessions\",\"sessions\":[{\"id\":\"s4\",\"title\":\"Ship it �\",\"project\":\"talkative\",\"harness\":\"Claude\",\"state\":\"idle\",\"followed\":true}],\"focus\":null}"
   ],
   "fromPhone": [
-    "{\"t\":\"hello\",\"protocol\":2}",
+    "{\"t\":\"hello\",\"protocol\":3}",
     "{\"t\":\"mic\",\"on\":true}",
     "{\"t\":\"audio\",\"on\":false}",
     "{\"t\":\"said\",\"text\":\"hello\"}",
@@ -147,5 +147,64 @@
       "dir": "fromPhone",
       "json": "{\"t\":\"focus\",\"id\":3}"
     }
-  ]
+  ],
+  "setup": {
+    "toPhone": [
+      "{\"t\":\"setup\",\"voice\":\"piper-medium\",\"voices\":[{\"id\":\"piper-medium\",\"name\":\"Piper\"}],\"speech\":\"moonshine-base\",\"speeches\":[{\"id\":\"moonshine-base\",\"name\":\"Moonshine\"}],\"harnesses\":[],\"connection\":\"tailscale\",\"version\":\"0.5.0\",\"notes\":[]}",
+      "{\"t\":\"setup\",\"voice\":\"piper-medium\",\"voices\":[{\"id\":\"kokoro\",\"name\":\"Kokoro\"},{\"id\":\"piper-medium\",\"name\":\"Piper\"}],\"speech\":\"moonshine-base\",\"speeches\":[{\"id\":\"moonshine-base\",\"name\":\"Moonshine\"}],\"harnesses\":[{\"id\":\"claude\",\"name\":\"Claude Code\",\"on\":true,\"sessions\":2},{\"id\":\"codex\",\"name\":\"Codex\",\"on\":false,\"sessions\":0},{\"id\":\"copilot\",\"name\":\"Copilot\",\"on\":true,\"sessions\":0,\"step\":\"Turn on its experimental mode on the computer: copilot config experimental true\"}],\"connection\":\"tailscale\",\"version\":\"0.5.0\",\"notes\":[{\"what\":\"terminals\",\"text\":\"When these are off, the phone talks to a Claude of its own.\",\"locked\":false},{\"what\":\"connection\",\"text\":\"The connection is changed on the computer.\",\"locked\":true}],\"id\":\"7\",\"terminals\":true,\"newer\":\"0.6.0\"}",
+      "{\"t\":\"setup\",\"voice\":\"piper-medium\",\"voices\":[{\"id\":\"piper-medium\",\"name\":\"Piper\"}],\"speech\":\"moonshine-base\",\"speeches\":[{\"id\":\"moonshine-base\",\"name\":\"Moonshine\"}],\"harnesses\":[],\"connection\":\"relay\",\"version\":\"0.5.0\",\"notes\":[],\"id\":\"8\",\"error\":\"Kokoro didn't start on this computer, so it stays with Piper. The computer's log says why.\",\"terminals\":false}",
+      "{\"t\":\"setup\",\"voice\":\"piper-medium\",\"voices\":[{\"id\":\"piper-medium\",\"name\":\"Piper\"}],\"speech\":\"moonshine-base\",\"speeches\":[{\"id\":\"moonshine-base\",\"name\":\"Moonshine\"}],\"harnesses\":[],\"connection\":\"network\",\"version\":\"0.5.0\",\"notes\":[{\"what\":\"voice\",\"text\":\"x\",\"locked\":true},{\"what\":\"speech\",\"text\":\"x\",\"locked\":false}]}",
+      "{\"t\":\"setup\",\"voice\":\"piper-medium\",\"voices\":[{\"id\":\"piper-medium\",\"name\":\"Piper\"}],\"speech\":\"moonshine-base\",\"speeches\":[{\"id\":\"moonshine-base\",\"name\":\"Moonshine\"}],\"harnesses\":[],\"connection\":\"local\",\"version\":\"0.5.0\",\"notes\":[{\"what\":\"terminals\",\"text\":\"The agent side isn't connected.\",\"locked\":true},{\"what\":\"unpair\",\"text\":\"x\",\"locked\":true}]}"
+    ],
+    "fromPhone": [
+      "{\"t\":\"setup\",\"id\":\"1\"}",
+      "{\"t\":\"setup\",\"id\":\"2\",\"voice\":\"kokoro\"}",
+      "{\"t\":\"setup\",\"id\":\"3\",\"speech\":\"moonshine-base\",\"voice\":\"piper-medium\"}",
+      "{\"t\":\"setup\",\"id\":\"4\",\"terminals\":false}",
+      "{\"t\":\"setup\",\"id\":\"5\",\"harnesses\":[{\"id\":\"codex\",\"on\":false},{\"id\":\"claude\",\"on\":true}]}",
+      "{\"t\":\"setup\",\"id\":\"6\",\"unpair\":true}"
+    ],
+    "bad": [
+      {
+        "dir": "fromPhone",
+        "json": "{\"t\":\"setup\"}"
+      },
+      {
+        "dir": "fromPhone",
+        "json": "{\"t\":\"setup\",\"id\":1}"
+      },
+      {
+        "dir": "toPhone",
+        "json": "{\"t\":\"setup\"}"
+      },
+      {
+        "dir": "toPhone",
+        "json": "{\"t\":\"setup\",\"voices\":[{\"id\":\"piper-medium\",\"name\":\"Piper\"}],\"speech\":\"moonshine-base\",\"speeches\":[{\"id\":\"moonshine-base\",\"name\":\"Moonshine\"}],\"harnesses\":[],\"connection\":\"tailscale\",\"version\":\"0.5.0\",\"notes\":[]}"
+      },
+      {
+        "dir": "toPhone",
+        "json": "{\"t\":\"setup\",\"voice\":\"piper-medium\",\"voices\":[\"kokoro\"],\"speech\":\"moonshine-base\",\"speeches\":[{\"id\":\"moonshine-base\",\"name\":\"Moonshine\"}],\"harnesses\":[],\"connection\":\"tailscale\",\"version\":\"0.5.0\",\"notes\":[]}"
+      },
+      {
+        "dir": "toPhone",
+        "json": "{\"t\":\"setup\",\"voice\":\"piper-medium\",\"voices\":[{\"id\":\"kokoro\"}],\"speech\":\"moonshine-base\",\"speeches\":[{\"id\":\"moonshine-base\",\"name\":\"Moonshine\"}],\"harnesses\":[],\"connection\":\"tailscale\",\"version\":\"0.5.0\",\"notes\":[]}"
+      },
+      {
+        "dir": "toPhone",
+        "json": "{\"t\":\"setup\",\"voice\":\"piper-medium\",\"voices\":[{\"id\":\"piper-medium\",\"name\":\"Piper\"}],\"speech\":\"moonshine-base\",\"speeches\":[{\"id\":\"moonshine-base\",\"name\":\"Moonshine\"}],\"harnesses\":[],\"connection\":\"tailscale\",\"version\":\"0.5.0\",\"notes\":[],\"terminals\":\"on\"}"
+      },
+      {
+        "dir": "toPhone",
+        "json": "{\"t\":\"setup\",\"voice\":\"piper-medium\",\"voices\":[{\"id\":\"piper-medium\",\"name\":\"Piper\"}],\"speech\":\"moonshine-base\",\"speeches\":[{\"id\":\"moonshine-base\",\"name\":\"Moonshine\"}],\"harnesses\":[{\"id\":\"claude\",\"name\":\"Claude Code\",\"on\":1,\"sessions\":0}],\"connection\":\"tailscale\",\"version\":\"0.5.0\",\"notes\":[]}"
+      },
+      {
+        "dir": "toPhone",
+        "json": "{\"t\":\"setup\",\"voice\":\"piper-medium\",\"voices\":[{\"id\":\"piper-medium\",\"name\":\"Piper\"}],\"speech\":\"moonshine-base\",\"speeches\":[{\"id\":\"moonshine-base\",\"name\":\"Moonshine\"}],\"harnesses\":[],\"connection\":\"tailscale\",\"version\":\"0.5.0\",\"notes\":[{\"what\":\"voice\",\"text\":\"x\"}]}"
+      },
+      {
+        "dir": "toPhone",
+        "json": "{\"t\":\"setup\",\"voice\":\"piper-medium\",\"voices\":[{\"id\":\"piper-medium\",\"name\":\"Piper\"}],\"speech\":\"moonshine-base\",\"speeches\":[{\"id\":\"moonshine-base\",\"name\":\"Moonshine\"}],\"harnesses\":[],\"connection\":\"tailscale\",\"version\":null,\"notes\":[]}"
+      }
+    ]
+  }
 }

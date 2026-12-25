@@ -19,8 +19,8 @@ extension View {
 private struct PairsByLink: ViewModifier {
     @ObservedObject var model: AppModel
     let closeSheets: () -> Bool
-    @State private var found: PairLink?
-    @State private var offer: PairLink?
+    @State private var found: PairingCode?
+    @State private var offer: PairingCode?
     @State private var unreadable = false
 
     func body(content: Content) -> some View {
@@ -28,7 +28,7 @@ private struct PairsByLink: ViewModifier {
             .onOpenURL { url in
                 // SideStore opens the apps it signed with a link of its own
                 guard url.scheme?.lowercased() == "talkative" else { return }
-                let link = PairLink(url.absoluteString)
+                let link = PairingCode(url.absoluteString)
                 let others = closeSheets()
                 let wait = others || model.scanning || offer != nil || unreadable
                 model.scanning = false
@@ -50,7 +50,12 @@ private struct PairsByLink: ViewModifier {
                     model.scanning = false
                 }
             }
-            .sheet(item: $offer) { PairOffer(link: $0, model: model) }
+            .sheet(item: $offer) { code in
+                switch code {
+                case .direct(let link): PairOffer(link: link, model: model)
+                case .relay(let relay): RelayPairOffer(offer: relay, model: model)
+                }
+            }
             .alert("This link doesn't work", isPresented: $unreadable) {} message: {
                 Text(verbatim: "It isn't a pairing code this version of Talkative knows. Show a new one on your computer, or update the app.")
             }
@@ -126,7 +131,7 @@ struct PairOffer: View {
 }
 
 private struct ScanSheet: View {
-    let found: (PairLink) -> Void
+    let found: (PairingCode) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var access = AVCaptureDevice.authorizationStatus(for: .video)
@@ -139,7 +144,7 @@ private struct ScanSheet: View {
                     ContentUnavailableView("No camera here", systemImage: "camera", description: Text(verbatim: "Type the address and the code instead."))
                 } else if access == .authorized {
                     Scanner { text in
-                        if let link = PairLink(text) { found(link) } else { other = true }
+                        if let link = PairingCode(text) { found(link) } else { other = true }
                     }
                     .ignoresSafeArea(edges: .bottom)
                     .overlay(alignment: .bottom) { hint }

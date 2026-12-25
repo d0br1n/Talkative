@@ -53,6 +53,7 @@ struct OptionsView: View {
 
                     toggle("voice audio", on: model.state.audio) { model.send(.audio(on: $0)) }
                     toggle("microphone", on: model.state.mic) { model.send(.mic(on: $0)) }
+                    ThisComputerRow().font(.mono(15))
 
                     VStack(spacing: 12) {
                         BracketButton(title: "[ new conversation ]", style: .outline) {
@@ -149,6 +150,6 @@ struct OptionsView: View {
     private var footer: String {
         let host = model.credentials?.pairURL.host ?? "-"
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-        return "voice side \(host) · protocol \(phoneProtocolVersion) · app \(version)"
+        return "\(model.credentials?.isRelay == true ? "relay" : "voice side") \(host) · protocol \(phoneProtocolVersion) · app \(version)"
     }
 }

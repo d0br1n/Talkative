@@ -52,16 +52,51 @@ public enum PairAddress {
 }
 
 public struct Credentials: Codable, Equatable {
+    /// Where the phone paired. By a relay it is the relay's address.
     public let pairURL: URL
     public let livekitURL: String
     public let token: String
     public let expiresAt: Date?
+    /// Only by a relay: what the phone and the computer share, and the relay does not know. Never log it.
+    public let pairKey: Data?
 
-    public init(pairURL: URL, livekitURL: String, token: String) {
+    public init(pairURL: URL, livekitURL: String, token: String, pairKey: Data? = nil) {
         self.pairURL = pairURL
         self.livekitURL = livekitURL
         self.token = token
+        self.pairKey = pairKey
         self.expiresAt = Credentials.expiry(ofJWT: token)
+    }
+
+    public init?(_ grant: RelayGrant) { self.init(relay: grant.address, token: grant.token, key: grant.key) }
+
+    private init?(relay address: String, token: String, key: Data) {
+        guard RelayAddress.isValid(address), key.count == PairKey.bytes, let url = URL(string: address) else { return nil }
+        self.init(pairURL: url, livekitURL: address, token: token, pairKey: key)
+    }
+
+    /// For the other way to reach the computer. Nil when it leads somewhere the phone does not go.
+    public init?(_ move: Move) {
+        switch move.to {
+        case .relay:
+            guard let key = move.key else { return nil }
+            self.init(relay: move.address, token: move.token, key: key)
+        case .tailscale:
+            guard let c = URLComponents(string: move.address), c.scheme == "ws" || c.scheme == "wss", let host = c.host?.lowercased(),
+                  PairLink.isTailscale(host: host), let url = try? PairAddress.parse(host) else { return nil }
+            self.init(pairURL: url, livekitURL: move.address, token: move.token)
+        }
+    }
+
+    public func renewed(token: String) -> Credentials {
+        Credentials(pairURL: pairURL, livekitURL: livekitURL, token: token, pairKey: pairKey)
+    }
+
+    public var isRelay: Bool { pairKey != nil }
+
+    /// All that is said on this way is encrypted up to the computer, so a secret may go along.
+    public var maySendSecrets: Bool {
+        isRelay || PairLink.isTailscale(host: URLComponents(string: livekitURL)?.host?.lowercased() ?? "")
     }
 
     /// True from one hour before the token expires. Unknown expiry is never expired.

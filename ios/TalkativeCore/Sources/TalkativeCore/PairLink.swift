@@ -41,16 +41,27 @@ public struct PairLink: Equatable, Identifiable {
     }
 
     static func isPrivate(host: String) -> Bool {
-        if host.hasSuffix(".ts.net") { return true }
-        // only as an address is written: to the network 010.8.8.8 is 8.8.8.8
-        let parts = host.split(separator: ".", omittingEmptySubsequences: false).map { p in UInt8(p).flatMap { String($0) == p ? $0 : nil } }
-        guard parts.count == 4, let a = parts[0], let b = parts[1], parts[2] != nil, parts[3] != nil else { return false }
+        if isTailscale(host: host) { return true }
+        guard let (a, b) = network(of: host) else { return false }
         switch a {
         case 10: return true
-        case 100: return (64...127).contains(b)
         case 172: return (16...31).contains(b)
         case 192: return b == 168
         default: return false
         }
+    }
+
+    /// Tailscale encrypts all that goes to these.
+    static func isTailscale(host: String) -> Bool {
+        if host.hasSuffix(".ts.net") { return true }
+        guard let (a, b) = network(of: host) else { return false }
+        return a == 100 && (64...127).contains(b)
+    }
+
+    /// The first two numbers of an address. Only as an address is written: to the network 010.8.8.8 is 8.8.8.8.
+    private static func network(of host: String) -> (UInt8, UInt8)? {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false).map { p in UInt8(p).flatMap { String($0) == p ? $0 : nil } }
+        guard parts.count == 4, let a = parts[0], let b = parts[1], parts[2] != nil, parts[3] != nil else { return nil }
+        return (a, b)
     }
 }
