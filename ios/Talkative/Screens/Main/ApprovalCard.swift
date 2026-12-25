@@ -103,7 +103,7 @@ struct ApprovalCard: View, Equatable {
     }
 
     private var note: String {
-        let wait = approval.expiresAt == nil ? "Waits until you answer here or in T3 Code" : "No answer in time counts as no"
+        let wait = approval.expiresAt == nil ? "Waits until you answer, here or at the computer" : "No answer in time counts as no"
         return session.map { "In \($0). \(wait)" } ?? wait
     }
 

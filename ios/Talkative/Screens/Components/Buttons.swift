@@ -51,6 +51,7 @@ struct ActionButton: View {
     var phase: ActionPhase = .ready
     let action: () -> Void
     @Environment(\.tokens) private var tokens
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         let filled = isPrimary && phase != .inactive
@@ -66,11 +67,12 @@ struct ActionButton: View {
                     if let systemImage { Image(systemName: systemImage) }
                 }
                 Text(verbatim: label)
-                    .lineLimit(1)
+                    .lineLimit(textSize.isAccessibilitySize ? 2 : 1)
                     .minimumScaleFactor(0.7)
             }
             .font(.body.weight(.semibold))
             .foregroundStyle(ink)
+            .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 52)
             .background(filled ? tokens.accent : isPrimary ? tokens.surface : tokens.control, in: .squircle(17))
             .contentShape(.squircle(17))

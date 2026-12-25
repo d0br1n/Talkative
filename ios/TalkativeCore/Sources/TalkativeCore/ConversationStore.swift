@@ -113,7 +113,7 @@ public struct ServerSettings: Equatable {
         switch mode {
         case .ask: return "For this session."
         case .auto: return "Mute when you're not talking to it. It acts on what it hears."
-        case .full: return "This session has full access, given in T3 Code. It runs everything without asking you."
+        case .full: return "This session has full access. It runs everything without asking you."
         case .other(let s): return "This session's mode is \"\(s)\", which this app doesn't know."
         }
     }

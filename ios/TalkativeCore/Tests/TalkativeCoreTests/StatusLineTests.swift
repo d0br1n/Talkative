@@ -73,14 +73,17 @@ final class StatusLineTests: XCTestCase {
 
     func testTheModelCanBeChosenForClaudeOnly() {
         var s = state(.connected)
-        XCTAssertTrue(s.canChooseModel, "the single Claude")
-        for (harness, can) in [("Claude Code", true), ("Claude", true), ("Codex", false)] {
-            s.sessions = [SessionInfo(id: "a", title: "A", project: "p", harness: harness, state: .idle, followed: true)]
-            s.focus = "a"
-            XCTAssertEqual(s.canChooseModel, can, harness)
+        XCTAssertNil(s.modelNote, "the single Claude")
+        for (id, harness, note) in [("a", "Claude Code", nil), ("a", "Claude", nil),
+                                    ("a", "Codex", "This session's model can only be changed in T3 Code."),
+                                    ("live-codex-a", "Codex", "This session's model is changed in its terminal."),
+                                    ("live-claude-a", "Claude Code", "This session's model is changed in its terminal.")] as [(String, String, String?)] {
+            s.sessions = [SessionInfo(id: id, title: "A", project: "p", harness: harness, state: .idle, followed: true)]
+            s.focus = id
+            XCTAssertEqual(s.modelNote, note, "\(harness) \(id)")
         }
         s.focus = nil
-        XCTAssertFalse(s.canChooseModel)
+        XCTAssertEqual(s.modelNote, "Pick a session first.")
     }
 
     func testJobsOnlyWhenConnected() {

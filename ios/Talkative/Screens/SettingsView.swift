@@ -18,7 +18,7 @@ struct SettingsView: View {
                     if let settings = s.settings {
                         Group {
                             if let note = settings.modeNote { approvals(note: note) }
-                            agent(settings).disabled(!s.canChooseModel)
+                            agent(settings).disabled(s.modelNote != nil)
                         }
                         .disabled(s.connection != .connected)
                     }
@@ -62,8 +62,7 @@ struct SettingsView: View {
 
     private func agent(_ settings: ServerSettings) -> some View {
         let wish = model.state.wish
-        let help = model.state.sessions.isEmpty ? "Changing these restarts the agent."
-            : model.state.canChooseModel ? nil : "This session's model can only be changed in T3 Code."
+        let help = model.state.sessions.isEmpty ? "Changing these restarts the agent." : model.state.modelNote
         return SettingsSection("Agent", help: help) {
             Segments(title: "Model", selection: wish.model ?? PhoneModel(rawValue: settings.model), other: settings.model,
                      saving: wish.model != nil) {

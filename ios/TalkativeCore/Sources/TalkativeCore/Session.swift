@@ -45,6 +45,8 @@ public struct SessionInfo: Equatable {
     public let state: SessionState
     /// The owner has talked to it: its finishing is announced.
     public let followed: Bool
+    /// The owner started it in a terminal, not in T3 Code. The computer gives such an id: see `src/live/protocol.ts`.
+    public var isInTerminal: Bool { id.hasPrefix("live-") }
 
     public init(id: String, title: String, project: String, harness: String, state: SessionState, followed: Bool) {
         self.id = id; self.title = title; self.project = project

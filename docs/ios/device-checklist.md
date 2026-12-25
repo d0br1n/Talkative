@@ -233,7 +233,7 @@ the phone, turn on Airplane Mode, and answer that request in T3 Code at the desk
 Mode off and unlock the phone.
 
 Expect: The card names the session it came from, shows no countdown, and says "Waits until you
-answer here or in T3 Code". It is still there after 30 minutes, and approving lets that session go
+answer, here or at the computer". It is still there after 30 minutes, and approving lets that session go
 on while you keep talking to the other one. The second card goes away by itself once the phone has
 reconnected, and the transcript keeps a `No longer waiting:` line for it.
 
@@ -254,7 +254,7 @@ Result:
 
 Do: Get two approval cards from T3 Code sessions, turn "Read replies aloud" off in Settings, and leave the
 app open. Stop the voice side, answer one of the two requests in T3 Code, and start the voice side
-again. Say "switch to" and the name of another session, then turn the voice audio back on.
+again. Say "switch to" and the name of another session, then turn "Read replies aloud" back on.
 
 Expect: Without a tap, the answered card goes away and the other stays, with no countdown and no
 second vibration. The voice stays silent until you turn it on. The session at the top

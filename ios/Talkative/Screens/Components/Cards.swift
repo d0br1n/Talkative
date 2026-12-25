@@ -81,6 +81,7 @@ struct SheetHeader: View {
     var button = "Done"
     let done: () -> Void
     @Environment(\.tokens) private var tokens
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         HStack {
@@ -91,6 +92,8 @@ struct SheetHeader: View {
             Spacer()
             Button(action: done) {
                 Text(verbatim: button)
+                    .lineLimit(1)
+                    .fixedSize()
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(tokens.text)
                     .padding(.horizontal, 18)
@@ -99,7 +102,9 @@ struct SheetHeader: View {
                     .contentShape(.squircle(14))
             }
             .buttonStyle(PressStyle())
+            .opacity(isEnabled ? 1 : 0.5)
         }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.leading, 20)
         .padding(.trailing, 16)
         .padding(.top, 20)

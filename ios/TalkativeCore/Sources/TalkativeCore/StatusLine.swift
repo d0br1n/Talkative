@@ -59,6 +59,12 @@ extension ConversationState {
     /// Stop can be confirmed at once: the agent is there and nothing of its work goes on.
     public var isAtRest: Bool { connection == .connected && agent == .ready && !busy && jobs == 0 }
 
-    /// T3 Code changes a session's model and effort from here only for Claude.
-    public var canChooseModel: Bool { sessions.isEmpty || focusedSession?.harness.hasPrefix("Claude") == true }
+    /// Why the focused session's model and effort can't be changed from here. Nil: they can. T3 Code changes them only
+    /// for Claude.
+    public var modelNote: String? {
+        if sessions.isEmpty { return nil }
+        guard let s = focusedSession else { return "Pick a session first." }
+        if s.isInTerminal { return "This session's model is changed in its terminal." }
+        return s.harness.hasPrefix("Claude") ? nil : "This session's model can only be changed in T3 Code."
+    }
 }
