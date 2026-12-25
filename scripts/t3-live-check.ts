@@ -61,7 +61,9 @@ const config = loadConfig();
 if (!config.agent.t3) throw new Error("no T3 Code in the config: run `bun src/main.ts t3 --url <url>` first");
 
 const viaT3 = new Timer();
-const t3 = openConnector(config.agent.t3, { tokenPath: t3TokenPath(), statePath: join(mkdtempSync(join(tmpdir(), "t3-check-")), "state.json"), emit: viaT3.emit });
+const t3 = openConnector({ t3: config.agent.t3 }, {
+  tokenPath: t3TokenPath(), statePath: join(mkdtempSync(join(tmpdir(), "t3-check-")), "state.json"), livePath: "", emit: viaT3.emit,
+});
 const direct = new Timer();
 const claude = new Coordinator({ spawn: spawnClaude, cwd: config.agent.project, model: config.agent.model, effort: config.agent.effort, emit: direct.emit });
 

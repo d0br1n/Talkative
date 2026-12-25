@@ -47,10 +47,10 @@ test("--off goes back to the Claude coordinator and forgets the token", async ()
 
 test("the connector starts without a usable token and says T3 Code refuses it, but never for another network", async () => {
   const out: any[] = [];
-  const o = { tokenPath: join(home, "tok"), statePath: join(home, "state"), emit: (m: any) => out.push(m) };
+  const o = { tokenPath: join(home, "tok"), statePath: join(home, "state"), livePath: join(home, "live.json"), emit: (m: any) => out.push(m) };
   spyOn(console, "error").mockImplementation(() => {});
   const s = { url: t3.url, mode: "auto" as const };
-  const c = openConnector(s, o);
+  const c = openConnector({ t3: s }, o);
   c.start();
   await until(() => out.some((m) => m.state === "refused" && m.detail.includes("no T3 Code token")));
   // one given later is picked up without a restart, unless others can read it
@@ -60,7 +60,7 @@ test("the connector starts without a usable token and says T3 Code refuses it, b
   chmodSync(o.tokenPath, 0o600);
   await until(() => out.some((m) => m.state === "ready"));
   c.stop();
-  expect(() => openConnector({ ...s, url: "http://10.0.0.1" }, o)).toThrow("plain http");
+  expect(() => openConnector({ t3: { ...s, url: "http://10.0.0.1" } }, o)).toThrow("plain http");
 });
 
 test("a broken state file is a fresh start, and a bad config is refused", () => {

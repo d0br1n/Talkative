@@ -1,9 +1,15 @@
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { Sources } from "../agent/sources";
+import { LiveClient } from "../live/client";
+import { Codex } from "../live/codex";
+import { LiveServer } from "../live/server";
 import type { AgentToVoice } from "../shared/link";
 import { flag, UsageError } from "../cli";
-import { ensureHome, setT3, T3_MODES, t3TokenPath, writeSecretFile, type T3Mode, type T3Settings } from "../config";
+import { ensureHome, setT3, T3_MODES, t3TokenPath, writeSecretFile, type LiveSettings, type T3Mode, type T3Settings } from "../config";
 import { checkUrl, connectT3, T3Client } from "./client";
-import { Connector, HOLDS_TEXT, MODE, type Saved } from "./connector";
+import { Connector, HOLDS_TEXT, MODE, type Client, type ClientEvents, type Saved } from "./connector";
 import { Directory } from "./directory";
 import { toConfig, toShellItem } from "./wire";
 
@@ -33,12 +39,37 @@ export function readSaved(path: string): Saved {
   }
 }
 
-export function openConnector(t3: T3Settings, o: { tokenPath: string; statePath: string; emit: (m: AgentToVoice) => void }): Connector {
-  const url = checkUrl(t3.url);
+/** The live sessions, the server their bridges report to and the way to Codex's, started and stopped as one. */
+function openLive(live: LiveSettings, path: string, events: ClientEvents): Client {
+  const client = new LiveClient(events);
+  const server = new LiveServer({ port: live.port, path, client });
+  const codex = new Codex({ client, home: process.env.CODEX_HOME || join(homedir(), ".codex") });
+  const { start, stop } = client;
+  client.start = () => {
+    server.start();
+    start.call(client);
+    codex.start();
+  };
+  client.stop = () => {
+    codex.stop();
+    server.stop();
+    stop.call(client);
+  };
+  return client;
+}
+
+/** The agent side on T3 Code, on the sessions in terminals, or on both. */
+export function openConnector(
+  from: { t3?: T3Settings; live?: LiveSettings },
+  o: { tokenPath: string; statePath: string; livePath: string; emit: (m: AgentToVoice) => void },
+): Connector {
+  const url = from.t3 && checkUrl(from.t3.url);
+  const t3 = url && ((events: ClientEvents): Client => new T3Client({ url, token: () => readToken(o.tokenPath), ...events }));
+  const live = from.live && ((events: ClientEvents): Client => openLive(from.live!, o.livePath, events));
   return new Connector({
-    client: (events) => new T3Client({ url, token: () => readToken(o.tokenPath), ...events }),
+    client: (events) => (t3 && live ? new Sources(events, { t3, live }) : (t3 || live!)(events)),
     emit: o.emit,
-    mode: t3.mode,
+    mode: from.t3?.mode ?? "auto-accept-edits",
     saved: readSaved(o.statePath),
     save: (s) => writeSecretFile(o.statePath, `${JSON.stringify(s)}\n`),
   });

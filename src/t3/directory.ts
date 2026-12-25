@@ -68,7 +68,8 @@ export class Directory {
   harness(instanceId: string): string {
     const p = this.provider(instanceId);
     if (!p) return instanceId;
-    const shared = this.config.providers.filter((x) => x.name === p.name).length > 1;
+    // one in a terminal is told apart by its project and title
+    const shared = p.driver !== "live" && this.config.providers.filter((x) => x.name === p.name && x.driver !== "live").length > 1;
     return shared ? `${p.name} ${p.instanceId.replace(/[-_]+/g, " ")}` : p.name;
   }
 

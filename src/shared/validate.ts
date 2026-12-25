@@ -13,7 +13,7 @@ function matches(value: unknown, kind: Kind): boolean {
 }
 
 /** What is wrong with an object against its spec, or null. */
-function badField(obj: unknown, spec: FieldSpec): string | null {
+export function badField(obj: unknown, spec: FieldSpec): string | null {
   if (typeof obj !== "object" || obj === null || Array.isArray(obj)) return "not an object";
   const rec = obj as Record<string, unknown>;
   for (const [key, kind] of Object.entries(spec)) {

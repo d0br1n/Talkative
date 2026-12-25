@@ -1,6 +1,7 @@
 import { plainChoice } from "../shared/choice";
 import type { AgentToVoice, Effort, Mode, ModeChoice, SessionInfo, Verbosity } from "../shared/link";
 import type { AgentHost } from "../agent/link-client";
+import { isLive } from "../live/protocol";
 import { T3Client, type T3ClientOptions, type T3Down } from "./client";
 import { RpcLostError } from "./rpc";
 import { busy, Directory } from "./directory";
@@ -9,6 +10,8 @@ import { cut, oneLine, Transcript } from "./transcript";
 import { ENDED_RUN, LIVE_RUN, type ModelSelection, type T3Projection, type T3Thread } from "./wire";
 
 const DETAIL_CAP = 4000;
+/** Who did not do as asked, for a line to the owner. */
+const place = (session: string): string => (isLive(session) ? "The session" : "T3 Code");
 /** A finished run may be followed at once by a queued one, or by the agent waking up. */
 const SETTLE_MS = 1000;
 const KIND: Record<string, string> = {
@@ -52,11 +55,18 @@ interface Launch { draft: Draft; first: string | null; parked: Words[]; stopped:
 interface Ask { threadId: string; questions: { id: string; text: string; options: string[] }[]; answers: Record<string, string>; at: number }
 type Approval = Extract<AgentToVoice, { t: "approval" }>;
 
-type ClientOptions = Pick<T3ClientOptions, "onUp" | "onDown" | "onConfig" | "onShell">;
-export type Client = Pick<T3Client, "start" | "stop" | "watch" | "projection" | "command" | "launch" | "send" | "refreshConfig">;
+export type ClientEvents = Pick<T3ClientOptions, "onUp" | "onDown" | "onConfig" | "onShell"> & {
+  /** A line for the owner about a part of what is behind it, when the rest goes on. */
+  onNotice?(text: string): void;
+};
+/** Where the sessions are: T3 Code, the terminals (`live/client.ts`), or both (`agent/sources.ts`). */
+export type Client = Pick<T3Client, "start" | "stop" | "watch" | "projection" | "command" | "launch" | "send" | "refreshConfig"> & {
+  /** Why this session, or with no id a new one, is out of reach although others are not. */
+  away?(id?: string): string | null;
+};
 
 export interface ConnectorOptions {
-  client: (o: ClientOptions) => Client;
+  client: (o: ClientEvents) => Client;
   emit: (m: AgentToVoice) => void;
   /** The permission mode of sessions started by voice, when the session they start from has none to pass on. */
   mode: string;
@@ -67,7 +77,7 @@ export interface ConnectorOptions {
   now?: () => number;
 }
 
-/** The agent side on T3 Code: one focused session talks to the voice, the others only report. */
+/** The agent side with many sessions: one focused session talks to the voice, the others only report. */
 export class Connector implements AgentHost {
   private readonly client: Client;
   private readonly dir = new Directory();
@@ -127,6 +137,7 @@ export class Connector implements AgentHost {
     this.client = o.client({
       onUp: () => this.onUp(),
       onDown: (why, detail) => this.onDown(why, detail),
+      onNotice: (text) => this.notice(text),
       onConfig: (c) => {
         if (c.holdsText && !this.dir.config.holdsText) console.error(HOLDS_TEXT);
         this.dir.config = c;
@@ -198,8 +209,9 @@ export class Connector implements AgentHost {
       const asked = question === undefined ? undefined : this.asks.get(question);
       if (asked) this.o.emit(this.question(question!, asked));
     };
-    if (!this.up) return refuse("T3 Code isn't connected");
     if (session !== undefined && session !== this.focusId) return refuse("you switched sessions while saying that, so it wasn't sent");
+    const away = this.away(this.focusId ?? undefined);
+    if (away && this.focusId) return refuse(away);
     if (this.draft) return void this.launch(this.draft, { turnId, text, v });
     const id = this.focusId;
     // the session is being made: these words are for it too
@@ -269,7 +281,7 @@ export class Connector implements AgentHost {
       .catch((e) => {
         this.decided.delete(id);
         if (!this.approvals.has(id)) return;
-        this.notice(`T3 Code didn't take that answer: ${(e as Error).message}`);
+        this.notice(`${place(a.threadId)} didn't take that answer: ${(e as Error).message}`);
         this.o.emit(a.msg); // the card is live again
         void this.readRequests(a.threadId); // unless it was answered elsewhere
       });
@@ -296,14 +308,18 @@ export class Connector implements AgentHost {
   }
 
   async newSession(id: string, project?: string, harness?: string): Promise<void> {
-    if (!this.up) return this.notice("T3 Code isn't connected.", id);
+    const away = this.away();
+    if (away) return this.notice(`${away}.`, id);
     const wish = ++this.wish;
     if (harness) await this.client.refreshConfig().catch(() => {});
     if (wish !== this.wish) return;
     const from = this.current();
     const projects = [...this.dir.projects.values()].filter((p) => !p.archived);
     const named = project ? projects.filter((p) => p.title === project) : projects;
-    const p = !project && from ? this.dir.projects.get(from.projectId) : named.length === 1 ? named[0] : undefined;
+    const here = from && this.dir.projects.get(from.projectId);
+    // a terminal's project may be one of T3 Code's by the same name
+    const same = here?.archived ? projects.filter((x) => x.title === here.title) : [];
+    const p = !project && here ? (here.archived ? (same.length === 1 ? same[0] : undefined) : here) : named.length === 1 ? named[0] : undefined;
     if (!p) return this.notice(project ? `I can't tell which project ${project} is.` : projects.length ? "Which project? Say new session in, and its name." : "T3 Code has no projects yet.", id);
     const model = this.modelFor(harness, p.model, from?.model ?? null);
     if (!model) return this.notice(harness ? `${harness} isn't ready in T3 Code.` : "No agent is ready in T3 Code.", id);
@@ -323,7 +339,7 @@ export class Connector implements AgentHost {
     const from = this.current();
     const provider = from && this.dir.provider(from.model.instanceId);
     if (!from || provider?.driver !== "claudeAgent") {
-      this.notice(from ? "The model can only be changed here for Claude sessions." : "Pick a session first.");
+      this.notice(!from ? "Pick a session first." : isLive(from.id) ? "This session's model is changed in its terminal." : "The model can only be changed here for Claude sessions.");
       return this.agent(true);
     }
     const slug = model ? provider.models.find((m) => m.aliases.includes(model) || m.slug === model)?.slug : from.model.model;
@@ -355,9 +371,10 @@ export class Connector implements AgentHost {
   private setMode(choice: ModeChoice): void {
     const from = this.here();
     const mode = from && this.modeFor(choice, from.model.instanceId);
-    if (!this.up && (choice === "auto" || !mode)) return this.notice("T3 Code isn't connected, so the mode wasn't changed.");
+    const away = this.away(from?.id);
+    if (away && (choice === "auto" || !mode)) return this.notice(`${away}, so the mode wasn't changed.`);
     if (!from || !mode) {
-      this.notice(from ? `${this.dir.harness(from.model.instanceId)} has no ${choice} mode in T3 Code.` : "Pick a session first.");
+      this.notice(!from ? "Pick a session first." : isLive(from.id) ? "This session's mode is changed in its terminal." : `${this.dir.harness(from.model.instanceId)} has no ${choice} mode in T3 Code.`);
       return this.agent(true);
     }
     if (from === this.draft) this.draft.mode = mode;
@@ -366,12 +383,12 @@ export class Connector implements AgentHost {
       this.wishes.set(from.id, mode);
       this.save();
     }
-    if (!this.up) {
+    if (away) {
       // the phone goes on showing the session as it was, but no longer an auto to come
       const { nextMode, ...state } = this.state;
       this.state = { ...state, ...(state.mode !== undefined && state.mode !== "ask" ? { nextMode: "ask" } : {}) };
       this.o.emit(this.state);
-      return this.notice("T3 Code isn't connected. The session will ask you again as soon as it is.");
+      return this.notice(`${away}. The session will ask you again as soon as it is.`);
     }
     if (!this.grant(from.id)) this.agent(true);
   }
@@ -402,7 +419,7 @@ export class Connector implements AgentHost {
       if (has && wish === "auto") return void this.forget(id);
       return t.live ? undefined : has ? t.mode : wish;
     };
-    if (!this.up || next() === undefined) return false;
+    if (this.away(id) || next() === undefined) return false;
     this.changing.add(id);
     void (async () => {
       for (let mode = next(); mode !== undefined; mode = next()) {
@@ -419,7 +436,7 @@ export class Connector implements AgentHost {
           if (!changed()) this.forget(id);
         } catch (e) {
           const why = (e as Error).message;
-          if (changed() && this.up) continue;
+          if (changed() && !this.away(id)) continue;
           if (e instanceof RpcLostError || NOT_NOW.test(why) || this.dir.threads.get(id)?.live) break; // the wish stays
           this.forget(id);
           this.notice(`T3 Code didn't change the mode: ${why}`);
@@ -433,12 +450,18 @@ export class Connector implements AgentHost {
 
   // ---- the connection ----
 
+  /** Why this session, or with no id a new one, cannot be reached now. */
+  private away(id?: string): string | null {
+    if (!this.up) return "T3 Code isn't connected";
+    return this.client.away?.(id) ?? null;
+  }
+
   private onUp(): void {
     this.up = true;
     const { focusId } = this;
     if (!this.draft && !this.launching && focusId && !this.unwatch) {
       if (this.dir.visible(focusId, this.now()).some((t) => t.id === focusId)) this.enter(focusId);
-      else this.setFocus(null);
+      else if (!this.away(focusId)) this.setFocus(null);
     }
     this.agent(true);
     this.changed();
@@ -792,7 +815,7 @@ export class Connector implements AgentHost {
     const now = t.pending;
     if (now) this.named.set(t.id, { id: now.id, onlyInT3: now.onlyInT3 });
     else this.named.delete(t.id);
-    if (now?.onlyInT3 && now.id !== was?.id) this.notice(`${t.title || "A session"} needs something you can only give in T3 Code.`);
+    if (now?.onlyInT3 && now.id !== was?.id) this.notice(`${t.title || "A session"} needs something you can only give in ${isLive(t.id) ? "its terminal" : "T3 Code"}.`);
     const known = !now || now.onlyInT3 || this.approvals.has(now.id) || this.asks.has(now.id) || this.decided.has(now.id);
     if (now?.id !== was?.id || !known) void this.readRequests(t.id);
   }
@@ -890,7 +913,7 @@ export class Connector implements AgentHost {
     this.client
       .command({ type: "runtime-request.respond", threadId: a.threadId, requestId: id, answers: a.answers })
       .catch((e) => {
-        this.notice(`T3 Code didn't take that answer: ${(e as Error).message}`);
+        this.notice(`${place(a.threadId)} didn't take that answer: ${(e as Error).message}`);
         this.decided.delete(id);
         void this.readRequests(a.threadId); // still pending: it is asked again
       });

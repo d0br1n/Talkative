@@ -6,7 +6,8 @@
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
+    "resolveJsonModule": true,
     "types": ["bun"]
   },
-  "include": ["src", "test", "scripts/**/*.ts"]
+  "include": ["src", "test", "scripts/**/*.ts", "plugins/talkative/bridge/core.ts"]
 }
