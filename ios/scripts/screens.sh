@@ -39,7 +39,7 @@ shoot() { # <label> <device type> <appearance> <situations...>
   xcrun simctl install "$id" "$app"
   for s in "$@"; do
     xcrun simctl launch --terminate-running-process "$id" "$app_id" -demo "$s" >/dev/null
-    sleep 3
+    sleep 4
     xcrun simctl io "$id" screenshot "$out/$label-$look-$s.png" >/dev/null
   done
   xcrun simctl delete "$id"

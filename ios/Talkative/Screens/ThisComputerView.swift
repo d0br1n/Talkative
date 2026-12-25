@@ -22,7 +22,7 @@ struct ThisComputerView: View {
     @Environment(\.tokens) private var tokens
     @Environment(\.dismiss) private var dismiss
     @State private var confirmingUnpair = false
-    @State private var enteringRelay = Demo.current == .relay
+    @State private var enteringRelay = false
 
     private var computer: ComputerState { model.state.computer }
     private var connected: Bool { model.state.connection == .connected }
@@ -59,6 +59,12 @@ struct ThisComputerView: View {
         // how things are now: a program can have been installed meanwhile
         .onAppear { if connected, computer.inForce != nil { model.set(SetupChange()) } }
         .sheet(isPresented: $enteringRelay) { RelayForm().environmentObject(model) }
+        .task {
+            guard Demo.current == .relay else { return }
+            // once this sheet has come up
+            try? await Task.sleep(for: .seconds(1))
+            enteringRelay = true
+        }
         .confirmationDialog("Unpair this iPhone? You'll need a new code from your computer.", isPresented: $confirmingUnpair, titleVisibility: .visible) {
             Button("Unpair this iPhone", role: .destructive) { model.unpair() }
             Button("Cancel", role: .cancel) {}
@@ -78,7 +84,7 @@ struct ThisComputerView: View {
     }
 
     private func voice(_ there: ComputerSetup) -> some View {
-        section("Voice", there, [.voice, .speech],
+        section("Speech", there, [.voice, .speech],
                 otherwise: "What is installed on the computer. A new one is loaded first, which can take a minute. Until then the old one goes on.") {
             engines("Voice", .voice, there.voices, computer.voice ?? there.voice) { SetupChange(voice: $0) }
             RowLine()

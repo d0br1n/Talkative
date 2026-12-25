@@ -35,8 +35,14 @@ struct MainView: View {
             if !cramped { top }
             // Hidden while typing, and smaller next to an approval on a small phone, so the controls stay.
             if !typing { mark(height: cards.isEmpty || height > 700 ? 140 : 96) }
-            transcript
-            if !cards.isEmpty { approvals(cards) }
+            // The approvals get what they need of this, before the transcript, and never more than there is: so a
+            // card shows what it asks for, and the controls stay on screen. (A layout priority is lost while they slide in.)
+            GeometryReader { room in
+                VStack(spacing: 12) {
+                    transcript
+                    if !cards.isEmpty { approvals(cards, maxHeight: min(height * 0.45, room.size.height)) }
+                }
+            }
             if typing { typeBar }
             ControlBar(typing: $typing)
         }
@@ -91,12 +97,10 @@ struct MainView: View {
             }
     }
 
-    private func approvals(_ cards: [Approval]) -> some View {
-        ApprovalStack(cards: cards, answered: Set(model.answered.map(\.card.id)), here: onScreen, maxHeight: height * 0.45) { id, allow in
+    private func approvals(_ cards: [Approval], maxHeight: CGFloat) -> some View {
+        ApprovalStack(cards: cards, answered: Set(model.answered.map(\.card.id)), here: onScreen, maxHeight: maxHeight) { id, allow in
             model.decide(id: id, allow: allow)
         }
-        // before the transcript, and never more than there is: the controls stay on screen
-        .layoutPriority(1)
         .transition(rise)
     }
 
@@ -171,7 +175,7 @@ private struct ApprovalStack: View {
                             .onChange(of: g.size.height) { _, h in contentHeight = h }
                     })
             }
-            .frame(maxHeight: min(contentHeight, maxHeight > 0 ? maxHeight : .infinity))
+            .frame(height: min(contentHeight, max(maxHeight, 0)))
             .scrollBounceBehavior(.basedOnSize)
             .defaultScrollAnchor(.bottom)
             .clipShape(.squircle(22))
