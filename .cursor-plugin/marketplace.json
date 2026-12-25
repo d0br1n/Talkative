@@ -1,0 +1,14 @@
+{
+  "name": "talkative",
+  "description": "Talk to your coding agents from your iPhone",
+  "owner": { "name": "d0br1n" },
+  "plugins": [
+    {
+      "name": "talkative",
+      "source": "./plugins/talkative",
+      "description": "Hold spoken conversations with your coding agents from your iPhone, with speech that runs on your own machine",
+      "category": "productivity",
+      "keywords": ["voice", "speech", "iphone", "agents"]
+    }
+  ]
+}

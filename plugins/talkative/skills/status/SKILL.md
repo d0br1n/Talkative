@@ -1,0 +1,11 @@
+---
+name: status
+description: Check whether Talkative runs on this computer and whether an iPhone is paired. Use when the user asks if Talkative works, is running or is connected.
+license: MIT
+---
+
+# Is Talkative running?
+
+Run `~/.talkative/bin/talkative doctor --json` and tell the user in one or two sentences. It changes nothing.
+
+If the file does not exist, Talkative is not installed: offer the `setup` skill of this plugin. If a step is `todo` or `owner`, name it and offer to fix it with the `setup` skill.

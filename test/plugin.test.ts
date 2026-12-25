@@ -1,0 +1,76 @@
+// The plugin is one folder for every harness: these keep its many manifests saying the same.
+import { expect, test } from "bun:test";
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import { LIVEKIT_IMAGE } from "../src/voice/livekit";
+import { DEFAULT_PAIR_PORT } from "../src/shared/pair-link";
+import { LIVE_PORT } from "../src/config";
+
+const ROOT = join(import.meta.dir, "..");
+const PLUGIN = join(ROOT, "plugins", "talkative");
+const text = (path: string) => readFileSync(join(ROOT, path), "utf8");
+const files = (dir: string): string[] => readdirSync(dir).flatMap((n) => {
+  const p = join(dir, n);
+  return lstatSync(p).isDirectory() ? files(p) : [p];
+});
+const ALL = files(PLUGIN);
+const MANIFESTS = ALL.filter((f) => f.endsWith("plugin.json"));
+
+test("every manifest gives the same name, version, description and licence, and so does the installer", () => {
+  expect(MANIFESTS.length).toBeGreaterThanOrEqual(3);
+  const all = MANIFESTS.map((f) => JSON.parse(readFileSync(f, "utf8")));
+  for (const key of ["name", "version", "description", "license"]) expect(new Set(all.map((m) => m[key])).size).toBe(1);
+  expect(text("plugins/talkative/skills/setup/scripts/install.sh")).toContain(`\nVERSION=${all[0].version}\n`);
+});
+
+test("every marketplace points at the plugin", () => {
+  for (const f of [".claude-plugin/marketplace.json", ".cursor-plugin/marketplace.json", ".agents/plugins/marketplace.json"]) {
+    const [p] = JSON.parse(text(f)).plugins;
+    expect(p.name).toBe("talkative");
+    expect(existsSync(join(ROOT, typeof p.source === "string" ? p.source : p.source.path, "skills"))).toBe(true);
+  }
+});
+
+test("a path a manifest names is in the plugin", () => {
+  for (const f of MANIFESTS) {
+    for (const [, path] of readFileSync(f, "utf8").matchAll(/"(\.\/[^"]+)"/g)) expect(existsSync(join(PLUGIN, path!))).toBe(true);
+  }
+});
+
+test("Codex drops symlinks, and reads a manifest at the plugin's root before its own", () => {
+  expect(ALL.filter((f) => lstatSync(f).isSymbolicLink())).toEqual([]);
+  expect(existsSync(join(PLUGIN, "plugin.json"))).toBe(false);
+});
+
+test("the skills use only what every harness reads, and name only files that are there", () => {
+  const skills = ALL.filter((f) => f.endsWith("SKILL.md"));
+  expect(skills.map((f) => relative(PLUGIN, f)).sort()).toEqual(["skills/pair/SKILL.md", "skills/setup/SKILL.md", "skills/status/SKILL.md"]);
+  for (const f of skills) {
+    const [, head, body] = readFileSync(f, "utf8").split(/^---$/m) as [string, string, string];
+    const fields = head.trim().split("\n").map((l) => l.split(":")[0]!);
+    expect(fields.filter((k) => !["name", "description", "license", "compatibility", "metadata"].includes(k))).toEqual([]);
+    expect(f).toContain(`/${/^name: (.+)$/m.exec(head)![1]}/SKILL.md`);
+    expect(/^description: (.+)$/m.exec(head)![1]!.length).toBeLessThan(1024);
+    // no harness agrees with the next on the name of the plugin's folder
+    expect(body).not.toContain("PLUGIN_ROOT");
+    for (const [, path] of body.matchAll(/`((?:\.\.|scripts|references)\/[^` ]+)`/g)) {
+      if (path!.endsWith("/")) continue;
+      expect(existsSync(join(f, "..", path!))).toBe(true);
+    }
+  }
+  expect(statSync(join(PLUGIN, "skills/setup/scripts/install.sh")).mode & 0o111).toBeTruthy();
+});
+
+test("the installer verifies each program it downloads", () => {
+  const sh = text("plugins/talkative/skills/setup/scripts/install.sh");
+  expect(sh.match(/(bun|uv)_sum=[0-9a-f]{64}/g)!.length).toBe(9);
+  expect(sh).not.toContain("sudo ");
+});
+
+test("the help for problems names the ports and versions in use", () => {
+  const help = text("plugins/talkative/skills/setup/references/problems.md");
+  expect(help).toContain(`7880 and ${DEFAULT_PAIR_PORT}`);
+  // sessions in terminals are for this computer alone
+  expect(help).not.toContain(String(LIVE_PORT));
+  expect(text("src/setup/parts.ts")).toContain(LIVEKIT_IMAGE.split(":v")[1]!);
+});
