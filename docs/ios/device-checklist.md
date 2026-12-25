@@ -27,6 +27,17 @@ something and the agent answers.
 
 Result:
 
+### 1b. Pair by QR code
+
+Do: Run `talkative pair` on the computer. Scan the code (a) with `[ scan the code ]` in the app, (b) with the
+iPhone's own camera while the app is closed, (c) the same while Options is open and the phone is paired already.
+Show the code in a dark and in a light terminal.
+
+Expect: Each time the app shows the computer's address and pairs only after a tap. In (c) it says that the new
+pairing replaces the old one, and the conversation goes on. `talkative pair` says `Paired.`
+
+Result:
+
 ### 2. Talk with the screen locked
 
 Do: Start a conversation, put earbuds in, and lock the phone. Ask a question that takes the agent a

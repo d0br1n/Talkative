@@ -1,5 +1,11 @@
 # Deploying Talkative
 
+**The short way** is the plugin's setup skill, or the same by hand: `bun src/main.ts setup`, `start`, `pair`
+(`bun src/main.ts` alone lists every command, and `doctor` says what is missing). It needs neither Docker nor the
+benchmark models, keeps everything in `~/.talkative`, and talks to the sessions open in your terminals
+([docs/harnesses.md](../docs/harnesses.md)). This page is the long way: every piece by hand, a single Claude of its
+own, and the voice side on another computer than the agents.
+
 Two programs: `voice` (speech, pairing, LiveKit room, the link server the agent dials) and
 `agent` (the Claude CLI in your project). LiveKit runs in Docker next to `voice`.
 Everything lives in `~/.talkative/` (override with `TALKATIVE_HOME`): `config.json`,
@@ -113,6 +119,15 @@ The laptop needs Bun, `bun install`, and Claude Code logged in; not uv, the mode
    laptop, a restarted server).
 4. Check from either machine with the fake phone, pairing against the server's address.
 
+## Talking to the sessions in your terminals
+
+    bun src/main.ts live on
+
+and restart `agent`. The plugins report to it on `127.0.0.1`, port 7892, with a token from `~/.talkative/live.json`
+(mode 600). That token puts words into your sessions: it is for this computer alone, and nothing forwards that port.
+It works beside T3 Code, whose sessions are in the same list. `bun src/main.ts live off` ends it, and
+`TALKATIVE_LIVE=off` in a terminal keeps its sessions out.
+
 ## Talking to all your sessions, through T3 Code
 
 By default the agent side runs one Claude of its own. It can use the sessions of a
@@ -161,6 +176,8 @@ alone, and turns ICE over TCP off (`tcp_port: 0`): livekit cannot bind its TCP l
 address, and Tailscale carries the phone's UDP even when it relays through DERP.
 
 ## Pairing
+
+`bun src/main.ts pair` shows a QR code for the phone, with the address and the one-time code in it and nothing else.
 
 The phone posts the three-word code to `http://<bind>:7890/pair` and receives a 30-day room token.
 Five wrong codes in 60 s lock pairing for 60 s. The code changes each time `voice` starts and
