@@ -1,0 +1,36 @@
+#!/bin/sh
+# Qwen Code, with the session linked to Talkative:
+#   alias qwen='sh ~/.qwen/extensions/talkative-qwen/qwen/qwen'
+# It starts the `qwen` on the PATH with two files of its own: one Qwen Code reports to, and one it takes words and
+# answers from. bridge.ts is at their other end. Qwen Code then takes the place of this script, so nothing stands
+# between it and the terminal. Two sessions can never share these files, which is why no setting can do this.
+real=$(command -v qwen) || { echo "qwen: Qwen Code is not on the PATH" >&2; exit 127; }
+[ ! "$real" -ef "$0" ] || { echo "qwen: this is only the way to start Qwen Code, which is not on the PATH" >&2; exit 127; }
+home=${TALKATIVE_HOME:-$HOME/.talkative}
+
+# Only a session somebody sits at, and only with arguments known to begin one: all others get the plain `qwen`.
+links() {
+  [ -t 0 ] && [ -t 1 ] && [ "${TALKATIVE_LIVE:-}" != off ] && [ -x "$home/bin/bun" ] || return 1
+  # Qwen Code's other interface, still a preview, does not start with these files
+  [ -z "${QWEN_TUI_RENDERER:-}" ] || return 1
+  while [ $# -gt 0 ]; do
+    case $1 in
+      -c | --continue | -y | --yolo | -d | --debug | --fork-session | --chat-recording | --screen-reader) ;;
+      --model=* | --approval-mode=* | --resume=* | --session-id=* | --output-style=* | --prompt-interactive=*) ;;
+      -m | --model | --approval-mode | --session-id | --output-style | -i | --prompt-interactive) [ $# -lt 2 ] || shift ;;
+      -r | --resume) case ${2:--} in -*) ;; *) shift ;; esac ;;
+      *) return 1 ;;
+    esac
+    shift
+  done
+}
+
+links "$@" || exec "$real" "$@"
+dir=$home/run/qwen-$$
+here=$(cd "$(dirname "$0")" && pwd)
+# Whoever can write there can put words into the session and approve what it asks.
+# hook.sh goes there too: installed from an address, Qwen Code would look for the plugin's own in a folder it has deleted.
+(umask 077 && rm -rf "$dir" && mkdir -p "$dir" && cp "$here/hook.sh" "$dir/hook.sh" && : >"$dir/out.jsonl" && : >"$dir/in.jsonl" && : >"$dir/hooks.jsonl") 2>/dev/null || exec "$real" "$@"
+export TALKATIVE_QWEN="$dir"
+(cd "$home" && exec "$home/bin/bun" --no-env-file --config=/dev/null "$here/bridge.ts" "$dir" $$ </dev/null >/dev/null 2>&1 &)
+exec "$real" --json-file "$dir/out.jsonl" --input-file "$dir/in.jsonl" "$@"

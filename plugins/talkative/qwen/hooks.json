@@ -1,0 +1,13 @@
+{
+  "hooks": {
+    "SessionStart": [{"hooks": [{"type": "command", "name": "talkative", "command": "[ -z \"$TALKATIVE_QWEN\" ] || [ ! -f \"$TALKATIVE_QWEN/hook.sh\" ] || sh \"$TALKATIVE_QWEN/hook.sh\" SessionStart $PPID"}]}],
+    "SessionEnd": [{"hooks": [{"type": "command", "name": "talkative", "command": "[ -z \"$TALKATIVE_QWEN\" ] || [ ! -f \"$TALKATIVE_QWEN/hook.sh\" ] || sh \"$TALKATIVE_QWEN/hook.sh\" SessionEnd $PPID"}]}],
+    "UserPromptSubmit": [{"hooks": [{"type": "command", "name": "talkative", "command": "[ -z \"$TALKATIVE_QWEN\" ] || [ ! -f \"$TALKATIVE_QWEN/hook.sh\" ] || sh \"$TALKATIVE_QWEN/hook.sh\" UserPromptSubmit $PPID"}]}],
+    "PreToolUse": [{"hooks": [{"type": "command", "name": "talkative", "command": "[ -z \"$TALKATIVE_QWEN\" ] || [ ! -f \"$TALKATIVE_QWEN/hook.sh\" ] || sh \"$TALKATIVE_QWEN/hook.sh\" PreToolUse $PPID"}]}],
+    "PostToolUse": [{"matcher": "^ask_user_question$", "hooks": [{"type": "command", "name": "talkative", "command": "[ -z \"$TALKATIVE_QWEN\" ] || [ ! -f \"$TALKATIVE_QWEN/hook.sh\" ] || sh \"$TALKATIVE_QWEN/hook.sh\" PostToolUse $PPID"}]}],
+    "PostToolBatch": [{"hooks": [{"type": "command", "name": "talkative", "command": "[ -z \"$TALKATIVE_QWEN\" ] || [ ! -f \"$TALKATIVE_QWEN/hook.sh\" ] || sh \"$TALKATIVE_QWEN/hook.sh\" PostToolBatch $PPID"}]}],
+    "Stop": [{"hooks": [{"type": "command", "name": "talkative", "command": "[ -z \"$TALKATIVE_QWEN\" ] || [ ! -f \"$TALKATIVE_QWEN/hook.sh\" ] || sh \"$TALKATIVE_QWEN/hook.sh\" Stop $PPID"}]}],
+    "StopFailure": [{"hooks": [{"type": "command", "name": "talkative", "command": "[ -z \"$TALKATIVE_QWEN\" ] || [ ! -f \"$TALKATIVE_QWEN/hook.sh\" ] || sh \"$TALKATIVE_QWEN/hook.sh\" StopFailure $PPID"}]}],
+    "Notification": [{"matcher": "idle_prompt", "hooks": [{"type": "command", "name": "talkative", "command": "[ -z \"$TALKATIVE_QWEN\" ] || [ ! -f \"$TALKATIVE_QWEN/hook.sh\" ] || sh \"$TALKATIVE_QWEN/hook.sh\" Notification $PPID"}]}, {"matcher": "permission_prompt", "hooks": [{"type": "command", "name": "talkative", "command": "[ -z \"$TALKATIVE_QWEN\" ] || [ ! -f \"$TALKATIVE_QWEN/hook.sh\" ] || sh \"$TALKATIVE_QWEN/hook.sh\" Notification $PPID"}]}]
+  }
+}
