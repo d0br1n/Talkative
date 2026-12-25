@@ -4,245 +4,317 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F5F3EF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0C0A07" media="(prefers-color-scheme: dark)">
 <title>Talkative: talk to your coding agent</title>
 <meta name="description" content="Talkative lets you hold a spoken conversation with Claude Code from your iPhone, on hardware you own. Open source, in development.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon.png" type="image/png" sizes="64x64">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="styles.css">
 <script src="mark.js" defer></script>
 </head>
 <body>
+
+<!-- Drawings used more than once. The wordmark's outlines are the approved
+     ones: do not simplify or redraw them. -->
+<svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">
+  <symbol id="wordmark" viewBox="0 0 444.5 73.8"><path d="M77.1 18.6Q80.6 18.6 83.4 19.4Q86.2 20.2 88.4 21.9Q90.6 23.6 92.4 26.5H93.1L97.7 19.8H113.4L111 32.6Q110.4 35.8 109.75 39.25Q109.1 42.7 108.55 45.9Q108 49.1 107.5 51.8Q107 54.5 106.75 56.25Q106.5 58 106.5 58.5Q106.5 59.9 107.2 60.55Q107.9 61.2 109 61.2H111.9L110 71.8Q107.7 72.7 105.05 73.25Q102.4 73.8 99.9 73.8Q96.7 73.8 94.15 73.1Q91.6 72.4 89.9 70.8Q89 70 88.45 68.8Q87.9 67.6 87.5 66.2H86.8Q83.6 69.8 79.35 71.8Q75.1 73.8 70.8 73.8Q64.6 73.8 60.15 71.5Q55.7 69.2 53.4 64.75Q51.1 60.3 51.1 53.8Q51.1 51.9 51.25 49.75Q51.4 47.6 51.8 45.3Q53.4 36.3 56.85 30.4Q60.3 24.5 65.45 21.55Q70.6 18.6 77.1 18.6ZM218.8 18.6Q222.3 18.6 225.1 19.4Q227.9 20.2 230.1 21.9Q232.3 23.6 234.1 26.5H234.8L239.4 19.8H255.1L252.7 32.6Q252.1 35.8 251.45 39.25Q250.8 42.7 250.25 45.9Q249.7 49.1 249.2 51.8Q248.7 54.5 248.45 56.25Q248.2 58 248.2 58.5Q248.2 59.9 248.9 60.55Q249.6 61.2 250.7 61.2H253.6L251.7 71.8Q249.4 72.7 246.75 73.25Q244.1 73.8 241.6 73.8Q238.4 73.8 235.85 73.1Q233.3 72.4 231.6 70.8Q230.7 70 230.15 68.8Q229.6 67.6 229.2 66.2H228.5Q225.3 69.8 221.05 71.8Q216.8 73.8 212.5 73.8Q206.3 73.8 201.85 71.5Q197.4 69.2 195.1 64.75Q192.8 60.3 192.8 53.8Q192.8 51.9 192.95 49.75Q193.1 47.6 193.5 45.3Q195.1 36.3 198.55 30.4Q202 24.5 207.15 21.55Q212.3 18.6 218.8 18.6ZM387.55 64.25Q384.2 59.4 384.2 51.9Q384.2 49.7 384.35 47.65Q384.5 45.6 384.9 43.7Q386.4 35.3 390.9 29.75Q395.4 24.2 402.25 21.4Q409.1 18.6 417.4 18.6Q426.1 18.6 432.15 20.8Q438.2 23 441.35 27.55Q444.5 32.1 444.5 39.2Q444.5 40.8 444.3 43Q444.1 45.2 443.3 49.6H403.7L403.45 51.35Q403.3 52.4 403.3 53.2Q403.3 55.7 404.2 57.5Q405.1 59.3 407.1 60.2Q409.1 61.1 412.2 61.1Q414.9 61.1 416.85 60.5Q418.8 59.9 420.1 58.85Q421.4 57.8 422.2 56.4Q422.37 56.1 422.52 55.8H442.07Q441.18 59.1 439.45 61.9Q437.1 65.7 433.25 68.35Q429.4 71 424.05 72.4Q418.7 73.8 411.9 73.8Q403.3 73.8 397.1 71.45Q390.9 69.1 387.55 64.25ZM35.6 72.6H13.5L22.6 21.4H0L3.1 3.8H70.3L68.66 13.11Q65.25 14.06 62.17 15.82Q58.34 18.02 55.27 21.4H44.7ZM185.62 43.93Q185.15 46.63 184.97 49.19Q184.8 51.62 184.8 53.8Q184.8 62.25 187.99 68.42Q189.17 70.7 190.72 72.6H178.7L171.12 55.53L164.3 61.2L162.3 72.6H142.4L155.2 0H175.1L168.65 36.6L185.7 19.8H196.55Q193.81 22.65 191.64 26.36Q187.47 33.49 185.62 43.93ZM377.05 42.17Q376.56 44.54 376.37 47.07Q376.25 48.72 376.21 50.45L363.8 72.6H342.9L332.3 19.8H352.8L355 36.9Q355.3 38.9 355.65 41.25Q356 43.6 356.35 46.4Q356.7 49.2 357 52.7H357.7Q359.08 49.1 360.19 46.45Q361.29 43.8 362.31 41.5L364.33 36.9L371.7 19.8H389.51Q386.89 22 384.69 24.71Q378.92 31.82 377.05 42.17ZM262 59.5Q262.3 57.2 263 52.9L266.4 33.3H259L261.4 19.8H269.6L276.7 3.8H291.5L288.7 19.8H299.9L297.5 33.3H286.3L283 51.9Q282.8 53.2 282.65 54.25Q282.5 55.3 282.5 56.2Q282.5 58.1 283.45 59.2Q284.4 60.3 287.1 60.3H292.7L290.6 72Q288.9 72.5 286.5 72.95Q284.1 73.4 281.7 73.6Q279.3 73.8 277.5 73.8Q272.7 73.8 269.15 72.8Q265.6 71.8 263.65 69.45Q261.7 67.1 261.7 63Q261.7 61.8 262 59.5ZM136.1 72.6H116.2L129 0.1H148.9ZM316.8 72.6H296.9L306.2 19.8H326.1ZM88.95 37.1Q88.2 35.3 86.65 34.3Q85.1 33.3 82.6 33.3Q79.5 33.3 77.4 34.55Q75.3 35.8 74.05 38.1Q72.8 40.4 72.2 43.5Q71.6 46.7 71.3 48.35Q71 50 70.95 50.75Q70.9 51.5 70.9 52Q70.9 55.3 72.55 57.2Q74.2 59.1 78 59.1Q80.3 59.1 82.15 58.2Q84 57.3 85.35 55.75Q86.7 54.2 87.55 52.15Q88.4 50.1 88.8 47.8Q89.2 45.6 89.4 44.35Q89.6 43.1 89.65 42.4Q89.7 41.7 89.7 41.2Q89.7 38.9 88.95 37.1ZM327 13.6H307.1L309.5 0.1H329.4ZM215.48 62.3H223.08L228.72 30.3H221.12ZM424.95 39.1Q425 38.5 425 38.1Q425 35.9 424.15 34.4Q423.3 32.9 421.6 32.1Q419.9 31.3 417.5 31.3Q414.2 31.3 411.8 32.4Q409.4 33.5 407.85 35.45Q406.3 37.4 405.4 40.2H424.8Q424.9 39.7 424.95 39.1ZM209.11 55.3 212.29 37.3H204.69L201.51 55.3ZM235.09 37.3 231.91 55.3H239.51L242.69 37.3Z"/></symbol>
+  <symbol id="mark" viewBox="-74 -50 148 100"><g transform="skewX(-10)"><rect x="-70" y="-21" width="20" height="42"/><rect x="-40" y="-39" width="20" height="78"/><rect x="-10" y="-50" width="20" height="100"/><rect x="20" y="-31" width="20" height="62"/><rect x="50" y="-17" width="20" height="34"/></g></symbol>
+  <symbol id="tick" viewBox="0 0 16 16"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="cross" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="spinner" viewBox="0 0 18 18"><path d="M9 2a7 7 0 1 1-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+</svg>
+
 <a class="skip-link" href="#main">Skip to content</a>
 
 <header class="site-header">
-  <div class="wordmark" role="img" aria-label="Talkative">
-<pre aria-hidden="true"> *=*==+*++:*==-+-+                   =@&amp;#@*'`-#@%@@*                                  ++.      '%@&amp;@&amp;#
-**&amp;8&amp;%%&amp;8#%@+#&amp;%&amp;#                   *8#8&amp;@  +%@@@#'                                -@#&amp;       *#&amp;88@'
-&amp;&amp;8@&amp;@8#@*%8%#%%%-   :=&amp;#+*. +=~*~   #*+%#&amp;  %&amp;&amp;8#%    :--*=-     --+8+~ ::*=#.   -@@*&amp;@---=   &amp;88+=+'+=~+*-     ,:~=+=       -++::
-##*8&amp;@##8#%%##%**  -8@@&amp;&amp;%%#*+%@&amp;8  -@@8@#~ =*&amp;@@#= `=@&amp;@@&amp;#.   %8&amp;@8*%8*8@@@## =%%*&amp;@&amp;8&amp;@@&amp;  =8@%&amp;8-:##@8@8    #@%&amp;##*   +*@@88%%@#*=
-     ####@@       #%#*@%8%@%@8%%%%  8#@8@&amp;  *&amp;@@@@ .#*8#@&amp;=   =@##@8@@@@%##*@@+ #=+%&amp;#@+&amp;&amp;&amp;= `=&amp;%&amp;*@  %@%@#%   '@8#%@+  '8@=#@*#@#%#88#
-    '#*8@&amp;#      @8@&amp;@%&amp;*##&amp;@#8@@# .%**@&amp;=  %@@&amp;8+*&amp;@@%8=    ~**%8@**#*@@#&amp;%**  =#&amp;%@@8+-*-   =&amp;#@%*: `@@@=%:  #*8&amp;8@  -8%#8#&amp;+-*&amp;&amp;@@8%
-    &amp;#888#+     *@8%8#*    8@=@*@` -@@&amp;%%= ~#%@#@8&amp;88@8     .8#%&amp;8#    +@&amp;@@#*  -#&amp;%88-      +&amp;%@%%~   @&amp;8@@+ #&amp;#@8*   @*#*%@#*++#8@@@&amp;
-    88&amp;8@&amp;      &amp;@@@%&amp;:    %**@@%  &amp;%@#@*  #&amp;#8#*8#@##      =#8##8     +@*@=#=  +&amp;@&amp;%#       *%%8#*    *%%&amp;%+*#88@=   :%@*&amp;#@+@@@%+@8%+
-   -%%%8@*     :8%8###   -*%&amp;8@&amp;=  &amp;8@*8=  8%@@@*%#@%#@,,   ==#%88=  .-&amp;88&amp;8&amp;   8###%8   ,   @@%&amp;##    *%8&amp;@@%8&amp;*&amp;    *&amp;@%%8+~~=. ::'
-   #&amp;##*@=      @@@@@@%8#&amp;@#*@@8' +&amp;8#&amp;@. ~&amp;%#@%= #8%#@8    +##@@&amp;8&amp;@88@#*88*`  *@@#@#@%@#  =@8%%%',   '&amp;@8@8&amp;@#&amp;      #@#@@@*=#*8@=
-   @8&amp;#%*      .=#@#@@@&amp;%@#*&amp;8%8  @@@@@%  #%**@%   8&amp;&amp;@#&amp;    %%%#&amp;&amp;8@&amp;@@@8&amp;*:   **##*&amp;@8**  8#8&amp;#@      *@#&amp;%+%+       ~#%*&amp;%8@@@*&amp;+
-  `@@8#&amp;*        -=@*#88+=8&amp;@%@+' 8+&amp;*&amp;+  &amp;@#8&amp;-   =%*@+##    +8#&amp;8@@=#@@8&amp;#     -@@&amp;&amp;&amp;%#:  *#%&amp;@*      `#&amp;@##8          #&amp;#*&amp;8*@##-</pre>
-  </div>
-  <p class="wordmark-text">Talkative</p>
+  <svg class="wordmark" role="img" aria-label="Talkative" width="241" height="40"><use href="#wordmark"/></svg>
 </header>
 
 <main id="main">
 
 <section class="hero" aria-labelledby="hero-title">
-  <h1 id="hero-title">Talk to your coding agent like a colleague — from anywhere, on hardware you own.</h1>
-  <p class="subhead">Hold a real spoken conversation with Claude Code from your iPhone. Phone in your pocket, screen locked, earbuds in. Interrupt it whenever you like.</p>
-  <p class="status">In development.</p>
+  <div class="hero-words">
+    <h1 id="hero-title">Talk to your coding agent like a colleague — from anywhere, on hardware you own.</h1>
+    <p class="subhead">Hold a real spoken conversation with Claude Code from your iPhone. Phone in your pocket, screen locked, earbuds in. Interrupt it whenever you like.</p>
+    <p class="status">In development.</p>
+  </div>
 
   <!-- TODO(owner): hero photo — optional photo slot -->
 
-  <div class="hero-mark" role="img" aria-label="Voice-bar mark: a row of sound bars">
-<pre id="hero-mark" aria-hidden="true">               :       +,
-         .    ==      =#+
-         ~+=  ==   ,  **#  ,:*   `
-         +*+  &amp;8  **  &amp;8#  #*#  -+
- `   =*  %%8  8#  +*  @#*  #@%  88
-#&amp;*  +*  8@#  #%  8# :@@8 ,#&amp;&amp;  &amp;@
-@8@  *@  &amp;@* '8&amp;  8*  &amp;@%  8&amp;8  @&amp;
-#%*  %&amp;  &amp;@8. @* .@#  #@*  #%8  @8
-: .  ==  #%*  *#  +#  #8#  #%8  #8
-     `   =8=  +*  -,  %&amp;%  +8+  =*
-         =*'  *#  ::  ++*  =~`  '
-           '  =-      -*=</pre>
+  <div class="voice">
+    <svg id="hero-mark" class="bars" role="img" aria-label="The Talkative mark: five slanted sound bars" viewBox="-74 -50 148 100" width="592" height="400">
+      <g transform="skewX(-10)">
+        <rect x="-70" y="-50" width="20" height="100" transform="scale(1 0.42)"/>
+        <rect x="-40" y="-50" width="20" height="100" transform="scale(1 0.78)"/>
+        <rect x="-10" y="-50" width="20" height="100"/>
+        <rect x="20" y="-50" width="20" height="100" transform="scale(1 0.62)"/>
+        <rect x="50" y="-50" width="20" height="100" transform="scale(1 0.34)"/>
+      </g>
+    </svg>
+    <div class="voice-control" data-voice hidden>
+      <div class="segmented" role="group" aria-label="Show what the bars do">
+        <span class="thumb" aria-hidden="true"></span>
+        <button type="button" data-mode="listening" aria-pressed="false">Listening</button>
+        <button type="button" data-mode="working" aria-pressed="false">Working</button>
+        <button type="button" data-mode="speaking" aria-pressed="true">Speaking</button>
+      </div>
+      <p class="voice-note">
+        <span data-note="listening" hidden>In the app, the bars follow your voice.</span>
+        <span data-note="working" hidden>In the app, a slow wave means it's on a job.</span>
+        <span data-note="speaking">In the app, the bars follow the agent's voice.</span>
+      </p>
+    </div>
   </div>
 
   <div class="cta">
     <form data-notify-form action="#" novalidate>
       <!-- TODO(owner): notify endpoint -->
       <label for="notify-email">Email, to follow development</label>
-      <input id="notify-email" type="email" autocomplete="email" placeholder="you@example.com" required>
-      <button type="submit" disabled>[ follow development ]</button>
-      <p class="form-note">This form is a placeholder. It does not send anything yet.</p>
-      <p role="status"></p>
+      <div class="field">
+        <input id="notify-email" type="email" autocomplete="email" placeholder="you@example.com" aria-describedby="notify-note" required>
+        <button class="button" type="submit" disabled>Follow development</button>
+      </div>
+      <p id="notify-note" class="note">This form is a placeholder. It does not send anything yet.</p>
+      <p class="form-status" role="status"></p>
     </form>
     <!-- TODO(owner): repository URL -->
-    <a class="button" href="#">[ read the design ]</a>
+    <a class="button" href="#">Read the design</a>
   </div>
 </section>
 
-<section aria-labelledby="problem-title">
-  <h2 id="problem-title">the problem</h2>
-  <p>Your agent works for twenty minutes at a time.</p>
-  <p>You shouldn't have to sit and watch it.</p>
+<section class="part problem" aria-labelledby="problem-title">
+  <h2 id="problem-title">The problem</h2>
+  <div class="body">
+    <p>Your agent works for twenty minutes at a time.</p>
+    <p>You shouldn't have to sit and watch it.</p>
+  </div>
 </section>
 
-<section aria-labelledby="conversation-title">
-  <h2 id="conversation-title">how a conversation feels</h2>
-  <p class="label">Illustrative. A scripted example, not a recording.</p>
-  <ol class="transcript">
-    <li><span class="prompt">you ›</span> How's the auth refactor going?</li>
-    <li><span class="prompt">talkative ›</span> Two of three jobs are done. The third is running in the background, so I'm free to talk.</li>
-    <li><span class="prompt">you ›</span> Which files did the second job touch?</li>
-    <li><span class="prompt">talkative ›</span> Mostly the session code. In short, it—</li>
-    <li><span class="prompt">you ›</span> Never mind. Just tell me when the third one finishes.</li>
-    <li><span class="prompt">talkative ›</span> The third job just finished and the tests pass. I'd like to push the branch. Tap Approve on your phone.</li>
-    <li><span class="prompt">you ›</span> <em>(taps Approve)</em></li>
-  </ol>
+<section class="part conversation" aria-labelledby="conversation-title">
+  <div class="part-head">
+    <h2 id="conversation-title">How a conversation feels</h2>
+    <p class="note">Illustrative. A scripted example, not a recording.</p>
+  </div>
+  <div class="body">
+    <ol class="transcript">
+      <li class="you"><span class="sr-only">You: </span>How's the auth refactor going?</li>
+      <li class="agent"><span class="sr-only">Talkative: </span>Two of three jobs are done. The third is running in the background, so I'm free to talk.</li>
+      <li class="you"><span class="sr-only">You: </span>Which files did the second job touch?</li>
+      <li class="agent"><span class="sr-only">Talkative: </span>Mostly the session code. In short,&nbsp;it—</li>
+      <li class="you"><span class="sr-only">You: </span>Never mind. Just tell me when the third one finishes.</li>
+      <li class="agent"><span class="sr-only">Talkative: </span>The third job just finished and the tests pass. I'd like to push the branch. Tap Approve on your phone.</li>
+      <li class="you act"><span class="sr-only">You: </span><em>(taps Approve)</em></li>
+    </ol>
+
+    <figure class="demo" aria-label="Illustration of the app: a request to approve a command" data-demo data-state="waiting">
+      <div class="phone">
+        <div class="phone-main" role="img" aria-label="Illustration of the app's main screen, not a screenshot: the logo, the session Auth refactor, the five sound bars with the words Waiting for you, and the end of the conversation.">
+          <div class="phone-drawing" aria-hidden="true">
+            <div class="phone-top">
+              <svg class="phone-logo" width="133" height="22"><use href="#wordmark"/></svg>
+              <span class="tile"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="2.6"/><circle cx="9" cy="17" r="2.6"/></svg></span>
+            </div>
+            <div class="phone-session">
+              <span><b>Auth refactor</b><small>web-app, Claude Code</small></span>
+              <svg width="14" height="18" viewBox="0 0 14 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5 7 2.5l4 4M3 11.5l4 4 4-4"/></svg>
+            </div>
+            <div class="phone-voice">
+              <svg id="demo-mark" class="bars" viewBox="-74 -50 148 100" width="178" height="120">
+                <g transform="skewX(-10)">
+                  <rect x="-70" y="-50" width="20" height="100" transform="scale(1 0.168)"/>
+                  <rect x="-40" y="-50" width="20" height="100" transform="scale(1 0.312)"/>
+                  <rect x="-10" y="-50" width="20" height="100" transform="scale(1 0.4)"/>
+                  <rect x="20" y="-50" width="20" height="100" transform="scale(1 0.248)"/>
+                  <rect x="50" y="-50" width="20" height="100" transform="scale(1 0.136)"/>
+                </g>
+              </svg>
+              <span class="phone-status" data-demo-status>Waiting for you</span>
+            </div>
+            <div class="phone-log">
+              <p class="bubble">Never mind. Just tell me when the third one finishes.</p>
+              <p>The third job just finished and the tests pass. I'd like to push the branch. Tap Approve on your phone.</p>
+              <div data-outcome="approve" hidden>
+                <p class="phone-note good"><svg width="15" height="15"><use href="#tick"/></svg>You approved git push</p>
+                <p data-reply hidden><span>Pushed.</span> <span>The build is running, and I'll tell you when it's done.</span></p>
+              </div>
+              <div data-outcome="deny" hidden>
+                <p class="phone-note bad"><svg width="15" height="15"><use href="#cross"/></svg>You denied git push</p>
+                <p data-reply hidden><span>Okay, I won't push.</span> <span>The branch stays on your computer.</span></p>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="ask" role="group" aria-labelledby="ask-title" data-ask>
+          <p id="ask-title" class="ask-title">Approve this command?</p>
+          <p class="ask-note">No answer in time counts as no</p>
+          <code>git push origin auth-refactor</code>
+          <div class="ask-buttons">
+            <button class="button" type="button" data-answer="deny" disabled><svg class="spinner" width="18" height="18" aria-hidden="true"><use href="#spinner"/></svg><svg class="tick" width="18" height="18" aria-hidden="true"><use href="#tick"/></svg><span>Deny</span></button>
+            <button class="button is-live" type="button" data-answer="approve" disabled><svg class="spinner" width="18" height="18" aria-hidden="true"><use href="#spinner"/></svg><svg class="tick" width="18" height="18" aria-hidden="true"><use href="#tick"/></svg><span>Approve</span></button>
+          </div>
+        </div>
+        <div class="dock" aria-hidden="true">
+          <span class="dock-stop"><i></i>Stop</span>
+          <span><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5.5" width="19" height="13" rx="3.2"/><path d="M6.5 9.7h.01M10.2 9.7h.01M13.9 9.7h.01M17.5 9.7h.01M8 14.4h8"/></svg>Type</span>
+          <span class="dock-mute"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="2.5" width="7" height="12" rx="3.5"/><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5v3"/></svg>Mute</span>
+        </div>
+      </div>
+      <figcaption>
+        <p class="note">A drawing of the app, not a screenshot. <span data-demo-hint hidden>Press Approve or Deny to see what it does.</span></p>
+        <button class="button" type="button" data-demo-again hidden>Ask again</button>
+      </figcaption>
+      <p class="sr-only" role="status" data-demo-said></p>
+    </figure>
+  </div>
 </section>
 
-<section aria-labelledby="points-title">
-  <h2 id="points-title">what you get</h2>
-  <div class="cards">
-    <article class="card">
+<section class="part with-panel" aria-labelledby="points-title">
+  <h2 id="points-title">What you get</h2>
+  <div class="body points">
+    <article class="point">
       <h3>A conversation, not dictation.</h3>
       <p>It talks back in plain spoken language, and you can cut in. It summarises decisions and progress. It never reads code aloud. Code and diffs appear on screen for when you look.</p>
     </article>
-    <article class="card">
+    <article class="point">
       <h3>It keeps working while you talk.</h3>
       <p>The coordinator hands long jobs to background subagents and stays free to chat. When a job finishes, it tells you on its own.</p>
     </article>
-    <article class="card">
+    <article class="point">
       <h3>Private by default.</h3>
       <p>Speech runs on your own machine or server, reachable only over your private Tailscale network. No third-party voice service is involved unless you explicitly switch one on.</p>
     </article>
-    <article class="card">
+    <article class="point">
       <h3>Built for pockets and bad signal.</h3>
       <p>It works with the screen locked and earbuds in. It survives tunnels and dropouts, and tells you what you missed when you reconnect.</p>
     </article>
-    <article class="card">
+    <article class="point">
       <h3>You stay in control.</h3>
       <p>Anything that needs your permission waits for you to tap Approve on your phone. If you don't answer in time, the answer is no.</p>
     </article>
-    <article class="card">
+    <article class="point">
       <h3>Runs your way.</h3>
       <p>Split setup: speech on an always-on server, the agent on your computer. Or run everything on one machine.</p>
     </article>
   </div>
 </section>
 
-<section aria-labelledby="how-title">
-  <h2 id="how-title">how it works</h2>
-  <p>Your phone talks to the voice side. Only text goes on to your agent.</p>
-  <div class="toggle" role="group" aria-label="Choose a setup">
-    <button type="button" data-diagram="split" aria-controls="diagram-split" aria-pressed="true" hidden>[ split setup ]</button>
-    <button type="button" data-diagram="local" aria-controls="diagram-local" aria-pressed="false" hidden>[ one machine ]</button>
-  </div>
-
-  <div id="diagram-split" class="diagram">
-    <h3>Split setup</h3>
-    <div role="img" aria-label="Diagram: iPhone, over Tailscale, to a voice server, then text only to your computer's agent host, then Claude Code and subagents.">
-<pre aria-hidden="true">          ┌──────────────┐
-          │    iPhone    │
-          └──────────────┘
-                 │
-                 │ Tailscale
-                 ▼
-  ┌──────────────────────────────┐
-  │         voice server         │
-  │                              │
-  │      speech recognition      │
-  │        speech output         │
-  └──────────────────────────────┘
-                 │
-                 │ text only
-                 ▼
-  ┌──────────────────────────────┐
-  │        your computer         │
-  │                              │
-  │          agent host          │
-  └──────────────────────────────┘
-                 │
-                 ▼
-  ┌──────────────────────────────┐
-  │         Claude Code          │
-  │         + subagents          │
-  └──────────────────────────────┘</pre>
+<section class="part how" aria-labelledby="how-title">
+  <h2 id="how-title">How it works</h2>
+  <div class="body">
+    <p class="lead">Your phone talks to the voice side. Only text goes on to your agent.</p>
+    <div class="segmented" role="group" aria-label="Choose a setup" data-setups>
+      <span class="thumb" aria-hidden="true" hidden></span>
+      <button type="button" data-diagram="split" aria-controls="diagram-split" aria-pressed="true" hidden>Split setup</button>
+      <button type="button" data-diagram="local" aria-controls="diagram-local" aria-pressed="false" hidden>One machine</button>
     </div>
-    <ol class="sr-only">
-      <li>Your iPhone connects over Tailscale.</li>
-      <li>A voice server does speech recognition and speech output.</li>
-      <li>Only text goes on to the agent host on your computer.</li>
-      <li>The agent host runs Claude Code and its subagents.</li>
-    </ol>
-  </div>
 
-  <div id="diagram-local" class="diagram">
-    <h3>One machine</h3>
-    <div role="img" aria-label="Diagram: iPhone, over Tailscale, to one machine that runs speech and the agent host, then Claude Code and subagents.">
-<pre aria-hidden="true">          ┌──────────────┐
-          │    iPhone    │
-          └──────────────┘
-                 │
-                 │ Tailscale
-                 ▼
-  ┌──────────────────────────────┐
-  │         one machine          │
-  │                              │
-  │     speech + agent host      │
-  └──────────────────────────────┘
-                 │
-                 ▼
-  ┌──────────────────────────────┐
-  │         Claude Code          │
-  │         + subagents          │
-  └──────────────────────────────┘</pre>
+    <div id="diagram-split" class="diagram">
+      <h3>Split setup</h3>
+      <div role="img" aria-label="Diagram: iPhone, over Tailscale, to a voice server, then text only to your computer's agent host, then Claude Code and subagents.">
+        <div class="flow" aria-hidden="true">
+          <div class="node node-phone"><b>iPhone</b></div>
+          <div class="wire wire-voice"><svg width="30" height="20"><use href="#mark"/></svg><span>Tailscale</span></div>
+          <div class="node node-voice"><b>Voice server</b><span>Speech recognition</span><span>Speech output</span></div>
+          <div class="wire"><span>Text only</span></div>
+          <div class="node node-host"><b>Your computer</b><span>Agent host</span></div>
+          <div class="wire"></div>
+          <div class="node node-agent"><b>Claude Code</b><span>And its subagents</span></div>
+        </div>
+      </div>
+      <ol class="sr-only">
+        <li>Your iPhone connects over Tailscale.</li>
+        <li>A voice server does speech recognition and speech output.</li>
+        <li>Only text goes on to the agent host on your computer.</li>
+        <li>The agent host runs Claude Code and its subagents.</li>
+      </ol>
     </div>
-    <ol class="sr-only">
-      <li>Your iPhone connects over Tailscale.</li>
-      <li>One machine does speech recognition, speech output and the agent host.</li>
-      <li>The agent host runs Claude Code and its subagents.</li>
-    </ol>
+
+    <div id="diagram-local" class="diagram">
+      <h3>One machine</h3>
+      <div role="img" aria-label="Diagram: iPhone, over Tailscale, to one machine that runs speech and the agent host, then Claude Code and subagents.">
+        <div class="flow" aria-hidden="true">
+          <div class="node node-phone"><b>iPhone</b></div>
+          <div class="wire wire-voice"><svg width="30" height="20"><use href="#mark"/></svg><span>Tailscale</span></div>
+          <div class="node node-voice node-both"><b>One machine</b><span>Speech recognition</span><span>Speech output</span><span>Agent host</span></div>
+          <div class="wire"></div>
+          <div class="node node-agent"><b>Claude Code</b><span>And its subagents</span></div>
+        </div>
+      </div>
+      <ol class="sr-only">
+        <li>Your iPhone connects over Tailscale.</li>
+        <li>One machine does speech recognition, speech output and the agent host.</li>
+        <li>The agent host runs Claude Code and its subagents.</li>
+      </ol>
+    </div>
   </div>
 </section>
 
-<section aria-labelledby="privacy-title">
-  <h2 id="privacy-title">privacy</h2>
-  <p>Talkative is private by default, and the agent host runs on your computer. Here is exactly what that means.</p>
-  <h3>Stays on your hardware, by default</h3>
-  <ul>
-    <li>Your voice audio, unless you switch on a cloud speech engine.</li>
-    <li>Speech recognition and speech output.</li>
-  </ul>
-  <h3>What can leave, and when</h3>
-  <ul>
-    <li>Traffic between your phone and your machines travels over your private Tailscale network.</li>
-    <li>The text of what you say goes to Claude through Claude Code, with your normal login, as any Claude Code prompt does.</li>
-    <li>Your audio, to a cloud speech engine, only if you explicitly switch one on.</li>
-  </ul>
+<section class="part privacy" aria-labelledby="privacy-title">
+  <h2 id="privacy-title">Privacy</h2>
+  <div class="body">
+    <p class="lead">Talkative is private by default, and the agent host runs on your computer. Here is exactly what that means.</p>
+    <div class="columns">
+      <div>
+        <h3>Stays on your hardware, by default</h3>
+        <ul>
+          <li>Your voice audio, unless you switch on a cloud speech engine.</li>
+          <li>Speech recognition and speech output.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>What can leave, and when</h3>
+        <ul>
+          <li>Traffic between your phone and your machines travels over your private Tailscale network.</li>
+          <li>The text of what you say goes to Claude through Claude Code, with your normal login, as any Claude Code prompt does.</li>
+          <li>Your audio, to a cloud speech engine, only if you explicitly switch one on.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
 </section>
 
-<section aria-labelledby="oss-title">
-  <h2 id="oss-title">open source</h2>
-  <p>Talkative is open source under the MIT licence.</p>
-  <!-- TODO(owner): repository URL -->
-  <p><a class="button" href="#">[ read the design ]</a></p>
+<section class="part" aria-labelledby="oss-title">
+  <h2 id="oss-title">Open source</h2>
+  <div class="body">
+    <p class="lead">Talkative is open source under the MIT licence.</p>
+    <!-- TODO(owner): repository URL -->
+    <p><a class="button" href="#">Read the design</a></p>
+  </div>
 </section>
 
-<section aria-labelledby="faq-title">
-  <h2 id="faq-title">status and faq</h2>
-  <p class="status">Status: in development. Not released yet. iPhone only.</p>
-  <details>
-    <summary>Does it work on Android?</summary>
-    <p>Not in the first version. iPhone only.</p>
-  </details>
-  <details>
-    <summary>Is it in the App Store?</summary>
-    <p>No. Early versions are installed by sideloading. App Store distribution may come later.</p>
-  </details>
-  <details>
-    <summary>Do I need a GPU?</summary>
-    <p>No. Speech can run on a CPU server. A GPU makes it faster.</p>
-  </details>
-  <details>
-    <summary>Does my audio go to the cloud?</summary>
-    <p>Not by default. Speech runs on your own hardware. Cloud speech engines can only be enabled explicitly.</p>
-  </details>
-  <details>
-    <summary>Which coding agent?</summary>
-    <p>Claude Code. It uses your normal Claude Code login, and Talkative is not affiliated with Anthropic.</p>
-  </details>
-  <details>
-    <summary>What does it cost?</summary>
-    <p>Talkative is free and open source. You pay for your own Claude usage and for any server you choose to run.</p>
-  </details>
+<section class="part" aria-labelledby="faq-title">
+  <h2 id="faq-title">Status and FAQ</h2>
+  <div class="body">
+    <p class="status">Status: in development. Not released yet. iPhone only.</p>
+    <div class="faq">
+      <details>
+        <summary>Does it work on Android?</summary>
+        <p>Not in the first version. iPhone only.</p>
+      </details>
+      <details>
+        <summary>Is it in the App Store?</summary>
+        <p>No. Early versions are installed by sideloading. App Store distribution may come later.</p>
+      </details>
+      <details>
+        <summary>Do I need a GPU?</summary>
+        <p>No. Speech can run on a CPU server. A GPU makes it faster.</p>
+      </details>
+      <details>
+        <summary>Does my audio go to the cloud?</summary>
+        <p>Not by default. Speech runs on your own hardware. Cloud speech engines can only be enabled explicitly.</p>
+      </details>
+      <details>
+        <summary>Which coding agent?</summary>
+        <p>Claude Code. It uses your normal Claude Code login, and Talkative is not affiliated with Anthropic.</p>
+      </details>
+      <details>
+        <summary>What does it cost?</summary>
+        <p>Talkative is free and open source. You pay for your own Claude usage and for any server you choose to run.</p>
+      </details>
+    </div>
+  </div>
 </section>
 
 </main>
@@ -250,6 +322,7 @@
 <footer>
   <p>Talkative is an independent open-source project and is not affiliated with Anthropic.</p>
   <p>MIT licence. <!-- TODO(owner): repository URL --><a href="#">Repository</a></p>
+  <svg class="footer-logo" width="889" height="148" aria-hidden="true"><use href="#wordmark"/></svg>
 </footer>
 
 </body>
