@@ -287,8 +287,10 @@ export class Transcript {
     this.steps.set(i.id, over ? "done" : "running");
   }
 
-  /** The owner went elsewhere: end what is open here. The agent goes on. */
-  close(): void {
+  /** End what is open here. The owner went elsewhere, and the agent goes on; or, with `gone`, the session is over. */
+  close(gone?: string): void {
+    // nobody is left to take these
+    if (gone) for (const messageId of this.onTheirWay()) this.refused(messageId, gone);
     for (const turnId of this.awaiting.values()) {
       this.o.emit({ t: "turnStart", turnId, origin: "owner", session: this.o.session });
       this.o.emit({ t: "turnEnd", turnId, ok: true });

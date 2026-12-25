@@ -160,6 +160,20 @@ test("words a session refuses are said to have failed, with the reason", async (
   expect(a.ended("o-1")).toMatchObject({ ok: false, error: "the session is being compacted" });
 });
 
+test("words that wait when the session ends were not sent, and the owner hears that", async () => {
+  const { a, bridge, said } = await make();
+  bridge.began("t1");
+  bridge.text("t1", "m1", "Working on it.", true);
+  await until(() => !!a.last("turnStart"));
+  a.c.turn("o-1", "and then push it", "brief");
+  await until(() => !!said("and then push it"));
+  await bridge.stop();
+  await until(() => !!a.ended("o-1"));
+  expect(a.ended("o-1")).toMatchObject({ ok: false, refused: true, error: "that session has ended" });
+  // the turn from the desk just ends
+  expect(a.ended(a.all("turnStart")[0]!.turnId)!.ok).toBe(true);
+});
+
 test("words nobody picks up are refused, so that they are not said twice", async () => {
   const { a, bridge, got } = await make();
   // the bridge is stuck: it polls no more
@@ -480,4 +494,56 @@ test("a project is named after the nearest repository", () => {
   expect(projectOf("/home/me/notes", () => false)).toBe("notes");
   expect(projectOf("/", () => false)).toBe("home");
   expect(projectOf("/home/me/notes/today", (d) => d === "/home/me", "/home/me")).toBe("today");
+});
+
+test("a harness that is left out hides its sessions, and they are back as they are by then", async () => {
+  const a = agentSide(scratch());
+  const [one, two] = [harness(a.path), harness(a.path, { id: "live-pi-9", harness: "Pi", title: "write the docs" })];
+  one.bridge.start();
+  two.bridge.start();
+  await a.listed("live-pi-9");
+  await a.focused(ID);
+  const titles = () => a.last("sessions").sessions.map((s) => s.title).sort();
+  one.bridge.began("t1");
+  one.bridge.approval("p1", "Bash", { command: "rm x" });
+  await until(() => a.last("sessions").sessions.some((s) => s.state === "needsApproval"));
+
+  a.live().leaveOut(["claude"]);
+  expect(titles()).toEqual(["write the docs"]);
+  expect(a.last("sessions").focus).toBeNull();
+  await until(() => a.last("approvalDone")?.id === "p1");
+  // what goes on in it meanwhile is not told
+  const quiet = a.out.length;
+  one.bridge.over("p1", true);
+  one.bridge.done("t1", "ok");
+  one.bridge.began("t2");
+  one.bridge.approval("p2", "Bash", { command: "rm y" });
+  await Bun.sleep(40);
+  expect(a.out.slice(quiet)).toEqual([]);
+
+  a.live().leaveOut([]);
+  await until(() => titles().length === 2);
+  expect(a.last("sessions").sessions.find((s) => s.id === ID)).toMatchObject({ harness: "Claude", state: "needsApproval" });
+  await until(() => a.last("approval")?.id === "p2");
+  // words reach it again
+  a.c.focus(ID);
+  a.c.turn("o-1", "never mind", "brief");
+  await until(() => !!one.said("never mind"));
+});
+
+test("a dialog of a harness that is left out is for the desk at once", async () => {
+  const a = agentSide(scratch());
+  const h = harness(a.path);
+  h.bridge.start();
+  await a.listed(ID);
+  const ask = (id: string) => a.live().ask(ID, { t: "approval", id, step: "run", what: "rm x" }, new AbortController().signal);
+  const waits = ask("p1");
+  await until(() => a.last("approval")?.id === "p1");
+  a.live().leaveOut(["claude"]);
+  expect(await waits).toBeNull();
+  expect(await ask("p2")).toBeNull();
+  expect(a.live().knows(ID)).toBe(false);
+  a.live().leaveOut([]);
+  expect(a.live().knows(ID)).toBe(true);
+  expect(a.last("approval").id).toBe("p1");
 });
