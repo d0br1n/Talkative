@@ -38,6 +38,26 @@ pairing replaces the old one, and the conversation goes on. `talkative pair` say
 
 Result:
 
+### 1c. A relay
+
+Do: Run `talkative relay` on the computer with a LiveKit project of your own, then `start` and `pair`. Turn Tailscale
+off on the phone and scan the code. Then, by the relay: talk, mute and unmute, turn on flight mode for ten seconds,
+lock the phone while the agent answers, and change to Tailscale and back in Options, under This computer.
+
+Expect: The app shows the relay's whole address before it pairs. The agent hears you and you hear it, each time.
+After a change the old connection stays until the new one works. The first half second after connecting is not heard.
+
+Result:
+
+### 1d. This computer
+
+Do: In Options, open This computer. Change the voice and the speech recognition, turn one harness off and on.
+
+Expect: Each change says that it is being saved, and counts once the computer has answered. The new voice is heard in
+the next reply. The sessions of a harness that is off leave the list, and come back with it.
+
+Result:
+
 ### 2. Talk with the screen locked
 
 Do: Start a conversation, put earbuds in, and lock the phone. Ask a question that takes the agent a

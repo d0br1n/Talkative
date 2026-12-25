@@ -50,7 +50,8 @@ It prints `voice: ready. pairing code: ...` when it is ready. To read the code a
     bun src/main.ts code
 
 The setup skill of the plugin does all this for you: see [docs/harnesses.md](../harnesses.md). Setting up the voice side from a clean clone is in [deploy/README.md](../../deploy/README.md).
-Both the phone and the voice side must be on the same tailnet.
+Both the phone and the voice side must be on the same tailnet, unless they meet at
+[a relay](../../deploy/README.md#a-relay-instead-of-tailscale).
 
 ## 5. Pair the phone
 
@@ -67,6 +68,8 @@ In Claude Code, `/talkative-qr` shows it too, without passing it to the model.
 3. iOS asks for microphone access. Allow it.
 
 To type it instead: enter the address and the three words shown under the QR code, and tap `[ connect ]`.
+By a relay there is nothing to type: the app shows the relay's address in step 2. Without a camera, `talkative code` prints
+the code as a link while `talkative pair` shows it. Open that link on the phone.
 
 The code changes after every successful pair and each time `voice` starts, so read it again before
 you pair a second phone. Five wrong codes lock pairing for 60 seconds.
