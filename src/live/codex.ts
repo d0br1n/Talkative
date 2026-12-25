@@ -28,6 +28,9 @@ class Unknown extends Error {}
 /** The daemon said no. */
 class Refused extends Error {}
 
+/** It said nothing: it may still do what it was asked. */
+class Unsure extends Error {}
+
 const need = (ok: boolean, what: string): void => {
   if (!ok) throw new Unknown(what);
 };
@@ -43,13 +46,13 @@ class Daemon {
   private n = 0;
   private readonly waits = new Map<number, { take: (result: any) => void; fail: (e: Error) => void }>();
 
-  private constructor(private readonly ws: WebSocket) {}
+  private constructor(private readonly ws: WebSocket, private readonly callMs: number) {}
 
-  static open(path: string, heard: Heard): Promise<Daemon> {
+  static open(path: string, heard: Heard, callMs: number): Promise<Daemon> {
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(`ws+unix://${path}`);
-      const daemon = new Daemon(ws);
-      const timer = setTimeout(() => ws.close(), CALL_MS);
+      const daemon = new Daemon(ws, callMs);
+      const timer = setTimeout(() => ws.close(), callMs);
       ws.onopen = () => {
         clearTimeout(timer);
         resolve(daemon);
@@ -58,7 +61,7 @@ class Daemon {
       ws.onclose = () => {
         clearTimeout(timer);
         reject(new Error("no connection"));
-        for (const w of daemon.waits.values()) w.fail(new Error("Codex went away"));
+        for (const w of daemon.waits.values()) w.fail(new Unsure("Codex went away"));
         daemon.waits.clear();
         heard.closed();
       };
@@ -81,8 +84,8 @@ class Daemon {
       const id = ++this.n;
       const timer = setTimeout(() => {
         this.waits.delete(id);
-        reject(new Error("Codex didn't answer"));
-      }, CALL_MS);
+        reject(new Unsure("Codex didn't answer"));
+      }, this.callMs);
       this.waits.set(id, {
         take: (result) => {
           clearTimeout(timer);
@@ -115,13 +118,14 @@ class Daemon {
     this.ws.send(JSON.stringify(message));
   }
 
+  /** At once: one that hangs never answers a polite goodbye, and the socket would stay. */
   close(): void {
-    this.ws.close();
+    (this.ws as WebSocket & { terminate(): void }).terminate(); // Bun's own
   }
 }
 
-/** `thread`: the session's own, or a subagent's. */
-interface Ask { rpc: number | string; thread: string; question: boolean; allow?: boolean }
+/** `thread`: the session's own, or a subagent's. `by`: what answers it, or null when only the terminal can. */
+interface Ask { rpc: number | string; thread: string; by: "decide" | "answer" | null; allow?: boolean }
 
 interface Session {
   thread: string;
@@ -141,8 +145,8 @@ interface Session {
   changes: Map<string, { what: string; diff: string }>;
   /** the owner's words that entered no turn yet, and the turn they were sent into, if any */
   words: Map<string, string | null>;
-  /** of those, the ones taken back by a stop */
-  dropped: Set<string>;
+  /** words that must not be acted on any more, taken back by a stop or given up on, and the turn they began, once known */
+  dropped: Map<string, string | null>;
   asks: Map<string, Ask>;
   /** what runs on in the background, as JSON */
   jobs: string;
@@ -211,12 +215,35 @@ function stepOf(i: any): { step: Step; what: string } | null {
   }
 }
 
+const none = () => null;
+
+/** `items`: only the commands of these. */
+async function endCommands(daemon: Daemon, threadId: string, items?: Set<string>): Promise<void> {
+  // twice: one may just be starting
+  for (const wait of [0, 500]) {
+    await sleep(wait);
+    const r = await daemon.call("thread/backgroundTerminals/list", { threadId }).catch(none);
+    const left = (r?.data ?? []).filter((j: any) => !items || items.has(j.itemId));
+    await Promise.all(left.map((j: any) => daemon.call("thread/backgroundTerminals/terminate", { threadId, processId: j.processId }).catch(none)));
+  }
+}
+
+async function haltSubagent(daemon: Daemon, threadId: string): Promise<void> {
+  const r = await daemon.call("thread/turns/list", { threadId, limit: 1, sortDirection: "desc", itemsView: "notLoaded" }).catch(none);
+  const turn = r?.data?.[0];
+  if (turn?.status !== "inProgress") return;
+  await daemon.call("turn/interrupt", { threadId, turnId: turn.id }).catch(none);
+  await endCommands(daemon, threadId); // its turn does not list the one that runs
+}
+
 export interface CodexOptions {
   client: Pick<LiveClient, "up" | "down">;
   /** Codex's folder: `~/.codex`, or `$CODEX_HOME`. */
   home: string;
   lookMs?: number;
   graceMs?: number;
+  /** How long Codex may take to answer. */
+  callMs?: number;
   /** Other connections to the socket, or null when that cannot be known. */
   others?: (path: string) => number | null;
 }
@@ -299,7 +326,7 @@ export class Codex {
         notice: (method, params) => this.guard(() => link === this.links && this.notice(method, params)),
         asked: (id, method, params) => this.guard(() => link === this.links && this.asked(id, method, params)),
         closed: () => link === this.links && this.lost(),
-      });
+      }, this.o.callMs ?? CALL_MS);
       await daemon.must("initialize", {
         clientInfo: { name: "talkative", title: "Talkative", version: String(LIVE_VERSION) },
         // for ending a stopped turn's command, and for the turn so far when joining
@@ -414,7 +441,7 @@ export class Codex {
       const s: Session = {
         thread: id, boot: `${this.run}-${++this.boots}`, n: 0, busy, joined: false, turn: null, last: before?.data?.[0]?.id ?? "",
         info: { id: `live-codex-${id}`, harness: "Codex", title: nameOf(thread.name ?? thread.preview), cwd: thread.cwd, ...(thread.model ? { model: thread.model } : {}) },
-        lengths: new Map(), commands: new Set(), changes: new Map(), words: new Map(), dropped: new Set(), asks: new Map(), jobs: "[]", missing: 0, stale: false, back: 0,
+        lengths: new Map(), commands: new Set(), changes: new Map(), words: new Map(), dropped: new Map(), asks: new Map(), jobs: "[]", missing: 0, stale: false, back: 0,
       };
       this.sessions.set(id, s);
       this.tell(s);
@@ -562,7 +589,8 @@ export class Codex {
 
   private began(s: Session, t: any): boolean {
     const said: string[] = t.items.flatMap((i: any) => (i.type === "userMessage" && i.clientId ? [i.clientId] : []));
-    for (const [id, turn] of s.words) if (turn === t.id && !said.includes(id)) said.push(id);
+    // the words themselves may come a moment after their turn
+    for (const [id, turn] of [...s.words, ...s.dropped]) if (turn === t.id && !said.includes(id)) said.push(id);
     if (said.some((id) => s.dropped.delete(id))) {
       // it began in the moment the owner took the words back
       s.last = t.id;
@@ -585,6 +613,7 @@ export class Codex {
     // Codex drops the words that wait in a turn that is stopped or fails
     const lost = [...s.words].filter(([, into]) => into === turn).map(([id]) => id);
     for (const id of lost) s.words.delete(id);
+    for (const [id, into] of s.dropped) if (into === turn) s.dropped.delete(id);
     this.tell(
       s,
       { t: "done", turn, how, ...(how === "failed" && t.error?.message ? { error: cut(String(t.error.message), 500) } : {}) },
@@ -592,12 +621,14 @@ export class Codex {
     );
     s.turn = null;
     s.last = turn;
+    s.commands = new Set(); // what it left running is meant to run on
   }
 
   private item(s: Session, i: any, done: boolean): void {
     const turn = s.turn!;
     if (i.type === "userMessage") {
       if (s.words.delete(i.clientId)) this.tell(s, { t: "took", id: i.clientId, turn });
+      else if (s.dropped.delete(i.clientId)) void this.halt(s, turn);
       return;
     }
     if (i.type === "agentMessage" || i.type === "plan") {
@@ -630,7 +661,10 @@ export class Codex {
     return `codex-${this.run}-${this.links}-${rpc}`;
   }
 
-  /** The terminal is asked too. What we cannot show is answered there: an answer from here, even an error, would be the answer. */
+  /**
+   * The terminal is asked too. What we cannot show is answered there, and the owner hears that it waits: an answer
+   * from here, even an error, would be the answer.
+   */
   private asked(rpc: number | string, method: string, p: any, late = false): void {
     const thread = String(p.threadId);
     if (!this.sessions.has(thread) && !this.apart.has(thread) && !late) {
@@ -643,14 +677,18 @@ export class Codex {
     const id = this.card(rpc);
     if (s.asks.has(id)) return;
     const card = (step: Step, what: string, detail: string) => {
-      s.asks.set(id, { rpc, thread, question: false });
+      s.asks.set(id, { rpc, thread, by: "decide" });
       this.tell(s, { t: "approval", id, step, what, ...(detail ? { detail: cut(detail, 4_000) } : {}) });
+    };
+    const desk = () => {
+      s.asks.set(id, { rpc, thread, by: null });
+      this.tell(s, { t: "desk", id });
     };
     switch (method) {
       case "item/commandExecution/requestApproval": {
         // input for a running command, or more rights than the card would say
-        if ((p.kind ?? "command") !== "command" || p.additionalPermissions) return;
-        if (Array.isArray(p.availableDecisions) && !p.availableDecisions.includes("accept")) return;
+        if ((p.kind ?? "command") !== "command" || p.additionalPermissions) return desk();
+        if (Array.isArray(p.availableDecisions) && !p.availableDecisions.includes("accept")) return desk();
         const host = p.networkApprovalContext?.host;
         if (host) return card("other", cut(`connect to ${host}`), String(p.reason ?? ""));
         const { what } = commandOf(p);
@@ -659,16 +697,18 @@ export class Codex {
       case "item/fileChange/requestApproval": {
         const change = s.changes.get(p.itemId);
         // a wider right than this one change
-        if (!change || p.grantRoot) return;
+        if (!change || p.grantRoot) return desk();
         return card("edit", change.what, [p.reason, change.diff].filter(Boolean).join("\n"));
       }
       case "item/tool/requestUserInput": {
         const all: any[] = p.questions ?? [];
-        if (!all.length || all.some((q) => q.isSecret)) return;
-        s.asks.set(id, { rpc, thread, question: true });
+        if (!all.length || all.some((q) => q.isSecret)) return desk();
+        s.asks.set(id, { rpc, thread, by: "answer" });
         const questions = all.map((q) => ({ id: String(q.id), text: String(q.question), options: (q.options ?? []).map((o: any) => String(o.label)) }));
         return this.tell(s, { t: "question", id, questions });
       }
+      case "item/permissions/requestApproval":
+      case "mcpServer/elicitation/request": return desk();
     }
   }
 
@@ -689,17 +729,19 @@ export class Codex {
     switch (c.t) {
       case "say": return this.say(s, c.id, c.text);
       case "stop": {
-        const lost = [...s.words.keys()];
+        const lost = [...s.words];
         s.words.clear();
-        for (const id of lost) s.dropped.add(id);
-        if (lost.length) this.tell(s, ...lost.map((id): LiveEvent => ({ t: "unsaid", id })));
-        if (s.turn !== null && s.turn === c.turn) await this.halt(s, s.turn);
+        for (const [id, into] of lost) s.dropped.set(id, into);
+        if (lost.length) this.tell(s, ...lost.map(([id]): LiveEvent => ({ t: "unsaid", id })));
+        // or the turn they are just beginning
+        const turn = s.turn !== null && s.turn === c.turn ? s.turn : lost.find(([, into]) => into !== null && into !== s.turn)?.[1];
+        if (turn) await this.halt(s, turn);
         return;
       }
       case "decide":
       case "answer": {
         const ask = s.asks.get(c.id);
-        if (!ask || !this.daemon || ask.question !== (c.t === "answer")) return;
+        if (!ask || !this.daemon || ask.by !== c.t) return;
         ask.allow = c.t === "answer" || c.allow;
         // this one only: never `acceptForSession`, never a rule. `cancel`, the desk's no, would end the turn
         const result = c.t === "decide"
@@ -727,32 +769,34 @@ export class Codex {
       s.words.set(id, null);
       await this.daemon.call("turn/start", words, (r) => {
         if (s.words.has(id)) s.words.set(id, r?.turn?.id ?? null);
-        else if (s.dropped.has(id) && r?.turn?.id) void this.halt(s, r.turn.id);
+        else if (s.dropped.has(id) && r?.turn?.id) {
+          s.dropped.set(id, r.turn.id); // it may be too early to stop it: once more when it is seen to begin
+          void this.halt(s, r.turn.id);
+        }
       });
     } catch (e) {
-      s.dropped.delete(id);
-      if (s.words.delete(id)) this.tell(s, { t: "unsaid", id, why: cut((e as Error).message, 200) });
+      if (!(e instanceof Unsure)) s.dropped.delete(id);
+      // a Codex that hangs may get to them later, and the owner hears now that they failed
+      else if (s.words.get(id) === null) s.dropped.set(id, null);
+      const { message } = e as Error;
+      const why = message.includes("NotSteerable") ? "Codex takes no words during a review or while it compacts" : cut(message, 200);
+      if (s.words.delete(id)) this.tell(s, { t: "unsaid", id, why });
     }
   }
 
-  /** The brake. Codex ends only the turn: its command would run on, and so would a goal once the next turn is over. */
+  /** The brake. Codex ends only the turn: its command and its subagents would run on, and so would a goal once the next turn is over. */
   private async halt(s: Session, turn: string): Promise<void> {
     const daemon = this.daemon;
     if (!daemon) return;
     const { thread: threadId, commands } = s;
-    const none = () => null;
+    // a turn that is only beginning has none: those at work are from before
+    const helpers = turn === s.turn ? [...this.apart].filter(([, above]) => above === threadId).map(([id]) => id) : [];
     await Promise.all([
       daemon.call("turn/interrupt", { threadId, turnId: turn }).catch(none),
       // as the terminal does for Esc
       daemon.call("thread/goal/get", { threadId }).then((r) => r?.goal?.status === "active" && daemon.call("thread/goal/set", { threadId, status: "paused" })).catch(none),
     ]);
-    // twice: one may just be starting
-    for (const wait of [0, 500]) {
-      await sleep(wait);
-      const r = await daemon.call("thread/backgroundTerminals/list", { threadId }).catch(none);
-      const left = (r?.data ?? []).filter((j: any) => commands.has(j.itemId));
-      await Promise.all(left.map((j: any) => daemon.call("thread/backgroundTerminals/terminate", { threadId, processId: j.processId }).catch(none)));
-    }
+    await Promise.all([endCommands(daemon, threadId, commands), ...helpers.map((id) => haltSubagent(daemon, id))]);
     if (this.daemon === daemon) await this.background(s);
   }
 }

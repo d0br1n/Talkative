@@ -11,11 +11,12 @@ event=$(cat)
 from() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" "$home/live.json"; }
 
 lost=0
+again=
 while [ "$lost" -lt 60 ]; do
   url=$(from url)
   # the token stays on this machine, and out of the list of processes
   case $url in http://127.0.0.1:*) ;; *) exit 0 ;; esac
-  reply=$(printf '%s' "$event" | curl -s --noproxy '*' --connect-timeout 2 -w '\n%{http_code}' -K /dev/fd/3 --data-binary @- "$url/v1/claude" 3<<EOF
+  reply=$(printf '%s' "$event" | curl -q -s --noproxy '*' --connect-timeout 2 -w '\n%{http_code}' -K /dev/fd/3 --data-binary @- "$url/v1/claude$again" 3<<EOF
 header = "Authorization: Bearer $(from token)"
 header = "Content-Type: application/json"
 EOF
@@ -31,5 +32,7 @@ EOF
   esac
   [ "$1" = ask ] || exit 0
   lost=$((lost + 1))
+  # it may have been answered at the desk meanwhile
+  again='?again=1'
   sleep 2
 done

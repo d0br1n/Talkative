@@ -42,14 +42,14 @@ export function harness(path: string, session: Partial<Session> = {}) {
   return { bridge, got, s, said: (text: string) => got.find((c) => c.t === "say" && c.text.startsWith(text)) as Extract<Command, { t: "say" }> | undefined };
 }
 
-export function agentSide(dir: string, o: { saved?: Saved; settleMs?: number; wrap?: (e: ClientEvents, live: (e: ClientEvents) => Client) => Client } = {}) {
+export function agentSide(dir: string, o: { saved?: Saved; settleMs?: number; agentAskMs?: number; wrap?: (e: ClientEvents, live: (e: ClientEvents) => Client) => Client } = {}) {
   const out: AgentToVoice[] = [];
   const saves: Saved[] = [];
   let live!: LiveClient;
   let server!: LiveServer;
   const path = join(dir, "live.json");
   const make = (e: ClientEvents): Client => {
-    live = new LiveClient({ ...e, settleMs: o.settleMs ?? 30, pickupMs: 400 });
+    live = new LiveClient({ ...e, settleMs: o.settleMs ?? 30, pickupMs: 400, agentAskMs: o.agentAskMs });
     server = new LiveServer({ port: 0, path, client: live });
     server.start();
     return live;

@@ -33,6 +33,8 @@ export interface Now {
 const OPEN_MS = 100;
 /** A terminal that is set to accept everything answers at once: that is not worth a card on the phone. */
 const ASK_MS = 250;
+/** How long new words wait to hear what became of those that were taken back. */
+const KNOWN_MS = 1_000;
 
 const HOW = { succeeded: "ok", failed: "failed", interrupted: "stopped" } as const;
 
@@ -70,8 +72,8 @@ export class OpenSession {
   private hushed = false;
   /** words handed to OpenCode that have entered no run yet, by the id they have there */
   private readonly says = new Map<string, string>();
-  /** of those, the ones the owner took back */
-  private readonly dropped = new Set<string>();
+  /** the ones the owner took back, until OpenCode says what became of them: then this is called */
+  private readonly dropped = new Map<string, () => void>();
   /** one after the other, so that they arrive in order */
   private line: Promise<unknown> = Promise.resolve();
   private readonly tools = new Map<string, { name: string; input: unknown }>();
@@ -84,11 +86,11 @@ export class OpenSession {
     this.bridge.start();
   }
 
-  /** The terminal has left it. Resolves once that is told, or could not be. */
-  async close(): Promise<void> {
+  /** The terminal has left it. Resolves once that is told, or could not be. `goesOn`: another terminal has it open and takes over. */
+  async close(goesOn = false): Promise<void> {
     if (this.opening) clearTimeout(this.opening.timer);
     for (const a of this.asks.values()) clearTimeout(a.timer);
-    await this.bridge.stop();
+    await this.bridge.stop(goesOn);
   }
 
   is(o: { title?: string; model?: string; cwd: string }): void {
@@ -138,7 +140,7 @@ export class OpenSession {
         if (mine && !this.session.title && d.item.type === "user") this.is({ ...this.session, title: titleOf(d.item.payload.text) });
         return;
       case "session.inbox.cancelled": {
-        this.dropped.delete(d.inboxID);
+        this.gone(d.inboxID);
         const id = this.says.get(d.inboxID);
         if (id === undefined) return;
         this.says.delete(d.inboxID);
@@ -225,14 +227,16 @@ export class OpenSession {
 
   /** Words have reached the agent. */
   private delivered(message: string): void {
-    if (this.dropped.delete(message)) {
+    const known = this.dropped.get(message);
+    if (known) {
+      this.dropped.delete(message);
       // they slipped through while the owner took them back
       if (this.opening) {
         clearTimeout(this.opening.timer);
         this.opening = null;
         this.hushed = true;
       }
-      return this.interrupt();
+      return void this.interrupt().then(known);
     }
     const id = this.says.get(message);
     if (id === undefined) return;
@@ -265,11 +269,11 @@ export class OpenSession {
     const message = `msg_${id.replace(/[^A-Za-z0-9]/g, "")}`;
     this.says.set(message, id);
     this.line = this.line.then(async () => {
-      if (this.dropped.delete(message)) return;
+      if (this.gone(message)) return;
       try {
         await this.client().session.prompt({ sessionID: this.id, id: message, text });
       } catch (e) {
-        this.dropped.delete(message);
+        this.gone(message);
         if (this.says.delete(message)) this.bridge.unsaid(id, cut(e instanceof Error && e.message ? e.message : "OpenCode didn't take it", 200));
       }
     });
@@ -278,26 +282,39 @@ export class OpenSession {
   private stop(turn: string): void {
     const waiting = [...this.says];
     this.says.clear();
-    for (const [message, id] of waiting) {
-      this.dropped.add(message);
+    const known = waiting.map(([message, id]) => {
       this.bridge.unsaid(id);
-    }
+      return new Promise<void>((resolve) => this.dropped.set(message, resolve));
+    });
     // an interrupt leaves them in OpenCode's line, for the next run to begin with
     if (waiting.length) {
-      void this.line.then(() => {
+      this.first(this.line.then(async () => {
         for (const [inboxID] of waiting) if (this.dropped.has(inboxID)) this.client().session.inbox.cancel({ sessionID: this.id, inboxID }).catch(() => {});
-      });
+        // it answers the same when they are in a run already, and only its events tell
+        await Promise.race([Promise.all(known), new Promise((resolve) => setTimeout(resolve, KNOWN_MS))]);
+      }));
     }
     if (turn !== this.turn) return;
     // an interrupt ends what waits for the answer, but leaves the dialog open at the desk
     const dialogs = [...this.asks].map(([id, a]) => (a.form
       ? this.client().session.form.cancel({ sessionID: a.sessionID, formID: id })
       : this.client().permission.reply({ sessionID: a.sessionID, requestID: id, decision: "reject" })));
-    void Promise.allSettled(dialogs).then(() => this.interrupt());
+    this.first(Promise.allSettled(dialogs).then(() => this.interrupt()));
   }
 
-  private interrupt(): void {
-    void this.client().session.interrupt({ sessionID: this.id }).catch(() => {});
+  private interrupt(): Promise<unknown> {
+    return this.client().session.interrupt({ sessionID: this.id }).catch(() => {});
+  }
+
+  /** Words that were taken back are out of OpenCode's way. False when nobody took them back. */
+  private gone(message: string): boolean {
+    this.dropped.get(message)?.();
+    return this.dropped.delete(message);
+  }
+
+  /** What the owner says after a stop is for a new run: OpenCode gets it once the stop is through, which would end that too. */
+  private first(stop: Promise<unknown>): void {
+    this.line = Promise.allSettled([this.line, stop]);
   }
 
   // ---- what OpenCode asks ----

@@ -11,7 +11,8 @@ The user shows the QR code to themselves. **Do not run the pairing command:** yo
 1. Run `~/.talkative/bin/talkative doctor --json`. If that file does not exist, or a step other than `phone` is `todo` or `owner`, use the `talkative-setup` skill first: `../talkative-setup/SKILL.md`.
 2. Tell the user to show the code, in whichever way fits where you run:
    - Claude Code, OpenCode or Pi: type `/talkative-qr`. Only they see what it shows.
-   - Codex or Copilot in a terminal: type `! ~/.talkative/bin/talkative pair`.
+   - Codex in a terminal: type `! ~/.talkative/bin/talkative pair`.
+   - Copilot in a terminal: type `$` and Enter, which opens a shell, then `~/.talkative/bin/talkative pair`. `exit` leads back. Not with `!`: that puts the code into this conversation.
    - Anywhere else: run `~/.talkative/bin/talkative pair` in a terminal.
 3. They point the iPhone's camera at it, or tap Scan in the Talkative app. The app names this computer's address and asks before it pairs. They can also type the address and the three words below the code.
 4. Run `doctor --json` again: `phone` is `ok` once it has paired.

@@ -11,6 +11,8 @@ interface Say { id: string; text: string }
 const session: Session = { id: '', harness: 'Claude', title: '', cwd: '' }
 let bridge: Bridge | null = null
 let turn: string | null = null
+/** what it began with */
+let asking = ''
 /**
  * Words that wait for the running turn's next step. They wait here: with words in its own queue Claude Code does
  * not end the running command at a stop but moves it to the background, and starts a turn with the words.
@@ -19,7 +21,7 @@ let held: Say[] = []
 /** words handed to Claude Code that have entered no turn yet */
 let says: Say[] = []
 /** of those, the ones the owner took back in that moment */
-let dropped: string[] = []
+let dropped: Say[] = []
 /** the last turn was stopped from the phone, and none has begun since */
 let stopped = false
 /** a dialog is open here */
@@ -76,16 +78,29 @@ async function say($: any, c: Say) {
       mine?.took(id, turn)
     }
   } catch (e) {
+    dropped = dropped.filter((s) => s !== c) // refused: they begin no turn
     if (!says.includes(c)) return
     says = says.filter((s) => s !== c)
     mine?.unsaid(id, cut(e instanceof Error ? e.message : String(e), 200))
   }
 }
 
-async function abort($: any, turnId: string) {
+/**
+ * An abort leaves the words in the conversation without a mark, and the agent would act on them with the next ones.
+ * It names them: Claude Code puts a note before all that the user said since the last answer.
+ */
+const takenBack = (words: string) =>
+  `The user stopped this request: "${cut(words.split('\n\n[')[0]!, 500)}". Do not act on it and do not go on with that work, although it is still in the conversation. It counts again only if they ask for it once more after that.`
+
+async function abort($: any, turnId: string, words: string) {
   try {
     await $.turn.abort({ turnId })
-  } catch {} // it ended by itself
+  } catch {
+    return // it ended by itself
+  }
+  try {
+    await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: takenBack(words) }] } })
+  } catch {}
 }
 
 /** A turn's end from here does not end its running command: Claude Code moves that to the background. */
@@ -104,12 +119,12 @@ function act($: any, c: Command) {
     case 'stop':
       for (const s of held.splice(0)) bridge?.unsaid(s.id)
       for (const s of says.splice(0)) {
-        dropped.push(s.text)
+        dropped.push(s)
         bridge?.unsaid(s.id)
       }
       if (turn !== null && turn === c.turn) {
         stopped = true
-        void abort($, turn)
+        void abort($, turn, asking)
       }
       return
   }
@@ -123,7 +138,7 @@ async function link($: any) {
   session.title = ''
   try {
     const rows = await $.session.messages()
-    session.title = titleOf(rows.find((m: any) => m.role === 'user' && titleOf(m.text))?.text ?? '')
+    session.title = titleOf(rows.find((m: any) => m.role === 'user' && titleOf(m.text) && !m.text.startsWith('This session is being continued from'))?.text ?? '')
   } catch {}
   if (bridge) return
   void handOvers($)
@@ -181,13 +196,14 @@ export const register: Register = (on) => {
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId !== undefined || !bridge) return next(e)
-    const taken = dropped.indexOf(e.text)
+    const taken = dropped.findIndex((s) => s.text === e.text)
     if (taken >= 0) {
       dropped.splice(taken, 1)
-      void abort($, e.turnId)
+      void abort($, e.turnId, e.text)
       return next(e)
     }
     turn = e.turnId
+    asking = e.text
     stopped = false
     const by = says.find((s) => s.text === e.text)
     if (by) says = says.filter((s) => s !== by)
@@ -243,7 +259,8 @@ export const register: Register = (on) => {
 
   // the ordinary hook that asks the phone is not told when the dialog here is answered
   on('session.state', async ($, e, next) => {
-    if (e.status !== 'waiting' && asked) bridge?.settled()
+    if (e.status === 'waiting') bridge?.waiting()
+    else if (asked) bridge?.settled()
     asked = e.status === 'waiting'
     return next(e)
   })

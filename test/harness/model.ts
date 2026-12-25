@@ -1,13 +1,14 @@
 // A scripted model for the harness checks. It reads what to do off the last words the user sent:
 //   [[run touch a.txt]]  calls the shell tool, then says "Finished."
-//   [[slow]]             speaks for about four seconds
+//   [[slow]]             speaks for about four seconds; with a [[run …]], for two before the call
 //   [[ask]]              asks the user a question, if the harness has a tool for that
+//   [[agent touch a.txt]] starts a subagent that calls the shell tool (Claude Code)
 //   [[plan]]             shows a plan and asks to go on with it (Claude Code)
 //   anything else        "Hello from the model. You said: <first words>."
 // Each API a harness may speak has a front of its own (`model-*.ts`).
 
 export interface Said { role: "user" | "assistant" | "tool"; text: string }
-export interface Reply { words: string[]; everyMs: number; tool?: { kind: "run"; command: string } | { kind: "ask" } | { kind: "plan" } }
+export interface Reply { words: string[]; everyMs: number; tool?: { kind: "run"; command: string } | { kind: "ask" } | { kind: "plan" } | { kind: "agent"; prompt: string } }
 
 export const QUESTION = { text: "Which colour?", options: ["Red", "Blue"] };
 
@@ -19,7 +20,9 @@ export function reply(said: Said[]): Reply {
   const now = said.slice(at + 1).map((m) => m.text).join("\n");
   const run = /\[\[run ([^\]]+)\]\]/g;
   const command = [...now.matchAll(run)].at(-1)?.[1];
-  if (command) return { words: ["Let ", "me ", "run ", "that."], everyMs: 5, tool: { kind: "run", command } };
+  if (command) return { words: ["Let ", "me ", "run ", "that."], everyMs: now.includes("[[slow]]") ? 500 : 5, tool: { kind: "run", command } };
+  const agent = /\[\[agent ([^\]]+)\]\]/.exec(now)?.[1];
+  if (agent) return { words: ["One ", "helper."], everyMs: 5, tool: { kind: "agent", prompt: `[[run ${agent}]]` } };
   if (now.includes("[[ask]]")) return { words: ["One ", "question."], everyMs: 5, tool: { kind: "ask" } };
   if (now.includes("[[plan]]")) return { words: ["My ", "plan: ", "write ", "the ", "test."], everyMs: 5, tool: { kind: "plan" } };
   if (now.includes("[[slow]]")) return { words: Array.from({ length: 40 }, (_, i) => `word${i} `), everyMs: 100 };

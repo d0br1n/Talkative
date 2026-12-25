@@ -47,6 +47,83 @@ const extra: Record<string, (w: World) => Promise<void>> = {
       again.stop();
     }
   },
+  /** What was taken back is not in the conversation either: the agent would come to it later. */
+  async stopForgets(w) {
+    const first = w.say("[[run sleep 4713]]");
+    await w.wait("the command", () => w.a.all("tool").some((m) => m.phase === "start" && m.summary.includes("sleep 4713")));
+    const second = w.say("[[run touch forgotten.txt]]");
+    await sleep(700);
+    w.a.c.interrupt();
+    await w.wait("both ends", () => !!w.a.ended(first) && !!w.a.ended(second));
+    const mark = w.model.bodies.length;
+    const o = w.say("something else");
+    await w.wait("the reply", () => !!w.a.ended(o));
+    const later = w.model.bodies.slice(mark);
+    expect(later.some((b) => b.includes("something else")) && !later.some((b) => b.includes("forgotten.txt")), "the model was sent the words that were taken back");
+  },
+  /** Taken back at the moment they begin a turn, whether Codex can already be interrupted or not. */
+  async stopAtOnce(w) {
+    const cards = w.a.all("approval").length;
+    for (const ms of [0, 3, 10, 30]) {
+      const o = w.say("[[run touch atonce.txt]]");
+      await sleep(ms);
+      w.a.c.interrupt();
+      await w.wait("the end", () => !!w.a.ended(o));
+      await sleep(1_000);
+      await w.wait("rest", () => w.a.last("sessions").sessions[0]?.state === "idle");
+    }
+    expect(w.a.all("approval").length === cards && !w.file("atonce.txt"), "the words were acted on");
+  },
+  /** Codex itself leaves subagents at work when it is stopped. */
+  async stopSubagent(w) {
+    const running = () => Bun.spawnSync(["pgrep", "-xf", "sleep 4714"]).exitCode === 0;
+    const o = w.say("[[spawn sleep 4714]]");
+    await w.wait("the subagent's command", running);
+    w.a.c.interrupt();
+    await w.wait("the end", () => !!w.a.ended(o), 5_000);
+    await w.wait("the command's end", () => !running(), 4_000);
+    await w.wait("rest", () => w.a.last("sessions").sessions[0]?.state === "idle");
+  },
+  /** The owner hears that a daemon which hangs has not answered. What it then finds in its queue is not acted on. */
+  async hangs(w) {
+    const signal = (name: string) => Bun.spawnSync(["pkill", `-${name}`, "-f", join(env.CODEX_HOME!, "packages", "app-server-daemon")]);
+    const cards = w.a.all("approval").length;
+    let o: string;
+    expect(signal("STOP").exitCode === 0, "there is no daemon to stop");
+    try {
+      o = w.say("[[run touch hung.txt]]");
+      await w.wait("the news", () => !!w.a.ended(o), 15_000);
+    } finally {
+      signal("CONT");
+    }
+    expect(!w.a.ended(o)!.ok, "it was said to have worked");
+    await sleep(3_000);
+    expect(w.a.all("approval").length === cards && !w.file("hung.txt"), "the words were acted on");
+    const next = w.say("and now");
+    await w.wait("the reply", () => !!w.a.ended(next));
+    expect(w.a.text(next).startsWith("Hello from the model."), `the reply was: ${w.a.text(next)}`);
+  },
+  /** An agent side that dies takes no approval with it: the desk and the next agent side still have it. */
+  async approvalOutlives(w) {
+    const [one, two] = [1, 2].map(() => agentSide(mkdtempSync(join(env.HOME!, "again-"))));
+    const [dies, comes] = [one!, two!].map((a) => new Codex({ client: a.live(), home: env.CODEX_HOME! }));
+    try {
+      dies!.start();
+      await one!.focused(w.id);
+      const o = w.say("[[run touch outlives.txt]]");
+      await w.wait("the approval", () => one!.all("approval").length > 0);
+      dies!.stop();
+      comes!.start();
+      await w.wait("the approval again", () => two!.all("approval").length > 0);
+      expect(!w.a.ended(o) && !w.file("outlives.txt"), "it was answered by itself");
+      await w.t.keys("Enter");
+      await w.wait("the end", () => !!w.a.ended(o) && two!.all("approvalDone").length > 0);
+      expect(w.file("outlives.txt"), "it did not run");
+    } finally {
+      for (const c of [dies!, comes!]) c.stop();
+      for (const a of [one!, two!]) a.stop();
+    }
+  },
   /** Runs without a person, also those on the same daemon. */
   async keptOut(w) {
     const mark = w.a.out.length;

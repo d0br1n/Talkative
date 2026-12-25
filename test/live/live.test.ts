@@ -1,6 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { readFileSync, statSync } from "node:fs";
 import type { ClientEvents } from "../../src/t3/connector";
+import { Bridge } from "../../plugins/talkative/bridge/core";
 import { Sources } from "../../src/agent/sources";
 import { projectOf } from "../../src/live/client";
 import { toConfig, toShellItem } from "../../src/t3/wire";
@@ -23,6 +24,17 @@ test("a session in a terminal is listed with its project and harness, and gone w
   await bridge.stop();
   await until(() => a.last("sessions").sessions.length === 0);
   expect(a.last("sessions").focus).toBeNull();
+});
+
+test("one that ends while its bridge reports is gone at once too", async () => {
+  const { a, bridge } = await make();
+  bridge.began("t-1");
+  await Bun.sleep(5);
+  bridge.done("t-1", "stopped");
+  for (let i = 0; i < 5; i++) await Promise.resolve(); // it is on its way
+  await bridge.stop();
+  await Bun.sleep(30);
+  expect(a.last("sessions").sessions).toEqual([]);
 });
 
 test("the owner's words reach the session, and the reply comes back word by word as their turn", async () => {
@@ -172,7 +184,8 @@ test("the agent side restarts mid-reply: the focus holds, the approval is back, 
   const token = readFileSync(a.path, "utf8").match(/"token":"([^"]+)"/)![1];
   a.stop();
   const b = agentSide(dir, { saved: a.saves.at(-1), settleMs: 150 });
-  expect(readFileSync(b.path, "utf8")).toContain(token!);
+  // whatever had the port meanwhile may have been shown the old one
+  expect(readFileSync(b.path, "utf8")).not.toContain(token!);
   await until(() => b.last("sessions")?.focus === ID);
   await until(() => !!b.last("approval"));
   await Bun.sleep(5);
@@ -198,6 +211,64 @@ test("a harness that restarts its bridge ends what the old one had open", async 
   expect(a.last("approvalDone")).toMatchObject({ id: "p1", by: "timeout" });
   expect(a.ended("o-1")).toMatchObject({ ok: false });
   expect(a.last("sessions").sessions[0]!.state).not.toBe("working");
+});
+
+test("a session open in two terminals belongs to the one used last, and nothing is said in both", async () => {
+  const { a, bridge, got } = await make();
+  const other = harness(a.path);
+  other.bridge.start();
+  await until(() => (bridge as any).asleep);
+  for (const text of ["one", "two", "three"]) {
+    a.c.turn(`o-${text}`, text, "normal");
+    await until(() => !!other.said(text));
+  }
+  await Bun.sleep(60);
+  expect(got).toEqual([]);
+  bridge.began("t1");
+  await until(() => (other.bridge as any).asleep);
+  a.c.turn("o-4", "four", "normal");
+  await until(() => got.length > 0);
+  expect(got).toMatchObject([{ t: "say" }]);
+  expect(other.said("four")).toBeUndefined();
+  // the one in use is closed
+  await bridge.stop();
+  await a.listed(ID);
+  expect((other.bridge as any).asleep).toBe(false);
+});
+
+test("words that were handed out are not handed out again to the next bridge", async () => {
+  const { a, bridge, said } = await make();
+  (bridge as any).pull = () => new Promise(() => {}); // it takes them, and never confirms it
+  a.c.turn("o-1", "delete it", "normal");
+  await until(() => !!said("delete it"));
+  (bridge as any).running = false;
+  const again = harness(a.path);
+  again.bridge.start();
+  await until(() => !!a.ended("o-1"));
+  await Bun.sleep(60);
+  expect(a.ended("o-1")!.ok).toBe(false);
+  expect(again.got).toEqual([]);
+});
+
+test("stop takes back words that began no turn yet, however long they would wait", async () => {
+  const { a, got, said } = await make();
+  a.c.turn("o-1", "wait for it", "normal");
+  a.c.interrupt();
+  await until(() => got.some((c) => c.t === "stop"));
+  expect(got.map((c) => c.t)).toEqual(["say", "stop"]);
+  expect(said("wait for it")).toBeDefined();
+});
+
+test("an agent side that was away for long is found again before it says which sessions there are", async () => {
+  const waits: number[] = [];
+  const bridge = new Bridge({
+    hub: async () => JSON.stringify({ v: 1, url: "http://127.0.0.1:1", token: "x" }), http: async () => { throw new Error("nobody there"); },
+    sleep: async (ms) => { waits.push(ms); await Bun.sleep(0); }, session: () => ({ id: ID, harness: "Claude", title: "", cwd: "/" }), act: () => {},
+  });
+  bridge.start();
+  await until(() => waits.length > 100);
+  await bridge.stop();
+  expect(Math.max(...waits)).toBe(2_000);
 });
 
 test("a session out of focus is announced when it finishes, with its last words", async () => {
@@ -233,7 +304,8 @@ test("only a holder of the token gets in, never a web page, and the file is the 
   expect(await status({})).toBe(401);
   expect(await status({ authorization: "Bearer wrong" })).toBe(401);
   expect(await status({ authorization: `Bearer ${token}`, origin: "https://evil.example" })).toBe(403);
-  expect(await status({ authorization: `Bearer ${token}` })).toBe(409); // another bridge's session
+  expect(await status({ authorization: `Bearer ${token}` })).toBe(410); // another bridge's session
+  expect(await status({ authorization: `Bearer ${token}` }, "/v1/down?id=live-x&wait=0")).toBe(409);
   expect(await status({ authorization: `Bearer ${token}` }, "/")).toBe(404);
   const up = (body: string) => fetch(`${url}/v1/up`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body }).then((r) => r.status);
   expect(await up("{oops")).toBe(400);
@@ -283,6 +355,33 @@ test("with T3 Code: one list and one focus, and T3 Code going away leaves the te
   await until(() => a.last("sessions").sessions[0]!.title === "New session");
   a.c.turn("o-3", "start over", "normal");
   await until(() => calls.some((c) => c.projectId === "p1"));
+});
+
+test("with T3 Code away, its requests are not read over and over", async () => {
+  let t3!: ClientEvents;
+  let reads = 0;
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  let away = false;
+  const pending = { runs: [], messages: [], items: [{ id: "i1", runId: "", type: "", status: "completed", providerTurnId: null, raw: { type: "approval_request", requestId: "r1", prompt: "ls" } }], requests: [{ id: "r1", kind: "command", status: "pending", decision: null }] };
+  const a = agentSide(scratch(), {
+    wrap: (e, live) => new Sources(e, { live, t3: (x) => ((t3 = x), {
+      start() {}, stop() {}, watch: () => () => {}, launch: async () => {}, send: async () => {}, refreshConfig: async () => {},
+      projection: async () => { reads++; if (away) throw new Error("closed"); return pending; }, command: async () => { throw new Error("closed"); },
+    }) }),
+  });
+  t3.onShell(toShellItem({ kind: "snapshot", snapshot: { projects: [{ id: "p1", title: "shop" }], threads: [{ id: "billing", projectId: "p1", title: "billing", modelSelection: { instanceId: "claudeAgent", model: "m" }, status: "running", pendingRuntimeRequest: { id: "r1", kind: "command", createdAt: "2026-12-25T00:00:00Z" } }] } })!);
+  t3.onUp();
+  await until(() => a.out.some((m) => m.t === "sessions"));
+  (a.c as any).approve("r1", (a.c as any).dir.threads.get("billing"), "command", pending.items[0]!.raw);
+  away = true;
+  t3.onDown("unreachable", "closed");
+  log.mockClear();
+  reads = 0;
+  a.c.decide("r1", true);
+  await Bun.sleep(80);
+  expect(reads).toBeLessThan(2);
+  expect(log).not.toHaveBeenCalled();
+  expect(a.last("approval").id).toBe("r1");
 });
 
 test("a project is named after the nearest repository", () => {

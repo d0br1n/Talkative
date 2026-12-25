@@ -1,6 +1,7 @@
 // What the check against the real Pi (test/harness/pi.ts) does not reach: rare moments, with a Pi that does what a test says.
 import { afterEach, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import repository from "../../package.json";
 import talkative, { type Context, type Pi } from "../../plugins/talkative/pi/index";
@@ -16,6 +17,8 @@ const assistant = (text: string, stopReason = "stop") => ({ role: "assistant", c
 function fakePi(o: { mode?: string; branch?: { type: string; message?: ReturnType<typeof user> }[] } = {}) {
   const handlers = new Map<string, ((e: any, c: Context) => unknown)[]>();
   const [sent, line, notes]: string[][] = [[], [], []];
+  /** what Pi goes on with for each of `sent`, once other extensions let it */
+  const taking: ((f: () => unknown) => any)[] = [];
   let [idle, input, aborts] = [true, "", 0];
   let stop = new AbortController();
   const ctx: Context = {
@@ -32,7 +35,7 @@ function fakePi(o: { mode?: string; branch?: { type: string; message?: ReturnTyp
   };
   const api: Pi = {
     on: (event, h) => handlers.set(event, [...(handlers.get(event) ?? []), h]),
-    registerCommand: () => {}, sendUserMessage: (text) => sent.push(text), exec: async () => ({ stdout: "", stderr: "", code: 0 }),
+    registerCommand: () => {}, sendUserMessage: (text) => { sent.push(text); taking.push(AsyncLocalStorage.snapshot()); }, exec: async () => ({ stdout: "", stderr: "", code: 0 }),
   };
   talkative(api);
   const emit = async (type: string, e: object = {}): Promise<any> => {
@@ -47,7 +50,9 @@ function fakePi(o: { mode?: string; branch?: { type: string; message?: ReturnTyp
     return await emit("message_end", { message: user(text) });
   };
   return {
-    emit, enters, sent, line, ctx, aborts: () => aborts, input: () => input,
+    emit, enters, sent, line, ctx, aborts: () => aborts, input: () => input, types: (text: string) => (input = text),
+    /** The words of `sent` reach the extensions' input handlers, as `text` if one has rewritten them. */
+    arrives: (n: number, text = sent[n]!): Promise<any> => taking[n]!(() => emit("input", { text, source: "extension" })),
     async begins(prompt: string) {
       [idle, stop] = [false, new AbortController()];
       await emit("before_agent_start", { prompt });
@@ -159,13 +164,80 @@ async function takenBack() {
 }
 
 test("words taken back on their way in are kept out", async () => {
-  const { a, pi, words, stop } = await takenBack();
+  const { a, pi, words, say, stop } = await takenBack();
   await stop();
-  expect(await pi.emit("input", { text: words, source: "extension" })).toEqual({ action: "handled" });
-  // typed at the desk, or said once more, they count
-  expect(await pi.emit("input", { text: words, source: "extension" })).toBeUndefined();
+  expect(await pi.arrives(1)).toEqual({ action: "handled" });
   await pi.settles(true);
   await until(() => !!a.ended("o-1") && !!a.ended("o-2"));
+  // typed at the desk, or said once more, they count
+  expect(await pi.emit("input", { text: words, source: "interactive" })).toBeUndefined();
+  say("o-3", "then this");
+  await until(() => pi.sent.length === 3);
+  expect(await pi.arrives(2)).toBeUndefined();
+  expect(await pi.begins(words)).toBeUndefined();
+  await until(() => a.all("turnStart").some((t) => t.turnId === "o-3"));
+});
+
+test("words that another extension rewrote are known again", async () => {
+  const { a, pi, stop } = await takenBack();
+  expect(await pi.arrives(1, "[10:32] THEN THIS")).toBeUndefined();
+  pi.line.push("[10:32] THEN THIS");
+  await stop();
+  expect(pi.input()).toBe("");
+  expect(JSON.stringify(await pi.enters("[10:32] THEN THIS"))).toContain("took this message back");
+  await pi.settles(true);
+  await until(() => !!a.ended("o-2"));
+});
+
+test("words that Pi had already taken out of its line at the stop are kept out of the conversation", async () => {
+  const { pi, words, stop } = await takenBack();
+  pi.line.push(words);
+  await stop();
+  expect(pi.input()).toBe("");
+  expect(JSON.stringify(await pi.enters(words))).not.toContain("then this");
+  // and only they
+  expect(await pi.enters("typed at the desk")).toBeUndefined();
+});
+
+test("words that end like some that were taken back are not taken for them", async () => {
+  const { a, pi, say, stop } = await takenBack();
+  await stop();
+  await pi.settles(true);
+  say("o-3", "and then this"); // it ends in "then this", with all that follows
+  await until(() => pi.sent.length === 3);
+  const before = pi.aborts();
+  expect(await pi.arrives(2)).toBeUndefined();
+  expect(await pi.begins(pi.sent[2]!)).toBeUndefined();
+  expect(pi.aborts()).toBe(before);
+  await until(() => a.all("turnStart").some((t) => t.turnId === "o-3"));
+});
+
+test("what a run began with does not hold back the words after it", async () => {
+  const { a, pi, begun, say } = await linked();
+  await begun("o-1", "work");
+  expect(await pi.arrives(0)).toBeUndefined();
+  a.c.interrupt();
+  await until(() => pi.aborts() > 0);
+  await pi.settles(true);
+  say("o-2", "go on");
+  await until(() => pi.sent.length === 2);
+  // Pi was still telling its extensions of the end: it goes on from there, not from where the words were given
+  expect(await pi.arrives(0, pi.sent[1])).toBeUndefined();
+  expect(await pi.begins(pi.sent[1]!)).toBeUndefined();
+  await until(() => a.all("turnStart").some((t) => t.turnId === "o-2"));
+});
+
+test("a stop at the desk takes them out of the input box, and leaves what was typed there", async () => {
+  const { a, pi, words } = await takenBack();
+  pi.types("half a sentence");
+  pi.line.push(words);
+  pi.ctx.abort();
+  expect(pi.input()).toContain("then this");
+  expect(JSON.stringify(await pi.enters(words))).not.toContain("then this");
+  await pi.settles(true);
+  expect(pi.input()).toBe("half a sentence");
+  await until(() => !!a.ended("o-2"));
+  expect(a.ended("o-2")).toMatchObject({ ok: false, error: "the agent was stopped at its terminal" });
 });
 
 test("words taken back do not stay in the input box, and the desk's own do", async () => {
@@ -199,12 +271,41 @@ test("words that begin a run after the stop are stopped, and the model never rea
 });
 
 test("a stop at the desk catches words on their way in", async () => {
-  const { a, pi, words } = await takenBack();
+  const { a, pi } = await takenBack();
   pi.ctx.abort();
   await pi.settles(true);
   await until(() => !!a.ended("o-2"));
   expect(a.ended("o-2")!.ok).toBe(false);
-  expect(await pi.emit("input", { text: words, source: "extension" })).toEqual({ action: "handled" });
+  expect(await pi.arrives(1)).toEqual({ action: "handled" });
+});
+
+test("words on their way in when the session is left enter nothing after it", async () => {
+  for (const reason of ["new", "reload"]) {
+    const { a, pi, say } = await linked();
+    say("o-1", "hello");
+    await until(() => pi.sent.length === 1);
+    await pi.emit("session_shutdown", { reason });
+    if (reason === "reload") await fakePi().emit("session_start", { reason });
+    await until(() => !!a.ended("o-1"));
+    if (reason === "reload") expect(a.ended("o-1")).toMatchObject({ ok: false, error: "the session's terminal restarted" });
+    expect(await pi.arrives(0)).toEqual({ action: "handled" });
+    cleanUp();
+  }
+});
+
+test("a command without words is not handed to Pi, which would show an error for it", async () => {
+  let polls = 0;
+  const side = Bun.serve({
+    hostname: "127.0.0.1", port: 0,
+    fetch: (req) => (req.method === "POST" ? Response.json({ ok: true }) : ++polls === 1 ? Response.json({ commands: [{ n: 1, t: "say" }, { n: 2, t: "nothing" }] }) : new Promise<Response>(() => {})),
+  });
+  cleanups.push(() => void side.stop(true));
+  writeFileSync(join(scratch(), "live.json"), JSON.stringify({ v: 1, url: `http://127.0.0.1:${side.port}`, token: "x" }));
+  const pi = fakePi();
+  await pi.emit("session_start", { reason: "startup" });
+  await until(() => polls > 1);
+  await Bun.sleep(30);
+  expect(pi.sent.length).toBe(0); // [undefined] would equal []
 });
 
 test("a reload keeps the session, and the end of Pi ends it", async () => {

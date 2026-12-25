@@ -14,6 +14,8 @@ const SWEEP_MS = 5_000;
 const SETTLE_MS = 3_000;
 /** How long a bridge may take to pick up a command. */
 const PICKUP_MS = 10_000;
+/** A subagent's dialog opens at the desk only when the phone's time is over. */
+const AGENT_ASK_MS = 30_000;
 /** Turns kept per session: enough for whoever comes to it. */
 const KEEP_TURNS = 20;
 const MAX_SESSIONS = 100;
@@ -53,8 +55,10 @@ interface Live {
   told: string;
   /** words a bridge has taken that entered no turn yet */
   waiting: Set<string>;
-  /** requests that something else than the bridge waits with, by id */
-  direct: Map<string, (a: Answer | null) => void>;
+  /** requests that something else than the bridge waits with, by id. `atDesk`: its dialog is open there too */
+  direct: Map<string, { end(a: Answer | null): void; atDesk: boolean }>;
+  /** the desk has answered its last dialog, and none was asked here since */
+  quiet: boolean;
   /** the permission mode, where the bridge itself is not told */
   mode?: Mode;
 }
@@ -83,6 +87,7 @@ const alive = (pid: number): boolean => {
 export interface LiveClientOptions extends Pick<ClientEvents, "onUp" | "onConfig" | "onShell"> {
   settleMs?: number;
   pickupMs?: number;
+  agentAskMs?: number;
   now?: () => number;
   alive?: (pid: number) => boolean;
 }
@@ -139,7 +144,7 @@ export class LiveClient implements Client {
       if (this.sessions.size >= MAX_SESSIONS) return true;
       s = {
         info: b.session, boot: b.boot, n: 0, project: projectOf(b.session.cwd), runs: [], messages: [], items: [], requests: [], background: [],
-        lastError: "", orders: [], ordered: 0, poll: null, seenAt: 0, changedAt: this.now(), endedAt: 0, askedAt: 0, told: "", waiting: new Set(), direct: new Map(),
+        lastError: "", orders: [], ordered: 0, poll: null, seenAt: 0, changedAt: this.now(), endedAt: 0, askedAt: 0, told: "", waiting: new Set(), direct: new Map(), quiet: false,
       };
       this.sessions.set(b.session.id, s);
     }
@@ -166,6 +171,17 @@ export class LiveClient implements Client {
 
   // ---- what a session tells by another way than its bridge ----
 
+  /** Another bridge than this one reports this session. */
+  taken(id: string, boot: string): boolean {
+    const s = this.sessions.get(id);
+    return !!s && s.boot !== boot;
+  }
+
+  /** How long a dialog may be kept from the desk for the phone's answer. */
+  get agentAskMs(): number {
+    return this.o.agentAskMs ?? AGENT_ASK_MS;
+  }
+
   knows(id: string): boolean {
     return this.sessions.has(id);
   }
@@ -184,17 +200,22 @@ export class LiveClient implements Client {
     this.tell(s);
   }
 
-  /** Put a request to the owner. Null when it was answered at the desk (`signal`), or the session ended. */
-  async ask(id: string, e: Extract<LiveEvent, { t: "approval" | "question" | "desk" }>, signal: AbortSignal): Promise<Answer | null> {
+  /**
+   * Put a request to the owner. Null when it was answered at the desk (`signal`), or the session ended.
+   * `atDesk`: its dialog is open there. `again`: it was asked before the agent side restarted.
+   */
+  async ask(id: string, e: Extract<LiveEvent, { t: "approval" | "question" | "desk" }>, signal: AbortSignal, { atDesk = true, again = false } = {}): Promise<Answer | null> {
     const s = this.sessions.get(id);
-    if (!s || signal.aborted) return null;
+    // answered at the desk while nobody was here
+    if (!s || signal.aborted || (again && atDesk && s.quiet)) return null;
+    if (atDesk) s.quiet = false;
     const over = (a: Answer | null) => {
       s.direct.delete(e.id);
       this.apply(s, { t: "over", id: e.id, ...(a && "allow" in a ? { allow: a.allow } : a ? { allow: true } : {}) });
       this.tell(s);
     };
-    const answer = new Promise<Answer | null>((resolve) => s.direct.set(e.id, resolve));
-    const gone = () => s.direct.get(e.id)?.(null);
+    const answer = new Promise<Answer | null>((resolve) => s.direct.set(e.id, { end: resolve, atDesk }));
+    const gone = () => s.direct.get(e.id)?.end(null);
     signal.addEventListener("abort", gone);
     this.apply(s, e);
     this.tell(s);
@@ -214,6 +235,10 @@ export class LiveClient implements Client {
     for (const r of s.requests) if (r.status === "pending" && !asks.has(r.id) && !s.direct.has(r.id)) this.apply(s, { t: "over", id: r.id });
     for (const id of [...s.waiting]) if (!entered.has(id)) this.apply(s, { t: "unsaid", id, why: "the session's terminal restarted" });
     s.background = [];
+    // they may have arrived: words are never said twice
+    const [said, rest] = [s.orders.filter((o) => o.handed && o.command.t === "say"), s.orders.filter((o) => !o.handed || o.command.t !== "say")];
+    s.orders = rest;
+    for (const o of said) o.fail(new RpcLostError("the session's terminal restarted"));
   }
 
   /** The commands for a bridge, as soon as there are any. Null when it must start over. `after`: the last one it has. */
@@ -351,7 +376,8 @@ export class LiveClient implements Client {
           questions: e.questions.map((q) => ({ id: q.id, question: q.text, options: q.options.map((label) => ({ label })) })),
         });
       case "settled":
-        for (const id of [...s.direct.keys()]) this.apply(s, { t: "over", id });
+        s.quiet = true;
+        for (const [id, d] of [...s.direct]) if (d.atDesk) this.apply(s, { t: "over", id });
         return;
       case "desk": return this.asked(s, e.id, DESK, {});
       case "over": {
@@ -359,7 +385,7 @@ export class LiveClient implements Client {
         if (!r || r.status !== "pending") return;
         r.status = "resolved";
         r.decision = e.allow === undefined ? null : e.allow ? "accept" : "decline";
-        s.direct.get(e.id)?.(null);
+        s.direct.get(e.id)?.end(null);
         s.direct.delete(e.id);
         return this.pass(s, { kind: "request", request: { ...r } });
       }
@@ -400,7 +426,9 @@ export class LiveClient implements Client {
 
   private thread(s: Live): T3Thread {
     const last = s.runs.findLast((r) => !r.id.startsWith("unsaid-"));
-    const ask = s.requests.find((r) => r.status === "pending");
+    const asks = s.requests.filter((r) => r.status === "pending");
+    // one the owner can answer comes first: the connector reads the others only when the named one changes
+    const ask = asks.find((r) => r.kind !== DESK) ?? asks[0];
     return {
       id: s.info.id, projectId: projectId(s), title: s.info.title || `${s.info.harness} session`,
       model: { instanceId: instanceId(s.info.harness), model: s.info.model ?? "" }, mode: MODE[s.info.mode ?? s.mode!] ?? "",
@@ -435,7 +463,7 @@ export class LiveClient implements Client {
     this.sessions.delete(s.info.id);
     s.poll?.([]);
     for (const o of s.orders.splice(0)) o.fail(new Error("that session has ended"));
-    for (const end of s.direct.values()) end(null);
+    for (const d of s.direct.values()) d.end(null);
     if (this.ready) this.o.onShell({ kind: "threadGone", id: s.info.id });
   }
 
@@ -499,7 +527,7 @@ export class LiveClient implements Client {
       case "runtime-request.respond": {
         const id = String(c.requestId);
         const direct = this.sessions.get(threadId)?.direct.get(id);
-        if (direct) return direct(c.answers ? { answers: c.answers as Record<string, string> } : { allow: c.decision === "accept" });
+        if (direct) return direct.end(c.answers ? { answers: c.answers as Record<string, string> } : { allow: c.decision === "accept" });
         if (this.sessions.get(threadId)?.requests.find((r) => r.id === id)?.status !== "pending") throw new Error("it was answered in the terminal");
         return this.order(threadId, c.answers ? { t: "answer", id, answers: c.answers as Record<string, string> } : { t: "decide", id, allow: c.decision === "accept" });
       }

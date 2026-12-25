@@ -14,9 +14,9 @@ function hook(dir: string, what: "ask" | "tell", event: object, env: Record<stri
   return { p, out: new Response(p.stdout).text() };
 }
 
-async function make() {
+async function make(agentAskMs?: number) {
   const dir = scratch();
-  const a = agentSide(dir);
+  const a = agentSide(dir, { agentAskMs });
   const h = harness(a.path, { id: ID });
   h.bridge.start();
   await a.focused(ID);
@@ -80,6 +80,50 @@ test("the agent side restarts while the hook waits: the phone is asked again, an
   b.c.decide(b.last("approval").id, true);
   expect(JSON.parse(await h.out).hookSpecificOutput.decision).toEqual({ behavior: "allow" });
 }, 15_000);
+
+test("answered at the desk while the agent side was away: the next one does not ask the phone", async () => {
+  const { dir, a, bridge } = await make();
+  bridge.waiting();
+  const h = hook(dir, "ask", PUSH);
+  await until(() => !!a.last("approval"));
+  a.stop();
+  bridge.settled();
+  const b = agentSide(dir, { saved: a.saves.at(-1) });
+  expect(await h.out).toBe("");
+  expect(b.last("approval")).toBeUndefined();
+  // the next dialog is asked again
+  bridge.waiting();
+  const next = hook(dir, "ask", PUSH);
+  await until(() => !!b.last("approval"));
+  b.c.decide(b.last("approval").id, true);
+  expect(await next.out).toContain("allow");
+}, 15_000);
+
+test("what a subagent asks is on the phone for a while only: its dialog opens at the desk after that", async () => {
+  const { dir, a, bridge } = await make(400);
+  const asks = { ...PUSH, agent_id: "a1", agent_type: "general-purpose" };
+  const first = hook(dir, "ask", asks);
+  await until(() => a.all("approval").length === 1);
+  bridge.settled(); // a dialog of the main agent was answered: this one is not open at the desk
+  a.c.decide(a.last("approval").id, true);
+  expect(await first.out).toContain("allow");
+  const second = hook(dir, "ask", asks);
+  await until(() => a.all("approval").length === 2);
+  expect(await second.out).toBe("");
+  await until(() => a.last("notice")?.text.endsWith("needs something you can only give in its terminal."));
+  expect(a.all("approvalDone")).toHaveLength(2);
+  bridge.settled();
+  await until(() => a.last("sessions").sessions[0]!.state === "idle");
+});
+
+test("the owner's own curl settings change nothing", async () => {
+  const { dir, a } = await make();
+  writeFileSync(join(dir, ".curlrc"), "include\n");
+  const h = hook(dir, "ask", PUSH, { HOME: dir });
+  await until(() => !!a.last("approval"));
+  a.c.decide(a.last("approval").id, true);
+  expect(JSON.parse(await h.out).hookSpecificOutput.decision).toEqual({ behavior: "allow" });
+});
 
 test("nobody is kept waiting where Talkative has no part", async () => {
   const { dir, a } = await make();

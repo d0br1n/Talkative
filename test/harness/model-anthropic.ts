@@ -15,6 +15,8 @@ export const anthropicModel = (): Model => serveModel(async (req, path, heard) =
   const said: Said[] = b.messages.filter((m: any) => m.role !== "system").map((m: any) => ({
     role: m.role === "user" && Array.isArray(m.content) && m.content.at(-1)?.type === "tool_result" ? "tool" : m.role, text: textOf(m.content),
   }));
+  // a note from a plugin may quote the user: nobody asks for that
+  for (const m of said) m.text = m.text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "");
   const r = heard(said);
   const tool = b.tools?.length ? r.tool : undefined;
   return events(async (send) => {
@@ -29,6 +31,7 @@ export const anthropicModel = (): Model => serveModel(async (req, path, heard) =
     if (tool) {
       const [name, input] = tool.kind === "run"
         ? ["Bash", { command: tool.command, description: "Do as asked" }]
+        : tool.kind === "agent" ? ["Agent", { description: "Help", prompt: tool.prompt, subagent_type: "general-purpose" }]
         : tool.kind === "plan" ? ["ExitPlanMode", {}] : ["AskUserQuestion", { questions: [{ question: QUESTION.text, header: "Colour", multiSelect: false, options: QUESTION.options.map((label) => ({ label, description: label })) }] }];
       ev("content_block_start", { index: 1, content_block: { type: "tool_use", id: `toolu_${crypto.randomUUID()}`, name, input: {} } });
       ev("content_block_delta", { index: 1, delta: { type: "input_json_delta", partial_json: JSON.stringify(input) } });

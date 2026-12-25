@@ -1,5 +1,4 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { ensureHome, writeSecretFile } from "../config";
 import { claudeHook, knowsClaude } from "./claude";
 import type { LiveClient } from "./client";
@@ -9,15 +8,6 @@ const same = (a: string, b: string): boolean => {
   const [x, y] = [Buffer.from(a), Buffer.from(b)];
   return x.length === y.length && timingSafeEqual(x, y);
 };
-
-/** Kept over restarts, so that bridges find their way back by themselves. */
-function token(path: string): string {
-  try {
-    const t = JSON.parse(readFileSync(path, "utf8")).token;
-    if (typeof t === "string" && t.length >= 32) return t;
-  } catch {}
-  return randomBytes(32).toString("base64url");
-}
 
 /**
  * Where bridges report to and get their commands from. Its token puts words into the owner's sessions, so it
@@ -33,7 +23,8 @@ export class LiveServer {
   }
 
   start(): void {
-    const secret = token(this.o.path);
+    // a new one each time: while nobody was here, bridges showed the last one to whatever had the port
+    const secret = randomBytes(32).toString("base64url");
     const serve = (port: number) => Bun.serve({
       hostname: "127.0.0.1", port, maxRequestBodySize: MAX_BATCH_BYTES, idleTimeout: 60,
       fetch: (req, server) => this.handle(req, server, `Bearer ${secret}`),
@@ -59,9 +50,12 @@ export class LiveServer {
     if (req.headers.has("origin")) return new Response("forbidden", { status: 403 });
     if (!same(req.headers.get("authorization") ?? "", secret)) return new Response("unauthorized", { status: 401 });
     const url = new URL(req.url);
+    // 410: another terminal has the session open and was used last
+    const startOver = (id: string, boot: string) => (this.o.client.taken(id, boot) ? new Response("open in another terminal", { status: 410 }) : new Response("start over", { status: 409 }));
     if (req.method === "POST" && url.pathname === "/v1/up") {
       try {
-        return this.o.client.up(toBatch(await req.text())) ? Response.json({ ok: true }) : new Response("start over", { status: 409 });
+        const b = toBatch(await req.text());
+        return this.o.client.up(b) ? Response.json({ ok: true }) : startOver(b.session.id, b.boot);
       } catch (e) {
         if (!(e instanceof LiveError)) throw e;
         return new Response(e.message, { status: 400 });
@@ -70,15 +64,16 @@ export class LiveServer {
     if (req.method === "GET" && url.pathname === "/v1/down") {
       const q = url.searchParams;
       const wait = Math.min(POLL_MS, Math.max(0, Number(q.get("wait") ?? POLL_MS) || 0));
-      const commands = await this.o.client.down(q.get("id") ?? "", q.get("boot") ?? "", Number(q.get("after")) || 0, wait, req.signal);
-      return commands ? Response.json({ commands: commands.map((c) => ({ n: c.n, ...c.command })) }) : new Response("start over", { status: 409 });
+      const [id, boot] = [q.get("id") ?? "", q.get("boot") ?? ""];
+      const commands = await this.o.client.down(id, boot, Number(q.get("after")) || 0, wait, req.signal);
+      return commands ? Response.json({ commands: commands.map((c) => ({ n: c.n, ...c.command })) }) : startOver(id, boot);
     }
     if (req.method === "POST" && url.pathname === "/v1/claude") {
       let event: unknown;
       try { event = JSON.parse(await req.text()); } catch { return new Response("malformed JSON", { status: 400 }); }
       if (!knowsClaude(this.o.client, event)) return new Response("not found", { status: 404 });
       server.timeout(req, 0); // the owner may take hours
-      const answer = await claudeHook(this.o.client, event, req.signal);
+      const answer = await claudeHook(this.o.client, event, req.signal, url.searchParams.has("again"));
       return answer ? Response.json(answer) : new Response(null, { status: 204 });
     }
     return new Response("not found", { status: 404 });

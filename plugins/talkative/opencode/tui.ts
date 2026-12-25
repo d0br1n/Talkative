@@ -65,24 +65,46 @@ export class Claim {
     try {
       const pid = Number(readFileSync(this.path, "utf8"));
       if (pid === this.pid) return true;
-      if (alive(pid) && Date.now() - statSync(this.path).mtimeMs < CLAIM_MS) return false;
+      if (alive(pid) && Date.now() - statSync(this.path).mtimeMs < CLAIM_MS) {
+        if (this.next() !== this.pid) writeFileSync(`${this.path}.next`, String(this.pid), { mode: 0o600 });
+        return false;
+      }
       unlinkSync(this.path);
     } catch {} // nobody has it
     try {
       mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
       writeFileSync(this.path, String(this.pid), { flag: "wx", mode: 0o600 });
+      this.leaveLine();
       return true;
     } catch {
       return false;
     }
   }
 
+  /** The terminal that takes over as soon as this one lets go. */
+  private next(): number {
+    try { return Number(readFileSync(`${this.path}.next`, "utf8")); } catch { return 0; }
+  }
+
+  private leaveLine(): void {
+    try { if (this.next() === this.pid) unlinkSync(`${this.path}.next`); } catch {}
+  }
+
   renew(): void {
     try { utimesSync(this.path, new Date(), new Date()); } catch {}
   }
 
-  drop(): void {
-    try { if (Number(readFileSync(this.path, "utf8")) === this.pid) unlinkSync(this.path); } catch {}
+  /** True when another terminal goes on with it. */
+  drop(): boolean {
+    this.leaveLine();
+    try {
+      if (Number(readFileSync(this.path, "utf8")) !== this.pid) return false;
+      unlinkSync(this.path);
+    } catch {
+      return false;
+    }
+    const next = this.next();
+    return next > 0 && alive(next);
   }
 }
 
@@ -118,7 +140,7 @@ export class Links {
     clearTimeout(this.ending);
     const all = [...this.open.values()];
     this.open.clear();
-    await Promise.all(all.map((o) => (o.claim.drop(), o.session.close())));
+    await Promise.all(all.map((o) => o.session.close(o.claim.drop())));
   }
 
   private look(): void {
@@ -132,8 +154,7 @@ export class Links {
     for (const [id, o] of [...this.open]) {
       if (this.shown.has(id)) continue;
       this.open.delete(id);
-      o.claim.drop();
-      void o.session.close();
+      void o.session.close(o.claim.drop());
     }
     for (const id of this.shown) {
       // until it is known, it may turn out to be a subagent's
@@ -150,8 +171,10 @@ export class Links {
     const claim = new Claim(`opencode-${id}`);
     const session = new OpenSession(id, { id: `live-opencode-${id}`, harness: "OpenCode", ...is }, () => this.c.client, {
       hub: async () => {
-        const text = await hub();
-        return text !== null && claim.take() ? text : null;
+        if ((await hub()) === null) return null;
+        // the phone must not miss it while the session goes from one terminal to the other
+        while (this.open.get(id)?.claim === claim && !claim.take()) await sleep(LOOK_MS);
+        return this.open.get(id)?.claim === claim ? await hub() : null;
       },
       http: (url, o) => (claim.renew(), http(url, o)),
       sleep,

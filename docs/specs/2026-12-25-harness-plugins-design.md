@@ -80,6 +80,8 @@ HTTP on `127.0.0.1`, port 7892. `~/.talkative/live.json` (mode 600) holds the ad
 - `POST /v1/up`: a numbered batch of events of one session. Every event names what it is about by id, and text carries its position, so a repeated batch changes nothing.
 - `GET /v1/down`: a long poll of at most 25 s for commands. The next poll confirms the last.
 - **409** from either means that the agent side does not know this bridge (it restarted). The bridge then sends its journal: the last turn and what is still open.
+- **410** means that another terminal has the same session open and was used last. The bridge is quiet until a turn begins in its own terminal, or the other one is gone.
+- The token is a new one each time the agent side starts. While it is down, bridges show the last one to whatever has the port.
 
 Events: `turn`, `took`, `unsaid`, `text`, `tool`, `done`, `background`, `approval`, `question`, `desk`, `over`, `settled`, `bye`.
 Commands: `say`, `stop`, `decide`, `answer`.
@@ -89,6 +91,7 @@ A session with no poll for 45 s is gone, unless it named a process that still ru
 ### 6.3 Words in
 
 - The bridge says when the words began a turn (`turn.by`) or entered the running one (`took`). Only then does the voice treat them as heard.
+- **What was stopped stays in Claude Code's conversation, without a mark** when it had begun a turn. The bridge adds a note that names it and says that it no longer counts.
 - **Stop takes back words that wait.** Seen in Claude Code: a message sent while it works starts a turn of its own after an interrupt. The bridge remembers which words were waiting at the stop and ends a turn that starts with them.
 
 ### 6.4 Approvals and questions
@@ -98,7 +101,8 @@ A session with no poll for 45 s is gone, unless it named a process that still ru
 - That hook may not be told when the desk answers. The bridge watches the session's state and reports `settled`.
 - A plan is announced, not asked: its dialog is about how to go on.
 - The phone allows or denies this one call. A bridge never sends a rule, a mode or an "always".
-- When the agent side goes away, an approval stays open at the desk.
+- When the agent side goes away, an approval stays open at the desk. The hook asks again when it is back, unless the bridge says that the desk has answered.
+- What a subagent of Claude Code asks is the exception: its dialog opens at the desk only once the hook has answered. The phone has 30 s, then the desk gets it and the owner hears so.
 
 ### 6.5 With T3 Code
 

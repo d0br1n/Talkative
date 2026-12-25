@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pairScreen } from "../../src/setup/pair";
 import { pairLink } from "../../src/shared/pair-link";
@@ -119,6 +119,33 @@ await check({
       if (w.file("never.txt")) throw new Error("it ran");
       await SCENARIOS.reply!(w);
     },
+    /** What is said right after a stop gets its answer, whatever the stop still has to do. */
+    async stopThenSay(w) {
+      for (let i = 0; i < 6; i++) {
+        const cards = w.a.all("approval").length;
+        const first = w.say(i % 2 ? "[[run touch never.txt]]" : "[[slow]]");
+        if (i % 2) await w.wait("the approval", () => w.a.all("approval").length > cards);
+        w.a.c.interrupt();
+        const next = w.say("only this");
+        await w.wait("both ends", () => !!w.a.ended(first) && !!w.a.ended(next));
+        if (!w.a.text(next).includes("You said: only this")) throw new Error(`round ${i}: it said "${w.a.text(next)}"`);
+        if (/word|run/.test(w.a.text(first).replace("Let me run that.", ""))) throw new Error(`round ${i}: the first went on: ${w.a.text(first)}`);
+        await w.wait("rest", () => w.a.last("sessions").sessions[0]?.state === "idle");
+      }
+      if (w.file("never.txt")) throw new Error("it ran");
+    },
+    /** Words that waited at a stop are not in what the model is sent later. */
+    async takenBack(w) {
+      const first = w.say("[[run sleep 4716]]");
+      await w.wait("the command", () => w.a.all("tool").some((m) => m.phase === "start" && m.summary.includes("sleep 4716")));
+      const second = w.say("a word taken back");
+      await sleep(700);
+      w.a.c.interrupt();
+      await w.wait("both ends", () => !!w.a.ended(first) && !!w.a.ended(second));
+      const mark = w.model.bodies.length;
+      await SCENARIOS.reply!(w);
+      if (w.model.bodies.slice(mark).some((b) => b.includes("a word taken back"))) throw new Error("the model was sent the words");
+    },
     /** Nobody sits at this one. */
     async headless(w) {
       // not `spawnSync`: the model it talks to is in this process
@@ -146,6 +173,37 @@ await check({
       }
       await sleep(500);
       await SCENARIOS.reply!(w);
+    },
+    /** The terminal that links the session is closed in the middle of a reply, and the other goes on with it. */
+    async handover(w) {
+      const other = new Terminal(`check-opencode-other-${process.pid}`);
+      const claim = join(env!.HOME!, ".talkative", "open", w.id.replace("live-", ""));
+      const show = { argv: [OPENCODE, "-s", w.id.replace("live-opencode-", "")], env: env! };
+      try {
+        await other.start(show, w.project);
+        await other.until(/Hello from the model/);
+        await w.wait("it to stand in line", () => existsSync(`${claim}.next`));
+        await sleep(2_000);
+        const from = w.a.out.length;
+        const o = w.say("[[slow]]");
+        await w.wait("a first word", () => w.a.text(o).length > 0);
+        process.kill(Number(readFileSync(claim, "utf8")), "SIGHUP");
+        await w.wait("the end", () => !!w.a.ended(o));
+        const words = w.a.text(o).match(/word\d+/g)!;
+        if (words.join() !== Array.from({ length: 40 }, (_, i) => `word${i}`).join()) throw new Error(`it said: ${words}`);
+        await SCENARIOS.reply!(w);
+        // and back
+        await w.t.stop();
+        await w.t.start(show, w.project);
+        await w.t.until(/Build · Scripted/);
+        await w.wait("it to stand in line again", () => existsSync(`${claim}.next`));
+        await other.stop();
+        await w.wait("the first to have it", () => !existsSync(`${claim}.next`));
+        await SCENARIOS.reply!(w);
+        if (w.a.out.slice(from).some((m) => m.t === "sessions" && m.focus !== w.id)) throw new Error("the phone lost the session");
+      } finally {
+        await other.stop();
+      }
     },
     /** The skills came along, and the agent is told where their files are. */
     async setupCommand(w) {

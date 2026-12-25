@@ -3,6 +3,15 @@ import { events, QUESTION, serveModel, sleep, type Model, type Said } from "./mo
 const textOf = (content: any): string => (typeof content === "string" ? content : (content ?? []).map((c: any) => c.text ?? "").join("\n"));
 const id = (kind: string) => `${kind}_${crypto.randomUUID().slice(0, 8)}`;
 
+/** `[[spawn <command>]]`: a subagent runs the command, and the agent waits for it. */
+function subagent(said: Said[]): [string, object] | null {
+  const { role, text } = said.at(-1) ?? { role: "", text: "" };
+  const command = role === "user" && /\[\[spawn ([^\]]+)\]\]/.exec(text)?.[1];
+  if (command) return ["spawn_agent", { message: `[[run ${command}]]` }];
+  const agent = role === "tool" && /"agent_id":\s*"([^"]+)"/.exec(text)?.[1];
+  return agent ? ["wait_agent", { targets: [agent], timeout_ms: 60_000 }] : null;
+}
+
 /** The OpenAI Responses API, as Codex speaks it. */
 export const responsesModel = (): Model => serveModel(async (req, path, heard) => {
   if (!path.endsWith("/responses")) return Response.json({ data: [], models: [] });
@@ -27,7 +36,11 @@ export const responsesModel = (): Model => serveModel(async (req, path, heard) =
       await sleep(r.everyMs);
     }
     ev("response.output_item.done", { output_index: 0, item: { ...message, content: [{ type: "output_text", text: r.words.join("") }] } });
-    if (r.tool) {
+    const helper = subagent(said);
+    if (helper) {
+      const [name, args] = helper;
+      ev("response.output_item.done", { output_index: 1, item: { type: "function_call", id: id("fc"), call_id: id("call"), namespace: "multi_agent_v1", name, arguments: JSON.stringify(args) } });
+    } else if (r.tool) {
       const [name, args] = r.tool.kind === "run"
         ? ["exec_command", { cmd: r.tool.command, yield_time_ms: 30_000 }]
         : ["request_user_input", { questions: [{ id: "colour", header: "Colour", question: QUESTION.text, options: QUESTION.options.map((label) => ({ label, description: label })) }] }];

@@ -1,6 +1,8 @@
 // What the check against the real Codex (test/harness/codex.ts) cannot bring about: a stand-in for its daemon.
 import { afterEach, expect, spyOn, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { atDesk, Codex, modeOf } from "../../src/live/codex";
 import { agentSide, cleanUp, cleanups, scratch, until } from "./helpers";
@@ -9,6 +11,9 @@ afterEach(cleanUp);
 
 const THREAD = { id: "t-1", cwd: "/tmp/shop", name: "fix the login", preview: "", model: "gpt", status: { type: "idle" }, source: "vscode", threadSource: "user", parentThreadId: null, ephemeral: false };
 type Thread = typeof THREAD | Record<string, unknown>;
+
+/** What a method gives when the daemon hangs. */
+const NOTHING = Symbol();
 
 /** `answers`: what a method gives, instead of what the daemon usually does. */
 function daemon(home: string, o: { threads?: Thread[]; answers?: Record<string, (params: any) => unknown> } = {}) {
@@ -41,7 +46,8 @@ function daemon(home: string, o: { threads?: Thread[]; answers?: Record<string, 
         got.push({ method, params });
         if (id === undefined) return;
         try {
-          ws.send(JSON.stringify({ id, result: (o.answers?.[method] ?? usual[method] ?? (() => ({})))(params) }));
+          const result = (o.answers?.[method] ?? usual[method] ?? (() => ({})))(params);
+          if (result !== NOTHING) ws.send(JSON.stringify({ id, result }));
         } catch (e) {
           ws.send(JSON.stringify({ id, error: { code: -32600, message: (e as Error).message, data: (e as any).data } }));
         }
@@ -81,9 +87,9 @@ const ID = "live-codex-t-1";
 const SPOKEN = [{ type: "agentMessage", id: "m0", text: "On it.", completedAtMs: 1 }];
 const words = (clientId: string) => ({ type: "userMessage", id: `u-${clientId}`, clientId, content: [{ type: "text", text: "hi" }], completedAtMs: 1 });
 
-function join_(home: string, o: { others?: () => number | null } = {}) {
+function join_(home: string, o: { others?: () => number | null; callMs?: number } = {}) {
   const a = agentSide(home);
-  const codex = new Codex({ client: a.live(), home, lookMs: 20, graceMs: 80, others: o.others ?? (() => null) });
+  const codex = new Codex({ client: a.live(), home, lookMs: 20, graceMs: 80, callMs: o.callMs, others: o.others ?? (() => null) });
   codex.start();
   cleanups.push(() => codex.stop());
   return { a, codex };
@@ -216,6 +222,83 @@ test("words taken back while they begin a turn are stopped, not heard as somebod
   expect(a.all("turnStart").filter((t) => t.origin === "agent")).toEqual([]);
 });
 
+test("nor when Codex has the turn before the words, and the first interrupt comes too early for it", async () => {
+  for (const known of [true, false]) {
+    let early = true;
+    const { d, a } = await make({ answers: {
+      "turn/start": () => (known ? { turn: { id: "turn-1" } } : NOTHING),
+      "turn/interrupt": () => { if (early) throw new Error("no active turn to interrupt"); return {}; },
+    } });
+    a.c.turn("o-1", "do it", "normal");
+    await until(() => d.calls("turn/start").length === 1);
+    void a.live().command({ type: "run.interrupt", threadId: ID, runId: "none" });
+    await until(() => !!a.ended("o-1") && (!known || d.calls("turn/interrupt").length === 1));
+    early = false;
+    const before = d.calls("turn/interrupt").length;
+    d.work([]);
+    await until(() => d.calls("thread/resume").length === 1);
+    d.say("item/started", { turnId: "turn-1", item: words(d.calls("turn/start")[0].clientUserMessageId) });
+    await until(() => d.calls("turn/interrupt").length > before);
+    cleanUp();
+  }
+});
+
+test("nor does taking them back end what the turn before left running", async () => {
+  const { d, a } = await make({
+    threads: [THREAD, { ...THREAD, id: "t-2", parentThreadId: "t-1", sessionId: "t-1", threadSource: "subagent", source: { subAgent: {} } }],
+    answers: {
+      "thread/turns/list": (p) => ({ data: [{ id: `turn-of-${p.threadId}`, status: p.threadId === "t-2" ? "inProgress" : "completed", items: [] }] }),
+      "thread/backgroundTerminals/list": () => ({ data: [{ itemId: "server", processId: "3", command: "bun dev" }] }),
+      "turn/start": () => ({ turn: { id: "turn-2" } }),
+    },
+  });
+  await until(() => d.calls("thread/read").some((p) => p.threadId === "t-2"));
+  d.work([words("desk"), ...SPOKEN, { type: "commandExecution", id: "server", command: "bun dev", commandActions: [], status: "inProgress" }]);
+  await until(() => a.all("tool").length > 0);
+  d.rest();
+  await until(() => a.all("turnEnd").length === 1);
+  a.c.turn("o-1", "do it", "normal");
+  await until(() => d.calls("turn/start").length === 1);
+  void a.live().command({ type: "run.interrupt", threadId: ID, runId: "none" });
+  await until(() => !!a.ended("o-1"));
+  d.work([words(d.calls("turn/start")[0].clientUserMessageId)], "turn-2");
+  await until(() => d.calls("turn/interrupt").length > 1);
+  await Bun.sleep(700); // it looks for commands twice
+  expect(d.calls("thread/backgroundTerminals/terminate")).toEqual([]);
+  expect(d.calls("turn/interrupt").every((p) => p.turnId === "turn-2")).toBe(true);
+});
+
+test("words that a hung Codex gets to later are stopped: the owner heard that they failed", async () => {
+  const home = scratch();
+  const d = daemon(home, { answers: { "turn/start": () => NOTHING } });
+  const { a } = join_(home, { callMs: 60 });
+  await a.focused(ID);
+  a.c.turn("o-1", "do it", "normal");
+  await until(() => !!a.ended("o-1"));
+  expect(a.ended("o-1")).toMatchObject({ ok: false, error: "Codex didn't answer" });
+  d.work([words(d.calls("turn/start")[0].clientUserMessageId), ...SPOKEN]);
+  await until(() => d.calls("turn/interrupt").length > 0);
+  expect(a.all("turnStart").filter((t) => t.origin === "agent")).toEqual([]);
+});
+
+test("one that hangs from the start keeps no socket of ours", async () => {
+  const home = scratch();
+  mkdirSync(join(home, "app-server-control"));
+  let came = 0, open = 0;
+  const key = (d: unknown) => /sec-websocket-key: (\S+)/i.exec(String(d))![1];
+  const server = createServer((s) => {
+    came++;
+    open++;
+    s.on("error", () => {}).on("close", () => void open--);
+    s.once("data", (d) => s.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${createHash("sha1").update(`${key(d)}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64")}\r\n\r\n`));
+  });
+  server.listen(join(home, "app-server-control", "app-server-control.sock"));
+  cleanups.push(() => void server.close());
+  join_(home, { callMs: 30 });
+  await until(() => came > 2);
+  await until(() => open < 2);
+});
+
 test("stop ends this turn's command, not one that ran before, and pauses a goal", async () => {
   const { d, a } = await make({ answers: {
     "thread/backgroundTerminals/list": () => ({ data: [{ itemId: "mine", processId: "7", command: "bun test" }, { itemId: "older", processId: "3", command: "bun dev" }] }),
@@ -228,6 +311,24 @@ test("stop ends this turn's command, not one that ran before, and pauses a goal"
   await until(() => d.calls("thread/backgroundTerminals/terminate").length > 0);
   expect(new Set(d.calls("thread/backgroundTerminals/terminate").map((p) => p.processId))).toEqual(new Set(["7"]));
   expect(d.calls("thread/goal/set")).toEqual([{ threadId: "t-1", status: "paused" }]);
+});
+
+test("stop reaches the subagents at work, and no other session's", async () => {
+  const sub = (id: string, of: string) => ({ ...THREAD, id, parentThreadId: of, sessionId: of, threadSource: "subagent", source: { subAgent: {} } });
+  const { d, a } = await make({
+    threads: [THREAD, { ...THREAD, id: "t-9", name: "the other" }, sub("busy", "t-1"), sub("done", "t-1"), sub("theirs", "t-9")],
+    answers: {
+      "thread/turns/list": (p) => ({ data: [{ id: `turn-${p.threadId}`, status: p.threadId === "busy" || p.threadId === "theirs" ? "inProgress" : "completed", items: [] }] }),
+      "thread/backgroundTerminals/list": (p) => ({ data: [{ itemId: "x", processId: `of-${p.threadId}`, command: "sleep 9" }] }),
+    },
+  });
+  await until(() => ["busy", "done", "theirs"].every((id) => d.calls("thread/read").some((p) => p.threadId === id)));
+  d.work([words("desk"), ...SPOKEN]);
+  await until(() => a.all("turnStart").length === 1);
+  a.c.interrupt();
+  await until(() => d.calls("thread/backgroundTerminals/terminate").length > 1);
+  expect(d.calls("turn/interrupt")).toEqual([{ threadId: "t-1", turnId: "turn-1" }, { threadId: "busy", turnId: "turn-busy" }]);
+  expect(new Set(d.calls("thread/backgroundTerminals/terminate").map((p) => p.processId))).toEqual(new Set(["of-busy"]));
 });
 
 test("an approval is for this once; what the phone cannot show is left to the desk without an answer", async () => {
@@ -247,6 +348,37 @@ test("an approval is for this once; what the phone cannot show is left to the de
   await until(() => d.answered.length === 1);
   expect(d.answered).toEqual([{ id: 6, result: { decision: "decline" } }]);
   expect(a.all("question")).toEqual([]);
+});
+
+test("the owner hears when only the terminal can go on", async () => {
+  for (const [method, params] of [
+    ["item/permissions/requestApproval", { itemId: "x", permissions: {} }],
+    ["mcpServer/elicitation/request", { message: "?" }],
+    ["item/tool/requestUserInput", { questions: [{ id: "q", question: "Password?", isSecret: true }] }],
+    ["item/fileChange/requestApproval", { itemId: "unknown" }],
+    ["item/commandExecution/requestApproval", { itemId: "c", command: "make", additionalPermissions: { network: {} } }],
+  ] as const) {
+    const { d, a } = await make();
+    d.work([words("desk"), ...SPOKEN]);
+    await until(() => a.all("turnStart").length === 1);
+    d.ask(1, method, params);
+    await until(() => a.all("notice").some((n) => n.text.endsWith("needs something you can only give in its terminal.")));
+    expect(a.last("sessions").sessions[0]!.state).toBe("needsApproval");
+    d.say("serverRequest/resolved", { requestId: 1 });
+    await until(() => a.last("sessions").sessions[0]!.state === "working");
+    expect(d.answered).toEqual([]);
+    cleanUp();
+  }
+});
+
+test("one that only the terminal can answer does not hide an approval, in a session the owner isn't in", async () => {
+  const { d, a } = await make({ threads: [THREAD, { ...THREAD, id: "t-2", name: "the other" }] });
+  await a.listed("live-codex-t-2");
+  d.ask(1, "mcpServer/elicitation/request", { threadId: "t-2", message: "?" });
+  await until(() => a.all("notice").length === 1);
+  d.ask(2, "item/commandExecution/requestApproval", { threadId: "t-2", itemId: "c", command: "git push" });
+  await until(() => a.all("approval").length === 1);
+  expect(a.last("approval").summary).toContain("git push");
 });
 
 test("a subagent's approval is its parent's session's", async () => {

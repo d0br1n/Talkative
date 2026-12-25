@@ -18,7 +18,7 @@ function detail(input: any): string {
 }
 
 /** Takes an event, and gives what the hook prints: the owner's answer on the phone, or null for none. */
-export async function claudeHook(live: LiveClient, e: any, signal: AbortSignal): Promise<object | null> {
+export async function claudeHook(live: LiveClient, e: any, signal: AbortSignal, again = false): Promise<object | null> {
   const session = idOf(e);
   const mode = MODES[String(e.permission_mode)];
   if (mode) live.tellMode(session, mode);
@@ -36,7 +36,11 @@ export async function claudeHook(live: LiveClient, e: any, signal: AbortSignal):
     // the choice there is about how to go on, not only whether
     : tool === "ExitPlanMode" ? { t: "desk", id }
     : { t: "approval", id, ...describe(tool, input), detail: cut(detail(input), 4_000) };
-  const a = await live.ask(session, ask, signal);
+  // the desk sees what a subagent asks only once this hook has answered: the phone does not keep it for ever
+  const agent = typeof e.agent_id === "string";
+  const until = agent ? AbortSignal.any([signal, AbortSignal.timeout(live.agentAskMs)]) : signal;
+  const a = await live.ask(session, ask, until, { atDesk: !agent, again });
+  if (!a && until.aborted && !signal.aborted) void live.ask(session, { t: "desk", id: `${id}-desk` }, new AbortController().signal);
   if (!a) return null;
   // this one call, never a rule or a mode
   const decision = "answers" in a ? { behavior: "allow", updatedInput: { ...input, answers: a.answers } }

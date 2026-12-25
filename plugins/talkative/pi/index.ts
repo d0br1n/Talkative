@@ -1,5 +1,6 @@
 // Pi: links the session in this terminal to Talkative, and adds /talkative-qr.
 // Pi loads this file as it is, from the `pi` key of the repository's package.json.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { Bridge, titleOf, type Command, type Session } from "../bridge/core";
@@ -27,6 +28,8 @@ export interface Pi {
 }
 
 interface Say { id: string; text: string }
+/** Words handed to Pi. `text`: as Pi has them, once another extension has rewritten them. */
+interface Given extends Say { said: string; at: number; passed?: boolean; back?: boolean }
 
 /** How often to look whether Pi can take words that wait. */
 const LOOK_MS = 100;
@@ -34,10 +37,18 @@ const LOOK_MS = 100;
 const TAKE_MS = 5_000;
 /** Long enough for words to be in Pi's own line before its next step. */
 const LINE_UP_MS = 20;
+/** Words taken back that may still turn up. Most never do, and Pi does not tell. */
+const KEEP_BACK = 20;
+const AT_DESK = "the agent was stopped at its terminal";
 const TAKEN_BACK = "(The user took this message back. Do nothing about it.)";
 
 const LINKED = Symbol.for("talkative.pi");
 const linked = globalThis as { [LINKED]?: boolean };
+/** Which words Pi is taking in: another extension may hold them for long, and change them. */
+const entering = new AsyncLocalStorage<Given>();
+
+/** The longest first: "yes" is also the end of "oh yes". */
+const byLength = (says: Given[]): Given[] => [...says].sort((a, b) => b.text.length - a.text.length);
 
 const textOf = (m: Message): string => (typeof m.content === "string" ? m.content : (m.content ?? []).map((c) => (c.type === "text" ? (c.text ?? "") : "")).join(""));
 /** A skill the owner called is in the message with all its text: its name says enough. */
@@ -69,9 +80,13 @@ export default function talkative(pi: Pi): void {
    */
   let held: Say[] = [];
   /** the words handed to Pi that have entered no turn yet */
-  let given: (Say & { at: number }) | null = null;
+  let given: Given | null = null;
   /** words the owner took back in that moment */
-  let dropped: string[] = [];
+  let dropped: Given[] = [];
+  /** the message that is entering now is one of them */
+  let late = false;
+  /** the running turn's first words, until their message comes */
+  let first: string | null = null;
   /** the running turn is being stopped from here, not at the desk */
   let stopping = false;
   let looking: ReturnType<typeof setTimeout> | undefined;
@@ -79,11 +94,7 @@ export default function talkative(pi: Pi): void {
   function look(): void {
     clearTimeout(looking);
     if (!bridge) return;
-    if (given && ctx.isIdle() && !ctx.hasPendingMessages() && Date.now() - given.at > TAKE_MS) {
-      dropped.push(given.text);
-      bridge.unsaid(given.id, "Pi didn't take it. Its terminal says why");
-      given = null;
-    }
+    if (given && ctx.isIdle() && !ctx.hasPendingMessages() && Date.now() - given.at > TAKE_MS) drop("Pi didn't take it. Its terminal says why");
     if (!given && held.length && ctx.isIdle()) give();
     if (given || held.length) looking = setTimeout(() => {
       // an error here would end Pi
@@ -93,13 +104,29 @@ export default function talkative(pi: Pi): void {
 
   /** The owner's words, as if typed here: they begin a turn, or enter the running one at its next step. */
   function give(): void {
-    given = { ...held.shift()!, at: Date.now() };
-    pi.sendUserMessage(given.text, { deliverAs: "steer" });
+    const { id, text } = held.shift()!;
+    const say: Given = { id, text, said: text, at: Date.now() };
+    given = say;
+    // said once more, they count
+    dropped = dropped.filter((d) => d.said !== text);
+    entering.run(say, () => pi.sendUserMessage(text, { deliverAs: "steer" }));
   }
 
-  /** The words of the phone that are in this message, now that it has reached the agent. */
+  /** The words on their way in are not to reach the agent any more. */
+  function drop(why?: string): void {
+    if (!given) return;
+    given.back = true;
+    dropped = [...dropped, given].slice(-KEEP_BACK);
+    bridge?.unsaid(given.id, why);
+    given = null;
+  }
+
+  /** The words of the phone that are in this message, as they are or with what another extension added. */
+  const whose = (text: string): Given | undefined => byLength(given ? [given, ...dropped] : dropped).find((s) => text.includes(s.text));
+
+  /** They have reached the agent. */
   function taken(text: string): string | undefined {
-    if (!given || !text.includes(given.text)) return undefined;
+    if (!given || whose(text) !== given) return undefined;
     const { id } = given;
     given = null;
     return id;
@@ -107,31 +134,30 @@ export default function talkative(pi: Pi): void {
 
   function act(c: Command): void {
     if (c.t === "say") {
+      if (typeof c.text !== "string") return;
       held.push({ id: c.id, text: c.text });
       return look();
     }
     // Pi asks for no approval and has no questions of its own
     if (c.t !== "stop") return;
     for (const s of held.splice(0)) bridge?.unsaid(s.id);
-    if (given) {
-      dropped.push(given.text);
-      bridge?.unsaid(given.id);
-      given = null;
-    }
+    drop();
     if (turn === null || turn !== c.turn) return;
     stopping = true;
     abort();
   }
 
-  /** Pi moves words from its own line to the input box when it stops: those that were taken back do not stay there. */
   function abort(): void {
-    const before = ctx.ui.getEditorText();
     ctx.abort();
-    const after = ctx.ui.getEditorText();
-    const back = after === before ? [] : dropped.filter((text) => after.includes(text));
-    if (!back.length) return;
-    dropped = dropped.filter((text) => !back.includes(text));
-    ctx.ui.setEditorText(back.reduce((all, text) => all.replace(text, () => ""), after).trim());
+    tidy();
+  }
+
+  /** Pi moves words from its own line to the input box when it stops: those that were taken back do not stay there. */
+  function tidy(): void {
+    const box = ctx.ui.getEditorText();
+    // they stay in `dropped`: Pi may have taken them out of its line already, and still put them into the conversation
+    const rest = byLength(dropped).reduce((all, { text }) => all.replace(text, () => ""), box);
+    if (rest !== box) ctx.ui.setEditorText(rest.trim());
   }
 
   pi.registerCommand("talkative-qr", { description: "Pair your iPhone: show the QR code, to you only", handler: (_, c) => pair(pi, c) });
@@ -155,6 +181,8 @@ export default function talkative(pi: Pi): void {
     clearTimeout(looking);
     const was = bridge;
     if (!was) return;
+    // another extension may still hold them: they are not for whatever comes next
+    drop("the session was closed at its terminal");
     bridge = null;
     delete linked[LINKED];
     // after a reload the session goes on, with this file loaded anew: the phone keeps it
@@ -172,14 +200,19 @@ export default function talkative(pi: Pi): void {
   });
 
   pi.on("input", (e) => {
-    const at = dropped.indexOf(e.text);
-    if (at < 0) return;
-    dropped.splice(at, 1);
-    // the same words typed here, or said again, were not taken back
-    if (e.source === "extension" && given?.text !== e.text) return { action: "handled" };
+    const say = entering.getStore();
+    // typed here, or by another extension, perhaps in the run that these words began
+    if (!say || say.passed) return;
+    say.passed = true;
+    say.text = e.text;
+    if (!say.back) return;
+    dropped = dropped.filter((d) => d !== say);
+    return { action: "handled" };
   });
   pi.on("before_agent_start", (e) => {
     prompt = e.prompt ?? "";
+    const say = entering.getStore();
+    if (say && (say === given || dropped.includes(say))) say.text = prompt;
   });
   pi.on("agent_start", () => {
     // a retry, or more work of the same run
@@ -188,22 +221,34 @@ export default function talkative(pi: Pi): void {
     last = undefined;
     session.title ||= named(prompt);
     const by = taken(prompt);
+    first = by ? prompt : null;
     bridge.began(turn, by ? [by] : []);
   });
 
-  pi.on("message_start", (e: { message: Message }) => {
+  pi.on("message_start", (e: { message: Message }, c) => {
     if (!bridge || turn === null) return;
     if (e.message.role === "assistant") {
       message = `${turn}-${++count}`;
       closed = new Set();
     } else if (e.message.role === "user") {
       const text = textOf(e.message);
+      const begun = text === first;
+      first = null;
+      late = false;
+      if (begun) return;
+      const stopped = c.signal?.aborted;
+      if (stopped && given && whose(text) === given) drop(AT_DESK);
       const id = taken(text);
-      if (id) bridge.took(id, turn);
-      else if (dropped.includes(text)) {
+      if (id) return bridge.took(id, turn);
+      const back = whose(text);
+      late = !!back;
+      if (!back) return;
+      if (stopped) tidy();
+      else {
         stopping = true;
-        ctx.abort();
+        abort();
       }
+      dropped = dropped.filter((d) => d !== back);
     }
   });
   pi.on("message_update", (e) => {
@@ -223,9 +268,8 @@ export default function talkative(pi: Pi): void {
       // not every provider sends its text in pieces
       for (const [i, b] of blocks.entries()) if (b.type === "text" && !closed.has(i)) bridge.whole(turn, `${message}-${i}`, b.text ?? "", true);
     } else if (e.message.role === "user") {
-      const at = dropped.indexOf(textOf(e.message));
-      if (at < 0) return;
-      dropped.splice(at, 1);
+      if (!late) return;
+      late = false;
       // it would stay in the conversation, and be acted on with the next words
       return { message: { ...e.message, content: [{ type: "text", text: TAKEN_BACK }] } };
     }
@@ -254,12 +298,9 @@ export default function talkative(pi: Pi): void {
     turn = null;
     // a stop at the desk is one for these words too
     if (stopped && !stopping) {
-      if (given) {
-        dropped.push(given.text);
-        held.unshift(given);
-        given = null;
-      }
-      for (const s of held.splice(0)) bridge.unsaid(s.id, "the agent was stopped at its terminal");
+      drop(AT_DESK);
+      for (const s of held.splice(0)) bridge.unsaid(s.id, AT_DESK);
+      tidy();
     }
     stopping = false;
     // they came too late for the run that was stopped, and would enter the next one

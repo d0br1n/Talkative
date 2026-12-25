@@ -241,12 +241,15 @@ export class Connector implements AgentHost {
     const t = this.transcript;
     if (!id || !t) return;
     const { sends } = this;
-    for (const m of t.onTheirWay()) void this.stopMessage(id, m);
+    const waiting = t.onTheirWay();
+    for (const m of waiting) void this.stopMessage(id, m);
     void (async () => {
       // one that just started is no longer queued, and is the live run by now
       for (const runId of t.queuedRuns()) await this.client.command({ type: "queued-run.cancel", threadId: id, runId }).catch(() => {});
       const live = t.known ? t.liveRun() : (await this.client.projection(id)).runs.filter((r) => LIVE_RUN.has(r.status)).at(-1)?.id;
       if (live) await this.stopRun(id, live, sends);
+      // a terminal takes them back itself, however long they wait there
+      else if (waiting.length && isLive(id)) await this.stopRun(id, "", sends);
     })().catch((e) => this.notice(`I couldn't stop it: ${(e as Error).message}`));
   }
 
@@ -828,7 +831,7 @@ export class Connector implements AgentHost {
       const p = await this.client.projection(threadId);
       this.applyRequests(threadId, p);
     } catch (e) {
-      if (this.up) {
+      if (!this.away(threadId)) {
         console.error(`agent: could not read a session's requests: ${(e as Error).message}`);
         setTimeout(() => this.up && void this.readRequests(threadId), this.o.settleMs ?? SETTLE_MS);
       }

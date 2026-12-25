@@ -1,6 +1,6 @@
 // What the check against the real OpenCode (test/harness/opencode.ts) does not reach: rare moments, with events that a test says.
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { http, hub, sleep } from "../../plugins/talkative/bridge/node";
 import { skills } from "../../plugins/talkative/opencode/server";
@@ -15,10 +15,11 @@ const ID = `live-opencode-${OC}`;
 const REST: Now = { running: false, permissions: [], forms: [], messages: [] };
 const spoken = (id: string, created: number, text: string) => ({ type: "assistant", id, time: { created }, content: [{ type: "text", text }] });
 
-async function make(o: { refuse?: string; form?: string } = {}) {
+async function make(o: { refuse?: string; form?: string; slowMs?: number } = {}) {
   const a = agentSide(scratch());
   const calls: [string, any][] = [];
   const call = (name: string, fails?: string) => async (i: any) => {
+    if (o.slowMs) await sleep(o.slowMs);
     calls.push([name, i]);
     if (fails) throw new Error(fails);
   };
@@ -73,6 +74,41 @@ test("words that slip into OpenCode while the owner takes them back are stopped,
   await until(() => a.all("turnEnd").length === 3);
   expect(a.all("turnStart").length).toBe(turns + 1);
   expect(a.out.some((m) => m.t === "delta" && m.text.includes("Pushing"))).toBe(false);
+});
+
+test("what the owner says right after a stop reaches OpenCode after all of the stop", async () => {
+  const { a, hear, said, calls } = await make({ slowMs: 30 });
+  const first = await said("o-1", "clean up");
+  hear("session.execution.started");
+  hear("session.inbox.delivered", { inboxID: first });
+  hear("permission.asked", { id: "per_1", action: "shell", resources: ["rm -rf dist"] });
+  await until(() => a.all("approval").length === 1);
+  await said("o-2", "and push it");
+  a.c.interrupt();
+  await said("o-3", "only list it");
+  const order = calls.map(([c]) => c);
+  expect(order.slice(0, -1).sort()).toEqual(["cancel", "interrupt", "permission", "prompt", "prompt"]);
+  expect(order.at(-1)).toBe("prompt");
+});
+
+test("words that were taken back too late are stopped before the next ones go in", async () => {
+  const { a, hear, said, calls, count } = await make({ slowMs: 30 });
+  const first = await said("o-1", "push it");
+  a.c.interrupt();
+  a.c.turn("o-2", "only list it", "brief");
+  await until(() => count("cancel") === 1);
+  // OpenCode took the cancel for done, although the words were in a run
+  hear("session.execution.started");
+  hear("session.inbox.delivered", { inboxID: first });
+  await until(() => count("prompt") === 2);
+  expect(calls.map(([c]) => c)).toEqual(["prompt", "cancel", "interrupt", "prompt"]);
+  hear("session.execution.interrupted", { reason: "user" });
+  hear("session.execution.started");
+  hear("session.inbox.delivered", { inboxID: calls.at(-1)![1].id });
+  says(hear, "Listing.");
+  hear("session.execution.succeeded");
+  await until(() => !!a.ended("o-2"));
+  expect(a.text("o-2")).toBe("Listing.");
 });
 
 test("the owner hears why OpenCode refused their words, and what became of those that were taken back at the desk", async () => {
@@ -201,6 +237,29 @@ test("one terminal at a time links a session, and another takes over from one th
   expect(mine.take()).toBe(true);
   writeFileSync(path, "nonsense");
   expect(mine.take()).toBe(true);
+});
+
+test("a terminal that leaves a session knows whether another goes on with it", async () => {
+  const folder = join(scratch(), "open");
+  const other = Bun.spawn(["sleep", "60"]);
+  cleanups.push(() => other.kill());
+  const [mine, theirs] = [new Claim("opencode-ses_1"), new Claim("opencode-ses_1", other.pid)];
+  mine.take();
+  expect(mine.drop()).toBe(false);
+  mine.take();
+  theirs.take();
+  expect(mine.drop()).toBe(true);
+  expect(theirs.take()).toBe(true);
+  // it waited, and left before its turn came
+  mine.take();
+  mine.drop();
+  expect(theirs.drop()).toBe(false);
+  expect(readdirSync(folder)).toEqual([]);
+  mine.take();
+  theirs.take();
+  other.kill();
+  await other.exited;
+  expect(mine.drop()).toBe(false);
 });
 
 test("OpenCode's package has the plugin's version, brings nothing along, and names files that are there", () => {

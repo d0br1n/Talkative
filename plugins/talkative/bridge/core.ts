@@ -86,11 +86,20 @@ export class Bridge {
   private hubInfo: { url: string; token: string } | null = null;
   private running = false;
   private known = false;
+  /** another terminal has this session open and was used last: quiet until something happens in this one */
+  private asleep = false;
+  /** the last dialog at the desk was answered there or on the phone, and none has opened since */
+  private quiet = false;
   private wake: (() => void) | null = null;
   /** counts the starts, so that a loop from before a stop ends */
   private life = 0;
 
-  constructor(private readonly o: Ports) {}
+  private readonly o: Ports;
+
+  // written out: Copilot's Node drops types, and cannot turn them into code
+  constructor(o: Ports) {
+    this.o = o;
+  }
 
   /** The agent side listens: an approval may wait for the phone. */
   get linked(): boolean {
@@ -112,8 +121,12 @@ export class Bridge {
     this.life++;
     this.wake?.();
     if (goesOn || !this.known || !this.hubInfo) return;
-    this.out.push({ t: "bye" });
-    try { await this.post(1_000); } catch {}
+    try {
+      // a batch on its way has the next number: this one would be taken for a repeat of it
+      const sent = await Promise.race([this.posting?.then(() => true) ?? true, this.o.sleep(1_000)]);
+      this.out.push({ t: "bye" });
+      while (sent && this.known && this.out.length) await this.post(1_000);
+    } catch {}
     this.known = false;
   }
 
@@ -121,6 +134,7 @@ export class Bridge {
 
   /** The agent began to work. `by`: ids of `say` commands it began with. */
   began(turn: string, by: string[] = []): void {
+    this.asleep = false;
     this.lengths.clear();
     this.turn = [];
     this.add({ t: "turn", turn, ...(by.length ? { by } : {}) });
@@ -198,7 +212,13 @@ export class Bridge {
 
   /** Nothing waits for an answer at the desk any more. */
   settled(): void {
+    this.quiet = true;
     this.send({ t: "settled" });
+  }
+
+  /** A dialog opened at the desk. */
+  waiting(): void {
+    this.quiet = false;
   }
 
   /** The session has a new title, model or mode: tell of it although nothing happened. */
@@ -231,22 +251,23 @@ export class Bridge {
       } catch {
         this.known = false;
         this.wake?.(); // the other loop may be waiting for something to send
-        try { await this.o.sleep(failures++ < 30 ? RETRY_MS : IDLE_RETRY_MS); } catch { return; }
+        // where Talkative is set up, its agent side waits only a moment for the sessions after it started
+        try { await this.o.sleep(failures++ < 30 || this.hubInfo ? RETRY_MS : IDLE_RETRY_MS); } catch { return; }
       }
     }
   }
 
   /** Send what there is, then wait for more. */
   private async push(): Promise<void> {
-    if (!this.known) return await this.hello();
-    if (!this.out.length && !this.stale) {
+    if (!this.known && !this.asleep) return await this.hello();
+    if (this.asleep || (!this.out.length && !this.stale)) {
       await new Promise<void>((resolve) => {
         this.wake = resolve;
       });
       this.wake = null;
       return;
     }
-    await this.post(10_000);
+    await (this.posting = this.post(10_000));
   }
 
   /** Start over with an agent side that does not know this session. */
@@ -260,16 +281,19 @@ export class Bridge {
     this.boot = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     this.n = 0;
     this.after = 0;
-    this.out = [...this.turn, ...(this.background ? [this.background] : []), ...this.asks.values()].map((e) => ({ ...e }));
+    this.out = [...this.turn, ...(this.background ? [this.background] : []), ...this.asks.values(), ...(this.quiet ? [{ t: "settled" }] : [])].map((e) => ({ ...e }));
     this.known = true;
-    await this.post(10_000);
+    await (this.posting = this.post(10_000));
     this.polls?.();
   }
+
+  private posting: Promise<void> | null = null;
 
   private async post(timeoutMs: number): Promise<void> {
     const events = this.out.slice(0, BATCH);
     this.stale = false;
     const r = await this.call("POST", "/v1/up", timeoutMs, JSON.stringify({ v: VERSION, boot: this.boot, n: this.n + 1, session: this.o.session(), events }));
+    if (r.status === 410) return this.sleep();
     // a batch it cannot read would be refused for ever
     if (r.status !== 200 && r.status !== 400) throw new Error(`answered ${r.status}`);
     this.n++;
@@ -279,15 +303,28 @@ export class Bridge {
   private after = 0;
   private polls: (() => void) | null = null;
 
+  /** The session belongs to another terminal now. */
+  private sleep(): void {
+    this.asleep = true;
+    this.known = false;
+  }
+
   private async pull(): Promise<void> {
-    if (!this.known || this.n === 0) {
-      await Promise.race([new Promise<void>((resolve) => (this.polls = resolve)), this.o.sleep(RETRY_MS)]);
+    const { asleep } = this;
+    if (asleep || !this.known || this.n === 0) {
+      await Promise.race([new Promise<void>((resolve) => (this.polls = resolve)), this.o.sleep(asleep ? IDLE_RETRY_MS : RETRY_MS)]);
       this.polls = null;
-      return;
+      if (!asleep || !this.asleep) return;
     }
     const { boot } = this;
     const r = await this.call("GET", `/v1/down?id=${encodeURIComponent(this.o.session().id)}&boot=${boot}&after=${this.after}`, 40_000);
     if (boot !== this.boot) return;
+    if (r.status === 410) return this.sleep();
+    if (this.asleep) {
+      // the other terminal is gone
+      this.asleep = false;
+      return this.wake?.();
+    }
     if (r.status !== 200) throw new Error(`answered ${r.status}`);
     for (const c of JSON.parse(r.text).commands as (Command & { n: number })[]) {
       if (c.n <= this.after) continue;
