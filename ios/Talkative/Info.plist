@@ -48,6 +48,21 @@
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
 	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>talkative</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Talkative scans the code on your computer to pair with it.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Talkative listens so you can talk with your agent.</string>
 	<key>NSAppTransportSecurity</key>

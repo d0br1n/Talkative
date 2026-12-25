@@ -18,6 +18,8 @@ final class AppModel: ObservableObject {
     /// The voice side's address from the last pairing (`host` or `host:port`), for the pair
     /// screen to fill in after the pairing expired.
     @Published private(set) var lastAddress = ""
+    /// The scanner for a pairing code is open.
+    @Published var scanning = false
     let log: RemoteLog
 
     private let tokens: TokenStore
@@ -53,7 +55,8 @@ final class AppModel: ObservableObject {
 
     // MARK: - Actions
 
-    /// Pairs with the voice side, keeps the credentials in the Keychain, and joins.
+    /// Pairs with the voice side, keeps the credentials in the Keychain, and joins. Until the voice side has agreed,
+    /// an old pairing goes on as it was.
     func pair(address: String, code: String) async throws {
         let c = try await pairing.pair(address: address, code: code)
         do {
@@ -71,6 +74,8 @@ final class AppModel: ObservableObject {
     func join() {
         guard let c = credentials else { return }
         room.join(c, mic: state.mic)
+        // the room tells only of changes, and a new pairing began with a new state
+        dispatch(.connection(room.connection))
     }
 
     func leave() {

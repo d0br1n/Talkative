@@ -19,9 +19,10 @@ test("sidestore source for 0.3.0 and a 1,234-byte ipa", async () => {
     expect(app.developerName).toBe("d0br1n");
     // AltStore 2 lists what the app asks for; the reason is the app's own Info.plist string
     const plist = readFileSync("ios/Talkative/Info.plist", "utf8");
-    const mic = /<key>NSMicrophoneUsageDescription<\/key>\s*<string>([^<]*)<\/string>/.exec(plist)![1];
-    expect(mic).toBe("Talkative listens so you can talk with your agent.");
-    expect(app.appPermissions).toEqual({ entitlements: [], privacy: { NSMicrophoneUsageDescription: mic } });
+    const asks = Object.fromEntries([...plist.matchAll(/<key>(NS\w+UsageDescription)<\/key>\s*<string>([^<]*)<\/string>/g)].map((m) => [m[1], m[2]]));
+    expect(asks.NSMicrophoneUsageDescription).toBe("Talkative listens so you can talk with your agent.");
+    // SideStore refuses to install an app that asks for more than its source says
+    expect(app.appPermissions).toEqual({ entitlements: [], privacy: asks });
     const v = app.versions[0];
     expect(v.version).toBe("0.3.0");
     expect(v.size).toBe(1234);

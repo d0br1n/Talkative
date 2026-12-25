@@ -20,6 +20,10 @@ struct RootView: View {
             CRTOverlay()
         }
         .environmentObject(model)
+        .pairsByLink(model) {
+            defer { showingOptions = false; showingSessions = false }
+            return showingOptions || showingSessions
+        }
         .sheet(isPresented: $showingOptions) {
             OptionsView()
                 .environmentObject(model)
