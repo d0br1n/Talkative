@@ -1,31 +1,33 @@
 import SwiftUI
 import TalkativeCore
 
-/// No pairing: the pair screen. Otherwise the main screen, with options and the sessions as sheets.
+/// No pairing: the pair screen. Otherwise the main screen, with settings and the sessions as sheets.
 struct RootView: View {
     @StateObject private var model = AppModel()
-    @State private var showingOptions = false
-    @State private var showingSessions = false
+    @State private var showingSettings = Demo.opensSettings
+    @State private var showingSessions = Demo.current == .sessions
     @Environment(\.tokens) private var tokens
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack {
-            Color(tokens.palette.background).ignoresSafeArea()
+            tokens.background.ignoresSafeArea()
             if model.credentials == nil {
                 PairView()
+                    .transition(.opacity)
             } else {
-                MainView(openOptions: { showingOptions = true }, openSessions: { showingSessions = true })
+                MainView(openSettings: { showingSettings = true }, openSessions: { showingSessions = true })
+                    .transition(.opacity)
             }
-            CRTOverlay()
         }
+        .animation(.easeOut(duration: 0.3), value: model.credentials == nil)
         .environmentObject(model)
         .pairsByLink(model) {
-            defer { showingOptions = false; showingSessions = false }
-            return showingOptions || showingSessions
+            defer { showingSettings = false; showingSessions = false }
+            return showingSettings || showingSessions
         }
-        .sheet(isPresented: $showingOptions) {
-            OptionsView()
+        .sheet(isPresented: $showingSettings) {
+            SettingsView()
                 .environmentObject(model)
         }
         .sheet(isPresented: $showingSessions) {
@@ -34,7 +36,7 @@ struct RootView: View {
         }
         .onChange(of: model.credentials == nil) { _, unpaired in
             if unpaired {
-                showingOptions = false
+                showingSettings = false
                 showingSessions = false
             }
         }
@@ -42,7 +44,7 @@ struct RootView: View {
             model.setActive(phase == .active)
         }
         // Outermost, so the sheets inherit it too: selection, carets and default-tinted
-        // controls use the accent, never system blue.
-        .tint(Color(tokens.palette.accent))
+        // controls use amber, never system blue.
+        .tint(tokens.accentText)
     }
 }

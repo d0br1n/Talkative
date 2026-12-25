@@ -1,106 +1,146 @@
 import SwiftUI
 import TalkativeCore
 
-/// Pair this phone with the voice side.
+/// Pair this phone with the voice server.
 struct PairView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.tokens) private var tokens
     @State private var address = ""
     @State private var code = ""
-    @State private var pairing = false
+    @State private var phase = ActionPhase.ready
     @State private var failure: String?
+    @FocusState private var field: Field?
+
+    private enum Field { case address, code }
 
     var body: some View {
-        let p = tokens.palette
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                logo
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 22)
-                    .padding(.bottom, 6)
+            VStack(spacing: 24) {
+                VStack(spacing: 22) {
+                    PairMark()
+                    Wordmark(height: 38)
+                }
+                .padding(.top, 44)
+                .padding(.bottom, 8)
+
                 if model.state.connection == .expired {
-                    Text(verbatim: "Your pairing expired after 30 days. Pair again.")
-                        .font(.mono(13))
-                        .foregroundStyle(Color(p.danger))
+                    Text(verbatim: "Your pairing ended after 30 days. Pair again to go on.")
+                        .font(.subheadline)
+                        .foregroundStyle(tokens.danger)
+                        .multilineTextAlignment(.center)
                 }
                 if model.stillPairedThere {
                     Text(verbatim: "Your computer couldn't be told, so it still waits for this phone. Run talkative unpair there.")
-                        .font(.mono(13))
-                        .foregroundStyle(Color(p.danger))
+                        .font(.subheadline)
+                        .foregroundStyle(tokens.danger)
+                        .multilineTextAlignment(.center)
                 }
-                Text(verbatim: "Pair this phone with your computer. Show the code there with talkative pair, then scan it or type it in.")
-                    .font(.mono(13))
-                    .foregroundStyle(Color(p.muted))
-                Button { model.scanning = true } label: {
-                    Text(verbatim: "[ scan the code ]")
-                        .font(.mono(15, bold: true))
-                        .foregroundStyle(Color(p.background))
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(Color(p.accent))
+
+                VStack(alignment: .leading, spacing: 8) {
+                    // one amber button at a time: this one, until there is something typed in to connect with
+                    ActionButton(title: "Scan the code", isPrimary: !filled, systemImage: "qrcode.viewfinder",
+                                 phase: phase == .ready ? .ready : .inactive) {
+                        field = nil
+                        model.scanning = true
+                    }
+                    CardNote("Run talkative pair on your computer to show it.")
                 }
-                .buttonStyle(.plain)
-                TerminalField(label: "pair › voice side", text: $address, placeholder: "100.101.102.103", keyboard: .URL)
-                VStack(alignment: .leading, spacing: 6) {
-                    TerminalField(label: "pair › code", text: $code, placeholder: "amber wire lantern")
-                    Text(verbatim: "Three words. A new code is made after each pairing.")
-                        .font(.mono(12))
-                        .foregroundStyle(Color(p.muted))
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Card {
+                        row("Address", text: $address, placeholder: "100.101.102.103", focus: .address)
+                            .keyboardType(.URL)
+                            .submitLabel(.next)
+                            .onSubmit { field = .code }
+                        RowLine()
+                        row("Code", text: $code, placeholder: "amber wire lantern", focus: .code)
+                            .submitLabel(.go)
+                            .onSubmit(connect)
+                    }
+                    CardNote(failure ?? "Or type in what is written under the code.", isProblem: failure != nil)
                 }
-                BracketButton(title: pairing ? "[ connecting… ]" : "[ connect ]", style: .outline) {
-                    Task { await connect() }
-                }
-                .disabled(pairing)
-                if let failure {
-                    Text(verbatim: failure)
-                        .font(.mono(13))
-                        .foregroundStyle(Color(p.danger))
-                        .accessibilityAddTraits(.isStaticText)
-                }
-                Text(verbatim: "Your voice goes to your own computer only: over Tailscale, or through a relay that gets nothing but encrypted sound.")
-                    .font(.mono(12))
-                    .foregroundStyle(Color(p.muted))
-                    .padding(.top, 24)
+
+                ActionButton(title: "Connect", busyTitle: "Connecting", doneTitle: "Paired",
+                             phase: filled || phase != .ready ? phase : .inactive, action: connect)
+
+                Text(verbatim: "Your voice goes only to your own computer: over Tailscale, or through a relay that gets nothing but encrypted sound.")
+                    .font(.footnote)
+                    .foregroundStyle(tokens.muted)
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 8)
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
             .padding(.bottom, 24)
         }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
         .scrollDismissesKeyboard(.interactively)
-        .foregroundStyle(Color(p.text))
+        .foregroundStyle(tokens.text)
         .onAppear { if address.isEmpty { address = model.lastAddress } }
+        .sensoryFeedback(.error, trigger: failure) { _, now in now != nil }
     }
 
-    private var logo: some View {
-        VStack(spacing: 22) {
-            AsciiArt(resource: "lockup-mark", pointSize: 7.5, color: Color(tokens.palette.accent))
-            AsciiArt(resource: "wordmark", pointSize: 4.1, color: Color(tokens.palette.text))
+    private var filled: Bool {
+        !address.trimmingCharacters(in: .whitespaces).isEmpty && !code.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    private func row(_ label: String, text: Binding<String>, placeholder: String, focus: Field) -> some View {
+        HStack(spacing: 12) {
+            Text(verbatim: label)
+                .frame(minWidth: 76, alignment: .leading)
+                .accessibilityHidden(true)
+            TextField("", text: text, prompt: Text(verbatim: placeholder).foregroundStyle(tokens.muted))
+                .focused($field, equals: focus)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .accessibilityLabel(label)
         }
-        .phosphorGlow()
-        .flicker()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Talkative")
-        .accessibilityAddTraits(.isImage)
+        .padding(.horizontal, 16)
+        .frame(minHeight: 54)
+        .contentShape(Rectangle())
+        .onTapGesture { field = focus }
     }
 
-    private func connect() async {
-        pairing = true
+    private func connect() {
+        guard filled, phase == .ready else { return }
+        field = nil
+        phase = .busy
         failure = nil
-        defer { pairing = false }
-        do {
-            try await model.pair(address: address, code: code)
-        } catch let e as PairingError {
-            failure = PairView.message(for: e)
-        } catch {
-            failure = PairView.message(for: .unreachable(String(describing: error)))
+        Task {
+            do {
+                let paired = try await model.pair(address: address, code: code)
+                phase = .done
+                // long enough to see that it worked
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                model.enter(paired)
+            } catch let e as PairingError {
+                failure = PairView.message(for: e)
+                phase = .ready
+            } catch {
+                failure = PairView.message(for: .unreachable(String(describing: error)))
+                phase = .ready
+            }
         }
     }
 
     static func message(for e: PairingError) -> String {
         switch e {
-        case .wrongCode: return "That code didn't match. Check the code the voice side prints."
+        case .wrongCode: return "That code didn't match. Check the one your computer shows."
         case .locked: return "Too many tries. Wait a minute, then try again."
         case .invalidAddress: return "That address doesn't look right. Use the Tailscale IP, like 100.101.102.103."
-        case .unreachable: return "Can't reach the voice side at that address."
-        case .badResponse: return "The voice side answered oddly. Is it the Talkative voice side?"
+        case .unreachable: return "Can't reach the voice server at that address."
+        case .badResponse: return "The voice server answered oddly. Is it Talkative's?"
         }
+    }
+}
+
+/// The mark at rest, as in the icon.
+private struct PairMark: View {
+    @Environment(\.tokens) private var tokens
+
+    var body: some View {
+        BarsFrame(heights: VoiceBars.shape, height: 140)
+            .foregroundStyle(tokens.bars)
+            .accessibilityHidden(true)
     }
 }

@@ -51,3 +51,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Archivo (SIL Open Font License 1.1)
+
+The Talkative wordmark (`ios/Talkative/Resources/Assets.xcassets/Wordmark.imageset/Wordmark.svg`) is drawn from outlines of [Archivo](https://github.com/Omnibus-Type/Archivo) Black Italic, with altered letters. Copyright 2020 The Archivo Project Authors. The font itself is not included.

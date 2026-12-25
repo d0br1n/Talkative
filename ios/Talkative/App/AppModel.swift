@@ -15,6 +15,11 @@ final class AppModel: ObservableObject {
     private(set) var micBars: [Double] = Array(repeating: 0, count: barCount)
     private(set) var outputRMS: Double = 0
     private(set) var micRMS: Double = 0
+    /// The agent's voice is to be heard, the short silences between words included.
+    @Published private(set) var speaking = false
+    @Published private(set) var stop = StopControl()
+    /// Approvals whose answer has just arrived, and where they stood: shown a moment longer to say so.
+    @Published private(set) var answered: [(card: Approval, at: Int)] = []
     /// The voice side's address from the last pairing (`host` or `host:port`), for the pair
     /// screen to fill in after the pairing expired.
     @Published private(set) var lastAddress = ""
@@ -39,6 +44,11 @@ final class AppModel: ObservableObject {
     private var active = true
     /// Ends overdue approvals once a second while any with a deadline is shown and the scene is active.
     private var expiryTask: Task<Void, Never>?
+    private var voice = VoiceHold()
+    private var stopTask: Task<Void, Never>?
+    /// How long a choice or an answer is shown as on its way without the voice's word for it.
+    private static let patience: UInt64 = 8_000_000_000
+    private static let answerShown: UInt64 = 800_000_000
 
     init() {
         let log = RemoteLog()
@@ -52,6 +62,12 @@ final class AppModel: ObservableObject {
         let saved = tokens.load()
 
         wire()
+        #if targetEnvironment(simulator)
+        if let demo = Demo.current {
+            show(demo)
+            return
+        }
+        #endif
         if let saved {
             credentials = saved
             lastAddress = AppModel.address(of: saved)
@@ -61,19 +77,22 @@ final class AppModel: ObservableObject {
 
     // MARK: - Actions
 
-    /// Pairs with the voice side, keeps the credentials in the Keychain, and joins. Until the voice side has agreed,
-    /// an old pairing goes on as it was.
-    func pair(address: String, code: String) async throws {
-        enter(try await pairing.pair(address: address, code: code))
+    /// Pairs with the voice side and keeps the credentials in the Keychain; `enter` then joins with them. Until the
+    /// voice side has agreed, an old pairing goes on as it was.
+    func pair(address: String, code: String) async throws -> Credentials {
+        let c = try await pairing.pair(address: address, code: code)
+        save(c)
+        return c
     }
 
     /// The same by a relay, with what its QR code held.
-    func pair(offer: RelayOffer) async throws {
+    func pair(offer: RelayOffer) async throws -> Credentials {
         guard let c = Credentials(try await RelayPairing(offer).run()) else { throw RelayPairingError.refused }
-        enter(c)
+        save(c)
+        return c
     }
 
-    private func enter(_ c: Credentials) {
+    func enter(_ c: Credentials) {
         endChange()
         unpairing = nil
         stillPairedThere = false
@@ -84,13 +103,17 @@ final class AppModel: ObservableObject {
     }
 
     private func keep(_ c: Credentials) {
+        save(c)
+        lastAddress = AppModel.address(of: c)
+        credentials = c
+    }
+
+    private func save(_ c: Credentials) {
         do {
             try tokens.save(c)
         } catch {
             log.add(.error, "keychain: could not save the pairing: \(error)")
         }
-        lastAddress = AppModel.address(of: c)
-        credentials = c
     }
 
     func join() {
@@ -143,6 +166,43 @@ final class AppModel: ObservableObject {
 
     func decide(id: String, allow: Bool) {
         send(.decide(id: id, allow: allow))
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: AppModel.patience)
+            self?.dispatch(.answerOver(id: id))
+        }
+    }
+
+    /// The pending approvals, with those just answered still in their places: nothing may slide under
+    /// a finger that is about to tap again.
+    var cards: [Approval] {
+        var all = state.approvals
+        for a in answered where !all.contains(where: { $0.id == a.card.id }) { all.insert(a.card, at: min(a.at, all.count)) }
+        return all
+    }
+
+    /// Something for stop to end: the agent's work, or its voice.
+    var canStop: Bool { state.busy || speaking }
+
+    /// Always sent, whatever the button looks like.
+    func stopAgent() {
+        if state.connection == .connected, state.agent != .down { stop.tapped(busy: canStop, atRest: state.isAtRest && !speaking, now: Date()) }
+        send(.command(.stop))
+        guard stopTask == nil else { return }
+        stopTask = Task { [weak self] in
+            while let self, self.stop.isPending, !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                var next = self.stop
+                next.tick(busy: self.canStop, now: Date())
+                if next != self.stop { self.stop = next }
+            }
+            self?.stopTask = nil
+        }
+    }
+
+    /// What the voice bars show, at these levels.
+    func barsMode(output: Double, mic: Double) -> VoiceBars.Mode {
+        VoiceBars.mode(connected: state.connection == .connected, agent: state.agent, busy: state.busy,
+                       waiting: state.waitsForOwner, outputRMS: output, micRMS: mic, micOn: state.mic)
     }
 
     func say(_ text: String) {
@@ -272,6 +332,7 @@ final class AppModel: ObservableObject {
         room.onOutputLevels = { [weak self] bars, rms in
             self?.outputBars = bars
             self?.outputRMS = rms
+            self?.heardVoice(rms)
         }
         audio.onInterruptionBegan = { [weak self] in self?.interruptionBegan() }
         audio.onInterruptionEnded = { [weak self] in self?.interruptionEnded() }
@@ -282,6 +343,25 @@ final class AppModel: ObservableObject {
     private func deliver(_ m: FromPhone) {
         dispatch(.sent(m))
         room.send(m)
+        guard case .settings = m, !state.wish.isEmpty else { return }
+        let wishes = state.wishes
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: AppModel.patience)
+            self?.dispatch(.wishOver(wishes: wishes))
+        }
+    }
+
+    private func heardVoice(_ rms: Double) {
+        guard rms > VoiceBars.loud else { return }
+        voice.heard(rms: rms, now: Date())
+        guard !speaking else { return }
+        speaking = true
+        Task { [weak self] in
+            while let self, self.voice.isOn(now: Date()), !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 150_000_000)
+            }
+            self?.speaking = false
+        }
     }
 
     private func received(_ m: ToPhone) {
@@ -293,8 +373,26 @@ final class AppModel: ObservableObject {
     }
 
     private func dispatch(_ action: StoreAction) {
+        let cards = self.cards, focus = state.focus
         TalkativeCore.reduce(&state, action)
         watchApprovals()
+        if stop.isPending, state.connection != .connected || state.agent == .down || state.focus != focus { stop.failed() }
+        switch action {
+        case .unsent(.command(.stop)), .voiceJoined:
+            stop.failed()
+        case .received(.approvalDone(let id, let allow, .owner)):
+            if let at = cards.firstIndex(where: { $0.id == id && $0.answer == allow }) { confirm(cards[at], at: at) }
+        default:
+            break
+        }
+    }
+
+    private func confirm(_ card: Approval, at: Int) {
+        answered.append((card, at))
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: AppModel.answerShown)
+            self?.answered.removeAll { $0.card.id == card.id }
+        }
     }
 
     /// Runs the once-a-second expiry while an approval with a deadline is shown and the scene is active.
@@ -349,4 +447,18 @@ final class AppModel: ObservableObject {
         if let port = url.port, port != PairAddress.defaultPort { return "\(host):\(port)" }
         return host
     }
+
+    #if targetEnvironment(simulator)
+    /// Puts one situation on screen, without a room: for the screenshots.
+    private func show(_ demo: Demo) {
+        demo.actions.forEach { TalkativeCore.reduce(&state, $0) }
+        if demo != .pair, demo != .offer { credentials = Demo.credentials }
+        if demo == .speaking {
+            speaking = true
+            outputRMS = 0.2
+            outputBars = Demo.voice
+        }
+        if demo == .stopping { stop.tapped(busy: canStop, atRest: false, now: Date()) }
+    }
+    #endif
 }

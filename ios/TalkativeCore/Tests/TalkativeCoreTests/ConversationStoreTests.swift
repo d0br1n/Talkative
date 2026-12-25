@@ -40,7 +40,7 @@ final class ConversationStoreTests: XCTestCase {
     func testErrorAppendsAndClearsSending() {
         let s = run([rx(approval()), .sent(.decide(id: "a1", allow: true)), rx(.error(text: "boom"))])
         XCTAssertEqual(s.entries, [.error("boom")])
-        XCTAssertFalse(s.approvals[0].sending)
+        XCTAssertNil(s.approvals[0].answer)
     }
 
     func testDeltaWithoutBlockStartCreatesReply() {
@@ -97,7 +97,7 @@ final class ConversationStoreTests: XCTestCase {
                      .connection(.connected), rx(approval())])
         XCTAssertEqual(s.approvals.count, 1); XCTAssertEqual(s.newApprovals, 1)
         // A decide may have been lost in the reconnect: the card can be answered again.
-        XCTAssertFalse(s.approvals[0].sending)
+        XCTAssertNil(s.approvals[0].answer)
         XCTAssertEqual(s.connection, .connected)
     }
 
@@ -105,15 +105,24 @@ final class ConversationStoreTests: XCTestCase {
         for c in [Connection.reconnecting, .connecting] {
             let s = run([rx(approval("a")), rx(approval("b")), .sent(.decide(id: "a", allow: true)),
                          .sent(.decide(id: "b", allow: false)), .connection(c)])
-            XCTAssertEqual(s.approvals.map(\.sending), [false, false], "\(c)")
+            XCTAssertEqual(s.approvals.map(\.answer), [nil, nil], "\(c)")
         }
     }
 
-    func testConnectedAndLeftKeepSending() {
-        for c in [Connection.connected, .left, .idle, .expired] {
+    func testAnAnswerIsWaitedForOnlyWhileConnected() {
+        for c in [Connection.left, .idle, .expired, .connecting, .reconnecting] {
             let s = run([rx(approval()), .sent(.decide(id: "a1", allow: true)), .connection(c)])
-            XCTAssertTrue(s.approvals[0].sending, "\(c)")
+            XCTAssertNil(s.approvals[0].answer, "\(c)")
         }
+        XCTAssertNotNil(run([rx(approval()), .sent(.decide(id: "a1", allow: true)), .connection(.connected)]).approvals[0].answer)
+    }
+
+    func testAnAnswerThatNobodyConfirmsCanBeGivenAgain() {
+        // the voice sends a card again when T3 Code did not take the answer
+        let s = run([rx(approval("a")), rx(approval("b")), .sent(.decide(id: "a", allow: true)), .sent(.decide(id: "b", allow: false)), rx(approval("a"))])
+        XCTAssertEqual(s.approvals.map(\.answer), [true, false])
+        XCTAssertEqual(run([.answerOver(id: "a")], from: s).approvals.map(\.answer), [nil, false])
+        XCTAssertEqual(run([.answerOver(id: "gone")], from: s).approvals.map(\.answer), [true, false])
     }
 
     func testExpireRemovesDueApprovalsAndRecordsTimeouts() {
@@ -157,20 +166,23 @@ final class ConversationStoreTests: XCTestCase {
         XCTAssertEqual(s.entries, [.error(ConversationState.decisionNotSent)])
         XCTAssertEqual(ConversationState.decisionNotSent,
                        "Not connected, so that decision wasn't sent. Try again once connected.")
-        XCTAssertFalse(s.approvals[0].sending)
+        XCTAssertNil(s.approvals[0].answer)
     }
 
     func testUnsentTapsSaySoOnce() {
         let taps: [FromPhone] = [.command(.stop), .settings(verbosity: .brief, model: nil, effort: nil),
-                                 .said(text: "hi"), .mic(on: false), .audio(on: true), .focus(id: "a")]
+                                 .said(text: "hi"), .focus(id: "a")]
         for m in taps {
-            XCTAssertEqual(run([.unsent(m)]).entries, [.error("Not connected; that wasn't sent.")], "\(m)")
+            let s = run([.unsent(m)])
+            XCTAssertEqual(s.entries, [.error("Not connected; that wasn't sent.")], "\(m)")
+            XCTAssertEqual(s.unsent, 1, "\(m)")
         }
         XCTAssertEqual(ConversationState.notSent, "Not connected; that wasn't sent.")
     }
 
     func testUnsentHelloAndLogSayNothing() {
-        let s = run([.unsent(.hello(protocol: 1)), .unsent(.log(level: .info, text: "x"))])
+        // the microphone and the audio go out with the greeting of the next connect
+        let s = run([.unsent(.hello(protocol: 1)), .unsent(.log(level: .info, text: "x")), .unsent(.mic(on: false)), .unsent(.audio(on: true))])
         XCTAssertEqual(s.entries, [])
     }
 
@@ -187,7 +199,7 @@ final class ConversationStoreTests: XCTestCase {
 
     func testSentDecideSetsSending() {
         let s = run([rx(approval("a")), rx(approval("b")), .sent(.decide(id: "b", allow: true))])
-        XCTAssertFalse(s.approvals[0].sending); XCTAssertTrue(s.approvals[1].sending)
+        XCTAssertNil(s.approvals[0].answer); XCTAssertEqual(s.approvals[1].answer, true)
     }
 
     func testSentMicAndAudio() {
@@ -368,14 +380,14 @@ final class ConversationStoreTests: XCTestCase {
     func testTheSessionsGoOnceTheVoiceHasNone() {
         for join in [[.voiceJoined], [.connection(.reconnecting), .connection(.connected)]] as [[StoreAction]] {
             let s = run([list("a")] + join + replay() + replay())
-            XCTAssertEqual(s.sessions, []); XCTAssertNil(s.focus); XCTAssertNil(SessionLine.text(s))
+            XCTAssertEqual(s.sessions, []); XCTAssertNil(s.focus); XCTAssertNil(SessionHeader(s))
             XCTAssertEqual(run([list("a")], from: s).entries.count, 2, "back with a session, the transcript says so")
         }
     }
 
     func testANewVoiceMayNotHaveTheDecision() {
         let s = run([rx(waiting()), rx(approval()), .sent(.decide(id: "w1", allow: true)), .voiceJoined])
-        XCTAssertEqual(s.approvals.map(\.sending), [false, false])
+        XCTAssertEqual(s.approvals.map(\.answer), [nil, nil])
     }
 
     func testAWaitingApprovalNeverTimesOut() {
@@ -397,5 +409,88 @@ final class ConversationStoreTests: XCTestCase {
         XCTAssertEqual(a.countdown(now: Date(timeIntervalSince1970: 100.4)), "01:39")
         XCTAssertEqual(a.countdown(now: Date(timeIntervalSince1970: 200)), "00:00")
         XCTAssertEqual(a.countdown(now: Date(timeIntervalSince1970: 500)), "00:00")
+    }
+
+    // MARK: - Settings on their way
+
+    private func settings(_ v: Verbosity = .normal, _ m: String = "opus", _ e: Effort = .high) -> StoreAction {
+        .received(.settings(verbosity: v, model: m, effort: e))
+    }
+
+    func testAChosenSettingIsSavedOnceTheVoiceConfirmsIt() {
+        var s = ConversationState(connection: .connected)
+        reduce(&s, settings())
+        reduce(&s, .sent(.settings(verbosity: nil, model: .sonnet, effort: nil)))
+        reduce(&s, .sent(.settings(verbosity: nil, model: nil, effort: .low)))
+        XCTAssertEqual(s.wish, SettingsWish(model: .sonnet, effort: .low))
+        reduce(&s, settings())
+        XCTAssertEqual(s.wish, SettingsWish(model: .sonnet, effort: .low), "the voice's first answer may still have the old ones")
+        reduce(&s, settings(.normal, "sonnet"))
+        XCTAssertEqual(s.wish, SettingsWish(effort: .low))
+        reduce(&s, settings(.normal, "sonnet", .low))
+        XCTAssertTrue(s.wish.isEmpty)
+    }
+
+    func testASettingThatGotLostIsNotWaitedFor() {
+        let ends: [StoreAction] = [
+            .unsent(.settings(verbosity: .brief, model: nil, effort: nil)), .received(.error(text: "no")), .connection(.reconnecting),
+            .voiceJoined, .received(.sessions([], focus: "other")),
+        ]
+        for end in ends {
+            var s = ConversationState(connection: .connected)
+            reduce(&s, .sent(.settings(verbosity: .brief, model: nil, effort: nil)))
+            XCTAssertFalse(s.wish.isEmpty)
+            reduce(&s, end)
+            XCTAssertTrue(s.wish.isEmpty, "\(end)")
+        }
+    }
+
+    func testAnOldTimeoutDoesNotEndANewerChoice() {
+        var s = ConversationState(connection: .connected)
+        reduce(&s, .sent(.settings(verbosity: .brief, model: nil, effort: nil)))
+        let first = s.wishes
+        reduce(&s, .sent(.settings(verbosity: .full, model: nil, effort: nil)))
+        reduce(&s, .wishOver(wishes: first))
+        XCTAssertEqual(s.wish.verbosity, .full)
+        reduce(&s, .wishOver(wishes: s.wishes))
+        XCTAssertTrue(s.wish.isEmpty)
+    }
+
+    func testTheCardKnowsWhichAnswerIsOnItsWay() {
+        for allow in [true, false] {
+            var s = ConversationState(connection: .connected)
+            reduce(&s, .received(.approval(id: "a", tool: "t", summary: "s", detail: "")))
+            reduce(&s, .sent(.decide(id: "a", allow: allow)))
+            XCTAssertEqual(s.approvals[0].answer, allow)
+        }
+    }
+
+    func testAnApprovalAsAQuestion() {
+        func card(_ tool: String, _ summary: String, _ detail: String = "") -> Approval {
+            Approval(id: "a", tool: tool, summary: summary, detail: detail, expiresAt: nil)
+        }
+        XCTAssertEqual(card("Run", "Run: git push").question, "Approve this command?")
+        XCTAssertEqual(card("Edit", "Edit: a.ts").question, "Approve this change?")
+        XCTAssertEqual(card("Tool", "Tool: see T3 Code").question, "Approve this?")
+        XCTAssertEqual(card("Run", "Run: git commit -m 'fix: it'").subject, "git commit -m 'fix: it'")
+        XCTAssertEqual(card("Bash", "Bash").subject, "Bash")
+        XCTAssertEqual(card("mcp__github__delete_branch", "mcp__github__delete_branch: main").subject, "mcp__github__delete_branch: main",
+                       "the question does not say what this is")
+        XCTAssertEqual(card("x", "Say this: hello").subject, "Say this: hello", "that is no tool's name")
+        XCTAssertNil(card("Run", "Run: git push", "git push\n").more)
+        XCTAssertNil(card("Run", "Run: git push").more)
+        XCTAssertEqual(card("Run", "Run: git push", "git push\n\nIt needs the network").more, "git push\n\nIt needs the network")
+    }
+
+    func testATypedMessageIsSentOnceItIsHeardAndNotWhenItFailed() {
+        var s = ConversationState(connection: .connected)
+        reduce(&s, .sent(.said(text: "hi")))
+        XCTAssertEqual([s.heard, s.failures], [0, 0])
+        reduce(&s, .received(.heard(text: "hi")))
+        XCTAssertEqual([s.heard, s.failures], [1, 0])
+        XCTAssertEqual(s.lastHeard, "hi")
+        reduce(&s, .unsent(.said(text: "hi")))
+        reduce(&s, .received(.error(text: "no")))
+        XCTAssertEqual([s.heard, s.failures, s.unsent], [1, 2, 1], "only the first of them never left the phone")
     }
 }

@@ -7,14 +7,18 @@ extension Color {
     }
 }
 
-/// The look for the current appearance: the palette, and whether the dark-only effects (glow, scanlines, vignette) apply.
+/// `Palette` as SwiftUI colours, for the current appearance.
 struct Tokens {
-    let palette: Palette
-    let glows: Bool
+    let background, surface, control, raised, line, text, muted: Color
+    let accent, onAccent, accentText, accentTint, bars, danger, dangerTint, good: Color
 
     init(scheme: ColorScheme) {
-        palette = scheme == .dark ? .dark : .light
-        glows = scheme == .dark
+        let p = scheme == .dark ? Palette.dark : Palette.light
+        background = Color(p.background); surface = Color(p.surface); control = Color(p.control)
+        raised = Color(p.raised); line = Color(p.line); text = Color(p.text); muted = Color(p.muted)
+        accent = Color(p.accent); onAccent = Color(p.onAccent); accentText = Color(p.accentText)
+        accentTint = Color(p.accentTint); bars = Color(p.bars); danger = Color(p.danger)
+        dangerTint = Color(p.dangerTint); good = Color(p.good)
     }
 }
 
@@ -24,13 +28,30 @@ extension EnvironmentValues {
 }
 
 extension Font {
-    /// JetBrains Mono, the only face in the app. `Font.custom` with a size scales with Dynamic Type.
-    static func mono(_ size: CGFloat, bold: Bool = false) -> Font {
-        .custom(bold ? "JetBrainsMono-Bold" : "JetBrainsMono-Regular", size: size)
-    }
+    /// JetBrains Mono, for code only. Scales with Dynamic Type.
+    static let code = Font.custom("JetBrainsMono-Regular", size: 13, relativeTo: .footnote)
+}
 
-    /// Fixed-size variant for ASCII art, which must not reflow.
-    static func monoFixed(_ size: CGFloat, bold: Bool = false) -> Font {
-        .custom(bold ? "JetBrainsMono-Bold" : "JetBrainsMono-Regular", fixedSize: size)
+extension Shape where Self == RoundedRectangle {
+    /// The app's corner: Apple's continuous curve.
+    static func squircle(_ radius: CGFloat) -> RoundedRectangle {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+    }
+}
+
+/// The name, drawn in the text colour. `height` is that of the letters.
+struct Wordmark: View {
+    let height: CGFloat
+    @Environment(\.tokens) private var tokens
+
+    var body: some View {
+        Image("Wordmark")
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(height: height)
+            .foregroundStyle(tokens.text)
+            .accessibilityLabel("Talkative")
+            .accessibilityAddTraits(.isHeader)
     }
 }

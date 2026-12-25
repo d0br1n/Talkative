@@ -61,13 +61,13 @@ On the computer, show the pairing code:
 
 In Claude Code, `/talkative-qr` shows it too, without passing it to the model.
 
-1. Open Talkative and tap `[ scan the code ]`, or point the iPhone's own camera at the code and tap
+1. Open Talkative and tap Scan the code, or point the iPhone's own camera at the code and tap
    the link it finds.
-2. The app shows the address of the computer. Check that it is yours, and tap `Pair with this computer`.
+2. The app shows the address of the computer. Check that it is yours, and tap Pair with this computer.
    Whoever runs the computer you pair with hears your microphone.
 3. iOS asks for microphone access. Allow it.
 
-To type it instead: enter the address and the three words shown under the QR code, and tap `[ connect ]`.
+To type it instead: enter the address and the three words shown under the QR code, and tap Connect.
 By a relay there is nothing to type: the app shows the relay's address in step 2. Without a camera, `talkative code` prints
 the code as a link while `talkative pair` shows it. Open that link on the phone.
 
@@ -75,7 +75,7 @@ The code changes after every successful pair and each time `voice` starts, so re
 you pair a second phone. Five wrong codes lock pairing for 60 seconds.
 
 The phone keeps its pairing for 30 days. To pair again, or to pair with a different voice side,
-open Options (the gear) and tap `[ unpair this phone ]`.
+open Settings (at the top right) and tap "Unpair this iPhone".
 
 ## If it does not connect
 

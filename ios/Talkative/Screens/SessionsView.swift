@@ -1,102 +1,131 @@
 import SwiftUI
 import TalkativeCore
 
-/// The sessions sheet: every session with its state, the focused one marked. Tapping one switches to it.
+/// Every session with its state, the focused one ticked. Tapping one switches to it, and the sheet
+/// closes once the voice has.
 struct SessionsView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.tokens) private var tokens
     @Environment(\.dismiss) private var dismiss
+    /// The session being switched to.
+    @State private var coming: String?
+
+    /// How long to wait for the switch before the list can be used again.
+    private static let patience: UInt64 = 5_000_000_000
 
     var body: some View {
-        let p = tokens.palette
-        ZStack {
-            Color(p.background).ignoresSafeArea()
+        let sessions = model.state.sessions
+        VStack(spacing: 0) {
+            SheetHeader(title: "Sessions") { dismiss() }
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    WordmarkHeader {
-                        Button { dismiss() } label: {
-                            Text(verbatim: "✕")
-                                .font(.mono(20))
-                                .foregroundStyle(Color(p.text))
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
+                VStack(spacing: 14) {
+                    if sessions.isEmpty {
+                        Text(verbatim: "No sessions yet.")
+                            .foregroundStyle(tokens.muted)
+                            .padding(.vertical, 24)
+                    } else {
+                        Card {
+                            ForEach(sessions, id: \.id) { s in
+                                if s.id != sessions.first?.id { RowLine() }
+                                SessionRow(session: s, mark: mark(s)) { choose(s) }
+                            }
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Close")
                     }
-                    Text(verbatim: "## sessions")
-                        .font(.mono(15, bold: true))
-                        .foregroundStyle(Color(p.accent))
-                        .phosphorGlow()
-
-                    if model.state.sessions.isEmpty {
-                        Text(verbatim: "No sessions.")
-                            .font(.mono(13))
-                            .foregroundStyle(Color(p.muted))
-                    }
-                    ForEach(model.state.sessions, id: \.id) { s in
-                        SessionRow(session: s, focused: s.id == model.state.focus) {
-                            model.focus(session: s.id)
-                            dismiss()
-                        }
+                    ActionButton(title: "New session", isPrimary: false, systemImage: "plus") {
+                        model.send(.command(.newConversation))
+                        dismiss()
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.bottom, 24)
+                .padding(.top, 8)
+                .padding(.bottom, 32)
             }
-            CRTOverlay()
+            .scrollIndicators(.hidden)
         }
-        .foregroundStyle(Color(p.text))
+        .foregroundStyle(tokens.text)
+        .presentationBackground(tokens.background)
+        .presentationCornerRadius(30)
+        .presentationDetents([.fraction(0.66), .large])
+        .onChange(of: model.state.focus) { _, now in
+            guard let coming, now == coming else { return }
+            self.coming = nil
+            // long enough to see the tick move
+            Task {
+                try? await Task.sleep(nanoseconds: 420_000_000)
+                dismiss()
+            }
+        }
+        .onChange(of: model.state.failures) { _, _ in coming = nil }
+        .task(id: coming) {
+            guard coming != nil else { return }
+            try? await Task.sleep(nanoseconds: SessionsView.patience)
+            if !Task.isCancelled { coming = nil }
+        }
+        .sensoryFeedback(.success, trigger: model.state.focus)
+    }
+
+    private func mark(_ s: SessionInfo) -> RowMark.Kind {
+        if s.id == coming { return .coming }
+        return s.id == model.state.focus ? .chosen : .none
+    }
+
+    private func choose(_ s: SessionInfo) {
+        // while a switch is on its way, this one takes it back
+        if s.id == model.state.focus, coming == nil { return dismiss() }
+        coming = s.id
+        model.focus(session: s.id)
     }
 }
 
-/// One session: title, state in words, project and harness.
+/// One session: title, project and harness, and its state in words.
 private struct SessionRow: View {
     let session: SessionInfo
-    let focused: Bool
+    let mark: RowMark.Kind
     let choose: () -> Void
     @Environment(\.tokens) private var tokens
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        let p = tokens.palette
         Button(action: choose) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: session.title)
-                        .font(.mono(15, bold: focused))
-                        .foregroundStyle(Color(p.text))
-                        .multilineTextAlignment(.leading)
-                    Spacer(minLength: 0)
-                    if focused {
-                        Text(verbatim: "[current]")
-                            .font(.mono(13, bold: true))
-                            .foregroundStyle(Color(p.accent))
-                            .lineLimit(1)
-                    }
+                        .fontWeight(mark == .chosen ? .semibold : .regular)
+                        .foregroundStyle(tokens.text)
+                        .lineLimit(2)
+                    Text(verbatim: session.whereabouts)
+                        .font(.footnote)
+                        .foregroundStyle(tokens.muted)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if textSize.isAccessibilitySize { words }
                 }
-                Text(verbatim: session.state.words)
-                    .font(.mono(13, bold: session.state.needsOwner))
-                    .foregroundStyle(stateColor)
-                Text(verbatim: "\(session.project) · \(session.harness)")
-                    .font(.mono(12))
-                    .foregroundStyle(Color(p.muted))
-                    .multilineTextAlignment(.leading)
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                if !textSize.isAccessibilitySize { words.fixedSize() }
+                RowMark(kind: mark)
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-            .overlay(Rectangle().stroke(focused ? Color(p.accent) : Color(p.border), lineWidth: 1))
-            .contentShape(Rectangle())
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(minHeight: 66)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RowStyle())
         .accessibilityLabel(Text(verbatim: session.title))
-        .accessibilityValue(Text(verbatim: "\(session.state.words), \(session.project), \(session.harness)"))
+        .accessibilityValue(Text(verbatim: "\(session.state.words), \(session.whereabouts)"))
         .accessibilityHint("Switches to this session")
-        .accessibilityAddTraits(focused ? [.isSelected] : [])
+        .accessibilityAddTraits(mark == .chosen ? [.isSelected] : [])
     }
 
-    private var stateColor: Color {
-        let p = tokens.palette
-        if session.state.needsOwner { return Color(p.accent) }
-        return session.state == .failed ? Color(p.danger) : Color(p.muted)
+    @ViewBuilder private var words: some View {
+        if session.state != .idle {
+            Text(verbatim: session.state.words)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(ink)
+        }
+    }
+
+    private var ink: Color {
+        if session.state.needsOwner { return tokens.accentText }
+        return session.state == .failed ? tokens.danger : tokens.muted
     }
 }

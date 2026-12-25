@@ -1,0 +1,147 @@
+import SwiftUI
+
+// The rows of a card: what they are, and what is being saved of them.
+
+struct SwitchRow: View {
+    let title: String
+    var detail: String?
+    /// `detail` says what the owner still has to do.
+    var needsOwner = false
+    let on: Bool
+    /// Shown as chosen, but not in force yet.
+    var saving = false
+    let set: (Bool) -> Void
+    @Environment(\.tokens) private var tokens
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { on }, set: set)) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: title)
+                        .foregroundStyle(tokens.text)
+                    if let detail {
+                        Text(verbatim: detail)
+                            .font(.footnote)
+                            .foregroundStyle(needsOwner ? tokens.accentText : tokens.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+                if saving { Spinner(label: "Saving") }
+            }
+            .opacity(isEnabled ? 1 : 0.5)
+        }
+        .tint(tokens.accent)
+        .padding(.horizontal, 16)
+        .padding(.vertical, detail == nil ? 0 : 10)
+        .frame(minHeight: 52)
+    }
+}
+
+/// The words of a row that does something.
+struct RowLabel: View {
+    let title: String
+    var ink: Color?
+    /// It leads to a screen of its own.
+    var opens = false
+    var busy = false
+    @Environment(\.tokens) private var tokens
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(verbatim: title).foregroundStyle(ink ?? tokens.text)
+            Spacer(minLength: 0)
+            if busy { Spinner(label: "In progress") }
+            if opens { RowIcon("chevron.right") }
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 52)
+        .opacity(isEnabled || busy ? 1 : 0.5)
+    }
+}
+
+/// Something to read.
+struct ValueRow: View {
+    let title: String
+    let value: String
+    var saving = false
+    @Environment(\.tokens) private var tokens
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(verbatim: title)
+            Spacer(minLength: 0)
+            Text(verbatim: value)
+                .foregroundStyle(tokens.muted)
+                .multilineTextAlignment(.trailing)
+                .textSelection(.enabled)
+            if saving { Spinner(label: "Saving") }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(minHeight: 52)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One of several, chosen from a menu.
+struct MenuRow: View {
+    let title: String
+    let options: [(id: String, name: String)]
+    let selection: String
+    var saving = false
+    let choose: (String) -> Void
+    @Environment(\.tokens) private var tokens
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        let name = options.first { $0.id == selection }?.name ?? selection
+        Menu {
+            Picker(title, selection: Binding(get: { selection }, set: { if $0 != selection { choose($0) } })) {
+                ForEach(options, id: \.id) { Text(verbatim: $0.name).tag($0.id) }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Text(verbatim: title)
+                    .foregroundStyle(tokens.text)
+                Spacer(minLength: 4)
+                Text(verbatim: name)
+                    .foregroundStyle(tokens.muted)
+                    .lineLimit(1)
+                if saving { Spinner(label: "Saving") } else if options.count > 1 { RowIcon("chevron.up.chevron.down") }
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+            .opacity(isEnabled || options.count < 2 ? 1 : 0.5)
+        }
+        .disabled(options.count < 2)
+        .accessibilityLabel(Text(verbatim: title))
+        .accessibilityValue(Text(verbatim: saving ? "\(name), saving" : name))
+    }
+}
+
+private struct RowIcon: View {
+    let name: String
+    @Environment(\.tokens) private var tokens
+
+    init(_ name: String) { self.name = name }
+
+    var body: some View {
+        Image(systemName: name)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(tokens.muted)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct Spinner: View {
+    let label: String
+    @Environment(\.tokens) private var tokens
+
+    var body: some View {
+        ProgressView().controlSize(.small).tint(tokens.muted).accessibilityLabel(Text(verbatim: label))
+    }
+}
