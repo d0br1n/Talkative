@@ -168,6 +168,21 @@ test("words wait for the last of several tools", async () => {
   await until(() => copilot.sent.length === 2);
 });
 
+test("a stop that is sent again by itself leaves the words that came since", async () => {
+  const { a, copilot, say } = await linked();
+  copilot.begins(await say("o-1", "check it"));
+  copilot.emit("tool.execution_start", { toolCallId: "t-1", toolName: "bash", arguments: { command: "make" } });
+  await until(() => a.all("tool").length > 0);
+  a.c.turn("o-2", "and the docs", "normal", ID);
+  await Bun.sleep(40);
+  await a.stopsAgain(ID);
+  expect(copilot.aborts()).toBe(1);
+  copilot.emit("assistant.idle", { aborted: true });
+  copilot.emit("session.idle", { aborted: true });
+  await until(() => copilot.sent.length === 2);
+  expect(a.ended("o-2")).toBeUndefined();
+});
+
 test("words wait while the model writes: in Copilot's line they would move its next command to the background", async () => {
   const { a, copilot, say } = await linked();
   copilot.begins(await say("o-1", "check it"));

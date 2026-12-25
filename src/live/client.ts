@@ -532,7 +532,7 @@ export class LiveClient implements Client {
         if (s && turn && !c.holdQueue && s.stopped === turn) return;
         if (s) s.stopped = turn;
         try {
-          return await this.order(threadId, { t: "stop", turn });
+          return await this.order(threadId, { t: "stop", turn, ...(c.holdQueue ? {} : { keep: true }) });
         } catch (e) {
           if (s) s.stopped = "";
           throw e;

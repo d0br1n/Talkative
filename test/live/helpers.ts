@@ -74,6 +74,11 @@ export function agentSide(dir: string, o: { saved?: Saved; settleMs?: number; ag
     all: <T extends AgentToVoice["t"]>(t: T) => out.filter((m) => m.t === t) as Extract<AgentToVoice, { t: T }>[],
     text: (turnId: string) => out.flatMap((m) => (m.t === "delta" && m.turnId === turnId ? [m.text] : [])).join(""),
     ended: (turnId: string) => out.find((m) => m.t === "turnEnd" && m.turnId === turnId) as Extract<AgentToVoice, { t: "turnEnd" }> | undefined,
+    /** The stop that the connector sends again by itself, after the owner has said more. */
+    stopsAgain: async (id: string) => {
+      const run = (await live.projection(id)).runs.find((r) => r.status === "running")!;
+      await live.command({ type: "run.interrupt", threadId: id, runId: run.id });
+    },
     listed: (id: string) => until(() => !!last("sessions")?.sessions.some((s) => s.id === id)),
     focused: async (id: string) => {
       await until(() => !!last("sessions")?.sessions.some((s) => s.id === id));

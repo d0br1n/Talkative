@@ -214,7 +214,7 @@ test("words taken back while they begin a turn are stopped, not heard as somebod
   a.c.turn("o-1", "do it", "normal");
   await until(() => d.calls("turn/start").length === 1);
   const id = d.calls("turn/start")[0].clientUserMessageId;
-  void a.live().command({ type: "run.interrupt", threadId: ID, runId: "none" });
+  void a.live().command({ type: "run.interrupt", threadId: ID, runId: "none", holdQueue: true });
   await until(() => !!a.ended("o-1"));
   d.work([words(id)]);
   await until(() => d.calls("turn/interrupt").length > 0);
@@ -231,7 +231,7 @@ test("nor when Codex has the turn before the words, and the first interrupt come
     } });
     a.c.turn("o-1", "do it", "normal");
     await until(() => d.calls("turn/start").length === 1);
-    void a.live().command({ type: "run.interrupt", threadId: ID, runId: "none" });
+    void a.live().command({ type: "run.interrupt", threadId: ID, runId: "none", holdQueue: true });
     await until(() => !!a.ended("o-1") && (!known || d.calls("turn/interrupt").length === 1));
     early = false;
     const before = d.calls("turn/interrupt").length;
@@ -259,7 +259,7 @@ test("nor does taking them back end what the turn before left running", async ()
   await until(() => a.all("turnEnd").length === 1);
   a.c.turn("o-1", "do it", "normal");
   await until(() => d.calls("turn/start").length === 1);
-  void a.live().command({ type: "run.interrupt", threadId: ID, runId: "none" });
+  void a.live().command({ type: "run.interrupt", threadId: ID, runId: "none", holdQueue: true });
   await until(() => !!a.ended("o-1"));
   d.work([words(d.calls("turn/start")[0].clientUserMessageId)], "turn-2");
   await until(() => d.calls("turn/interrupt").length > 1);

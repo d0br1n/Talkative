@@ -139,6 +139,18 @@ test("Pi tries again by itself: one turn, which fails with the last reason", asy
   expect(a.all("turnStart").length).toBe(1);
 });
 
+test("a stop that is sent again by itself leaves the words that came since", async () => {
+  const { a, pi, say, begun } = await linked();
+  await begun("o-1", "work");
+  say("o-2", "then this");
+  await Bun.sleep(30);
+  await a.stopsAgain(ID);
+  await pi.settles(true);
+  await until(() => pi.sent.length === 2);
+  expect(pi.sent[1]!.startsWith("then this")).toBe(true);
+  expect(a.ended("o-2")).toBeUndefined();
+});
+
 test("a stop at the desk is one for the words that wait too, and the owner hears it", async () => {
   const { a, pi, say, begun } = await linked();
   await begun("o-1", "work");

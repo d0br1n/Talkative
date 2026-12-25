@@ -1,11 +1,12 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ClientEvents } from "../../src/t3/connector";
 import { Bridge } from "../../plugins/talkative/bridge/core";
 import { Sources } from "../../src/agent/sources";
 import { projectOf } from "../../src/live/client";
 import { toConfig, toShellItem } from "../../src/t3/wire";
-import { agentSide, cleanUp, harness, scratch, until } from "./helpers";
+import { agentSide, cleanUp, cleanups, harness, scratch, until } from "./helpers";
 
 afterEach(cleanUp);
 const ID = "live-claude-1";
@@ -276,9 +277,68 @@ test("a stop that is repeated by itself does not take back what the owner said a
   stop({});
   const got = await live.down(session.id, "b", 0, 1_000);
   expect(got?.map((c) => c.command.t)).toEqual(["stop"]);
+  // one without a turn, before its turn was known: the bridge has to hear it again, and that the new words stay
+  void live.command({ type: "run.interrupt", threadId: session.id, runId: "", holdQueue: true }).catch(() => {});
+  stop({});
+  const both = await live.down(session.id, "b", got!.at(-1)!.n, 1_000);
+  expect(both?.map((c) => c.command)).toEqual([{ t: "stop", turn: "" }, { t: "stop", turn: "t-1", keep: true }]);
+  got!.push(...both!);
   // the owner says stop once more
   stop({ holdQueue: true });
   expect((await live.down(session.id, "b", got!.at(-1)!.n, 1_000))?.map((c) => c.command.t)).toEqual(["stop"]);
+});
+
+test("an agent side that answers at once with nothing, or with nonsense, is not asked without a pause", async () => {
+  for (const commands of [[], "x", {}, null]) {
+    const dir = scratch();
+    let polls = 0;
+    const server = Bun.serve({
+      hostname: "127.0.0.1", port: 0,
+      fetch: (req) => (new URL(req.url).pathname === "/v1/down" ? (polls++, Response.json({ commands })) : Response.json({ ok: true })),
+    });
+    cleanups.push(() => void server.stop(true));
+    const path = join(dir, "live.json");
+    writeFileSync(path, JSON.stringify({ v: 1, url: `http://127.0.0.1:${server.port}`, token: "x" }));
+    const { bridge } = harness(path);
+    bridge.start();
+    await until(() => polls > 0);
+    await Bun.sleep(300);
+    // the waits of these tests are 15 ms at most
+    expect(polls).toBeLessThan(25);
+  }
+});
+
+test("an approval stays open when the bridge starts over in the middle of a long turn", async () => {
+  const { a, bridge, got } = await make();
+  bridge.began("t1");
+  for (let i = 0; i < 150; i++) for (const phase of ["start", "end"] as const) bridge.tool("t1", `x${i}`, phase, "bash", { command: `echo ${i}` });
+  bridge.approval("p1", "Bash", { command: "touch a.txt" });
+  await until(() => a.all("approval").length === 1);
+  // one request got no answer
+  const { boot } = bridge as any;
+  (bridge as any).known = false;
+  bridge.changed();
+  await until(() => (bridge as any).boot !== boot && bridge.linked);
+  await Bun.sleep(100);
+  expect(a.all("approvalDone")).toEqual([]);
+  a.c.decide("p1", true);
+  await until(() => got.some((c) => c.t === "decide"));
+});
+
+test("a long turn that is too much for one request is told in several after a restart", async () => {
+  const { a, bridge } = await make();
+  bridge.began("t1");
+  for (let i = 0; i < 150; i++) for (const phase of ["start", "end"] as const) bridge.tool("t1", `x${i}`, phase, "bash", { command: `${i} ${"語".repeat(2_000)}` });
+  bridge.text("t1", "m1", "Done with ");
+  await until(() => a.text(a.last("turnStart")?.turnId ?? "") === "Done with ");
+  const { turnId } = a.last("turnStart");
+  a.server().stop();
+  (a.live() as any).sessions.clear();
+  a.server().start();
+  bridge.text("t1", "m1", "all of it.", true);
+  bridge.done("t1", "ok");
+  await until(() => !!a.ended(turnId));
+  expect(a.text(turnId)).toBe("Done with all of it.");
 });
 
 test("stop takes back words that began no turn yet, however long they would wait", async () => {

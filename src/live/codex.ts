@@ -729,8 +729,9 @@ export class Codex {
     switch (c.t) {
       case "say": return this.say(s, c.id, c.text);
       case "stop": {
-        const lost = [...s.words];
-        s.words.clear();
+        // `keep`: sent again by itself, and what waits by now was said after it
+        const lost = c.keep ? [] : [...s.words];
+        if (!c.keep) s.words.clear();
         for (const [id, into] of lost) s.dropped.set(id, into);
         if (lost.length) this.tell(s, ...lost.map(([id]): LiveEvent => ({ t: "unsaid", id })));
         // or the turn they are just beginning

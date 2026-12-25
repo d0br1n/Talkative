@@ -249,8 +249,9 @@ export default async function talkative(joinSession: Join): Promise<(gone?: bool
         held.push({ id: c.id, text: c.text });
         return release();
       case "stop":
-        for (const s of held.splice(0)) bridge?.unsaid(s.id);
-        for (const id of [...given.keys()]) {
+        // `keep`: sent again by itself, and what waits by now was said after it
+        if (!c.keep) for (const s of held.splice(0)) bridge?.unsaid(s.id);
+        if (!c.keep) for (const id of [...given.keys()]) {
           void takeBack(id);
           refuse(id);
         }

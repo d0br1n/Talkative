@@ -16,7 +16,7 @@ export interface Session {
 
 export type Command =
   | { t: "say"; id: string; text: string }
-  | { t: "stop"; turn: string }
+  | { t: "stop"; turn: string; keep?: boolean }
   | { t: "decide"; id: string; allow: boolean }
   | { t: "answer"; id: string; answers: Record<string, string> };
 
@@ -38,7 +38,11 @@ const VERSION = 1;
 /** How soon to look for the agent side again, first and later. */
 const RETRY_MS = 2_000;
 const IDLE_RETRY_MS = 10_000;
+/** The agent side holds a poll open until there is something to do. One that does not is asked no more often than this. */
+const POLL_AGAIN_MS = 1_000;
 const BATCH = 200;
+/** The agent side takes a megabyte at a time, and a letter can be three bytes. */
+const BATCH_LETTERS = 250_000;
 const WHAT_CAP = 2_000;
 
 /** One line of at most this length, never ending in half a character. */
@@ -281,7 +285,9 @@ export class Bridge {
     this.boot = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     this.n = 0;
     this.after = 0;
-    this.out = [...this.turn, ...(this.background ? [this.background] : []), ...this.asks.values(), ...(this.quiet ? [{ t: "settled" }] : [])].map((e) => ({ ...e }));
+    // what is open comes early: the agent side takes for over what the first batch does not mention
+    const open = [...(this.background ? [this.background] : []), ...this.asks.values()];
+    this.out = [...this.turn.slice(0, 1), ...open, ...this.turn.slice(1), ...(this.quiet ? [{ t: "settled" }] : [])].map((e) => ({ ...e }));
     this.known = true;
     await (this.posting = this.post(10_000));
     this.polls?.();
@@ -290,7 +296,9 @@ export class Bridge {
   private posting: Promise<void> | null = null;
 
   private async post(timeoutMs: number): Promise<void> {
-    const events = this.out.slice(0, BATCH);
+    let [count, letters] = [0, 0];
+    while (count < Math.min(BATCH, this.out.length) && letters < BATCH_LETTERS) letters += JSON.stringify(this.out[count++]).length;
+    const events = this.out.slice(0, count);
     this.stale = false;
     const r = await this.call("POST", "/v1/up", timeoutMs, JSON.stringify({ v: VERSION, boot: this.boot, n: this.n + 1, session: this.o.session(), events }));
     if (r.status === 410) return this.sleep();
@@ -317,6 +325,7 @@ export class Bridge {
       if (!asleep || !this.asleep) return;
     }
     const { boot } = this;
+    const from = Date.now();
     const r = await this.call("GET", `/v1/down?id=${encodeURIComponent(this.o.session().id)}&boot=${boot}&after=${this.after}`, 40_000);
     if (boot !== this.boot) return;
     if (r.status === 410) return this.sleep();
@@ -326,11 +335,16 @@ export class Bridge {
       return this.wake?.();
     }
     if (r.status !== 200) throw new Error(`answered ${r.status}`);
-    for (const c of JSON.parse(r.text).commands as (Command & { n: number })[]) {
-      if (c.n <= this.after) continue;
+    const { commands } = JSON.parse(r.text) as { commands: (Command & { n: number })[] };
+    if (!Array.isArray(commands)) throw new Error("not the agent side");
+    let news = false;
+    for (const c of commands) {
+      if (!(c.n > this.after)) continue;
       this.after = c.n;
+      news = true;
       try { this.o.act(c); } catch {}
     }
+    if (!news && Date.now() - from < POLL_AGAIN_MS) await this.o.sleep(POLL_AGAIN_MS);
   }
 
   private async call(method: string, path: string, timeoutMs: number, body?: string): Promise<{ status: number; text: string }> {

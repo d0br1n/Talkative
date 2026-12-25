@@ -57,8 +57,11 @@ export type LiveEvent =
 
 export type LiveCommand =
   | { t: "say"; id: string; text: string }
-  /** End this turn, and take back all words that have not entered one. */
-  | { t: "stop"; turn: string }
+  /**
+   * End this turn, and take back all words that have not entered one. `keep`: it is a stop from before, sent again by
+   * itself now that its turn is known, and the words that wait were said after it.
+   */
+  | { t: "stop"; turn: string; keep?: boolean }
   | { t: "decide"; id: string; allow: boolean }
   /** By the question's id. */
   | { t: "answer"; id: string; answers: Record<string, string> };

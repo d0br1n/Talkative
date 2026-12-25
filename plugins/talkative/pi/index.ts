@@ -140,8 +140,11 @@ export default function talkative(pi: Pi): void {
     }
     // Pi asks for no approval and has no questions of its own
     if (c.t !== "stop") return;
-    for (const s of held.splice(0)) bridge?.unsaid(s.id);
-    drop();
+    // `keep`: sent again by itself, and what waits by now was said after it
+    if (!c.keep) {
+      for (const s of held.splice(0)) bridge?.unsaid(s.id);
+      drop();
+    }
     if (turn === null || turn !== c.turn) return;
     stopping = true;
     abort();
