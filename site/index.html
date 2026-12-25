@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#F5F3EF" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0C0A07" media="(prefers-color-scheme: dark)">
 <title>Talkative: talk to your coding agent</title>
-<meta name="description" content="Talkative lets you hold a spoken conversation with Claude Code from your iPhone, on hardware you own. Open source, in development.">
+<meta name="description" content="Talkative lets you hold a spoken conversation with your coding agents from your iPhone, on hardware you own. Open source, in development.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon.png" type="image/png" sizes="64x64">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -37,7 +37,7 @@
 <section class="hero" aria-labelledby="hero-title">
   <div class="hero-words">
     <h1 id="hero-title">Talk to your coding agent like a colleague — from anywhere, on hardware you own.</h1>
-    <p class="subhead">Hold a real spoken conversation with Claude Code from your iPhone. Phone in your pocket, screen locked, earbuds in. Interrupt it whenever you like.</p>
+    <p class="subhead">Hold a real spoken conversation with Claude Code, Codex and other coding agents from your iPhone. Phone in your pocket, screen locked, earbuds in. Interrupt it whenever you like.</p>
     <p class="status">In development.</p>
   </div>
 
@@ -69,18 +69,8 @@
   </div>
 
   <div class="cta">
-    <form data-notify-form action="#" novalidate>
-      <!-- TODO(owner): notify endpoint -->
-      <label for="notify-email">Email, to follow development</label>
-      <div class="field">
-        <input id="notify-email" type="email" autocomplete="email" placeholder="you@example.com" aria-describedby="notify-note" required>
-        <button class="button" type="submit" disabled>Follow development</button>
-      </div>
-      <p id="notify-note" class="note">This form is a placeholder. It does not send anything yet.</p>
-      <p class="form-status" role="status"></p>
-    </form>
-    <!-- TODO(owner): repository URL -->
-    <a class="button" href="#">Read the design</a>
+    <a class="button is-live" href="https://github.com/d0br1n/Talkative">Follow on GitHub</a>
+    <a class="button" href="https://github.com/d0br1n/Talkative/tree/main/docs/specs">Read the design</a>
   </div>
 </section>
 
@@ -148,7 +138,7 @@
         </div>
         <div class="ask" role="group" aria-labelledby="ask-title" data-ask>
           <p id="ask-title" class="ask-title">Approve this command?</p>
-          <p class="ask-note">No answer in time counts as no</p>
+          <p class="ask-note">Waits until you answer</p>
           <code>git push origin auth-refactor</code>
           <div class="ask-buttons">
             <button class="button" type="button" data-answer="deny" disabled><svg class="spinner" width="18" height="18" aria-hidden="true"><use href="#spinner"/></svg><svg class="tick" width="18" height="18" aria-hidden="true"><use href="#tick"/></svg><span>Deny</span></button>
@@ -179,7 +169,7 @@
     </article>
     <article class="point">
       <h3>It keeps working while you talk.</h3>
-      <p>The coordinator hands long jobs to background subagents and stays free to chat. When a job finishes, it tells you on its own.</p>
+      <p>Talk to one session while the others work, and switch between them by voice. When one finishes or needs you, it tells you on its own.</p>
     </article>
     <article class="point">
       <h3>Private by default.</h3>
@@ -191,7 +181,7 @@
     </article>
     <article class="point">
       <h3>You stay in control.</h3>
-      <p>Anything that needs your permission waits for you to tap Approve on your phone. If you don't answer in time, the answer is no.</p>
+      <p>When your agent asks for permission, it waits until you tap Approve or Deny on your phone. You can let a session run without asking, and take that back whenever you like.</p>
     </article>
     <article class="point">
       <h3>Runs your way.</h3>
@@ -212,7 +202,7 @@
 
     <div id="diagram-split" class="diagram">
       <h3>Split setup</h3>
-      <div role="img" aria-label="Diagram: iPhone, over Tailscale, to a voice server, then text only to your computer's agent host, then Claude Code and subagents.">
+      <div role="img" aria-label="Diagram: iPhone, over Tailscale, to a voice server, then text only to your computer's agent host, then your coding agents.">
         <div class="flow" aria-hidden="true">
           <div class="node node-phone"><b>iPhone</b></div>
           <div class="wire wire-voice"><svg width="30" height="20"><use href="#mark"/></svg><span>Tailscale</span></div>
@@ -220,32 +210,32 @@
           <div class="wire"><span>Text only</span></div>
           <div class="node node-host"><b>Your computer</b><span>Agent host</span></div>
           <div class="wire"></div>
-          <div class="node node-agent"><b>Claude Code</b><span>And its subagents</span></div>
+          <div class="node node-agent"><b>Your agents</b><span>Claude Code, Codex and others</span></div>
         </div>
       </div>
       <ol class="sr-only">
         <li>Your iPhone connects over Tailscale.</li>
         <li>A voice server does speech recognition and speech output.</li>
         <li>Only text goes on to the agent host on your computer.</li>
-        <li>The agent host runs Claude Code and its subagents.</li>
+        <li>The agent host talks to your coding agents.</li>
       </ol>
     </div>
 
     <div id="diagram-local" class="diagram">
       <h3>One machine</h3>
-      <div role="img" aria-label="Diagram: iPhone, over Tailscale, to one machine that runs speech and the agent host, then Claude Code and subagents.">
+      <div role="img" aria-label="Diagram: iPhone, over Tailscale, to one machine that runs speech and the agent host, then your coding agents.">
         <div class="flow" aria-hidden="true">
           <div class="node node-phone"><b>iPhone</b></div>
           <div class="wire wire-voice"><svg width="30" height="20"><use href="#mark"/></svg><span>Tailscale</span></div>
           <div class="node node-voice node-both"><b>One machine</b><span>Speech recognition</span><span>Speech output</span><span>Agent host</span></div>
           <div class="wire"></div>
-          <div class="node node-agent"><b>Claude Code</b><span>And its subagents</span></div>
+          <div class="node node-agent"><b>Your agents</b><span>Claude Code, Codex and others</span></div>
         </div>
       </div>
       <ol class="sr-only">
         <li>Your iPhone connects over Tailscale.</li>
         <li>One machine does speech recognition, speech output and the agent host.</li>
-        <li>The agent host runs Claude Code and its subagents.</li>
+        <li>The agent host talks to your coding agents.</li>
       </ol>
     </div>
   </div>
@@ -266,8 +256,8 @@
       <div>
         <h3>What can leave, and when</h3>
         <ul>
-          <li>Traffic between your phone and your machines travels over your private Tailscale network.</li>
-          <li>The text of what you say goes to Claude through Claude Code, with your normal login, as any Claude Code prompt does.</li>
+          <li>Traffic between your phone and your machines travels over your private Tailscale network, unless you set up a relay of your own.</li>
+          <li>The text of what you say goes to your agent and on to its model, with your normal login, as anything you type to it does.</li>
           <li>Your audio, to a cloud speech engine, only if you explicitly switch one on.</li>
         </ul>
       </div>
@@ -279,15 +269,14 @@
   <h2 id="oss-title">Open source</h2>
   <div class="body">
     <p class="lead">Talkative is open source under the MIT licence.</p>
-    <!-- TODO(owner): repository URL -->
-    <p><a class="button" href="#">Read the design</a></p>
+    <p><a class="button" href="https://github.com/d0br1n/Talkative/tree/main/docs/specs">Read the design</a></p>
   </div>
 </section>
 
 <section class="part" aria-labelledby="faq-title">
   <h2 id="faq-title">Status and FAQ</h2>
   <div class="body">
-    <p class="status">Status: in development. Not released yet. iPhone only.</p>
+    <p class="status">Status: in development. Early versions only. iPhone only.</p>
     <div class="faq">
       <details>
         <summary>Does it work on Android?</summary>
@@ -306,12 +295,12 @@
         <p>Not by default. Speech runs on your own hardware. Cloud speech engines can only be enabled explicitly.</p>
       </details>
       <details>
-        <summary>Which coding agent?</summary>
-        <p>Claude Code. It uses your normal Claude Code login, and Talkative is not affiliated with Anthropic.</p>
+        <summary>Which coding agents?</summary>
+        <p>Claude Code, Codex, OpenCode, Copilot CLI, Qwen Code, Antigravity CLI and Pi, open in a terminal, and every session in T3 Code. Each uses the login you already have. Talkative is not affiliated with the companies behind them.</p>
       </details>
       <details>
         <summary>What does it cost?</summary>
-        <p>Talkative is free and open source. You pay for your own Claude usage and for any server you choose to run.</p>
+        <p>Talkative is free and open source. You pay for what your agents use and for any server you choose to run.</p>
       </details>
     </div>
   </div>
@@ -321,7 +310,7 @@
 
 <footer>
   <p>Talkative is an independent open-source project and is not affiliated with Anthropic.</p>
-  <p>MIT licence. <!-- TODO(owner): repository URL --><a href="#">Repository</a></p>
+  <p>MIT licence. <a href="https://github.com/d0br1n/Talkative">Repository</a></p>
   <svg class="footer-logo" width="889" height="148" aria-hidden="true"><use href="#wordmark"/></svg>
 </footer>
 

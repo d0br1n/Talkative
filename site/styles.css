@@ -14,7 +14,7 @@
   --control: #E9E5DD;       /* buttons */
   --raised: #DAD4C8;        /* the chosen part of a control, and hover */
   --line: #E4DFD5;
-  --edge: #8F8470;          /* the outline of a text field, 3:1 or more */
+  --edge: #8F8470;          /* the lines of the diagrams, 3:1 or more */
   --text: #1B1409;
   --muted: #6A6050;
   --accent: #F59A14;        /* filled buttons; --on-accent is their text */
@@ -159,7 +159,6 @@ a {
 .button,
 .segmented,
 .thumb,
-.field,
 .points,
 .faq,
 .node,
@@ -203,13 +202,6 @@ a {
 .button.is-live {
   background: var(--accent);
   color: var(--on-accent);
-}
-
-/* Without the script nothing here can work, and the button says so. */
-.field .button:disabled {
-  background: transparent;
-  color: var(--muted);
-  cursor: not-allowed;
 }
 
 @media (hover: hover) {
@@ -449,93 +441,15 @@ h1 {
 }
 
 .cta {
-  display: grid;
-  gap: 24px;
-  justify-items: start;
-  max-width: 520px;
-}
-
-.cta form {
-  width: 100%;
-}
-
-.cta label {
-  display: block;
-  margin-bottom: 8px;
-  font-weight: 600;
-}
-
-/* The field and its button are one bar, as in the app. The button is
-   neutral until there is an address to send. */
-.field {
   display: flex;
-  gap: 6px;
-  padding: 5px;
-  border: 1px solid var(--edge);
-  border-radius: 20px;
-  background: var(--surface);
-}
-
-.field input {
-  flex: 1;
-  min-width: 0;
-  min-height: 48px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 14px;
-  background: none;
-  color: var(--text);
-  caret-color: var(--accent-text);
-  font: inherit;
-}
-
-.field input::placeholder {
-  color: var(--muted);
-  opacity: 1;
-}
-
-.field .button {
-  min-height: 48px;
-  padding-inline: 18px;
-  border-radius: 15px;
-}
-
-@supports selector(:has(a)) {
-  .field input:focus-visible {
-    outline: none;
-  }
-
-  .field:has(input:focus-visible) {
-    outline: 3px solid var(--accent-text);
-    outline-offset: 2px;
-  }
-}
-
-.cta form .note {
-  margin-top: 10px;
-}
-
-.form-status {
-  font-weight: 600;
-}
-
-.form-status:not(:empty) {
-  margin-top: 10px;
-  animation: rise .42s cubic-bezier(.2, 1.2, .3, 1);
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
 @media (max-width: 479px) {
   /* Room for two lines, so that a longer note moves nothing below it. */
   .voice-note {
     min-height: 3em;
-  }
-
-  .field {
-    flex-direction: column;
-  }
-
-  .field input {
-    flex: none;
   }
 }
 

@@ -305,41 +305,10 @@
     show('split');
   }
 
-  function initForm() {
-    var form = document.querySelector('form[data-notify-form]');
-    if (!form) return;
-    var status = form.querySelector('[role="status"]');
-    // TODO(owner): notify endpoint
-    var button = form.querySelector('button[type="submit"]');
-    var input = form.querySelector('input[type="email"]');
-    var pending = null;
-
-    // Amber once there is an address to send, as the send button in the app.
-    function light() {
-      button.classList.toggle('is-live', input.value !== '' && input.validity.valid);
-    }
-    input.addEventListener('input', light);
-    form.addEventListener('submit', function (e) {
-      e.preventDefault();
-      if (!status) return;
-      // Clear, then set on a later tick, so a repeat submit is announced again.
-      status.textContent = '';
-      if (pending !== null) clearTimeout(pending);
-      pending = setTimeout(function () {
-        pending = null;
-        status.textContent = 'Not wired up yet. Check back here for news.';
-      }, 50);
-    });
-    // The button ships disabled so the no-JS form cannot submit at all.
-    button.disabled = false;
-    light();
-  }
-
   document.documentElement.classList.add('js');
   // Without a touch listener Safari on iPhone shows no pressed state.
   document.addEventListener('touchstart', function () {}, { passive: true });
   initVoice();
   initDemo();
   initToggle();
-  initForm();
 })();

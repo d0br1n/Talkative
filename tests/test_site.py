@@ -18,10 +18,7 @@ FOOTER_LINE = (
     "Talkative is an independent open-source project "
     "and is not affiliated with Anthropic."
 )
-FAQ_ANTHROPIC_SENTENCE = (
-    "It uses your normal Claude Code login, "
-    "and Talkative is not affiliated with Anthropic."
-)
+REPOSITORY = "https://github.com/d0br1n/Talkative"
 VOID = {"meta", "link", "br", "hr", "img", "input", "source", "area", "base", "col", "wbr"}
 # The app's bars (VoiceBars.swift): how tall each one is in the full mark.
 BAR_SHAPE = [0.42, 0.78, 1, 0.62, 0.34]
@@ -210,6 +207,9 @@ def test_no_external_requests():
         if name.endswith(".svg"):
             # A file of its own needs its namespace, which is a name and not a request.
             text = text.replace(SVG_NAMESPACE, "", 1)
+        if name.endswith(".html"):
+            # A link is followed only when the reader taps it.
+            text = re.sub(r'(<a\b[^>]*\bhref=")' + re.escape(REPOSITORY), r"\1", text)
         for pat in EXTERNAL_ANYWHERE:
             assert not re.search(pat, text, re.I), f"{name}: matches {pat}"
         if name.endswith(".js"):
@@ -293,9 +293,11 @@ def test_anthropic_mentions_limited():
         for s in re.split(r"(?<=[.!?])\s+", text):
             if "anthropic" in s.lower():
                 s = s.strip()
-                assert s in (FOOTER_LINE, FAQ_ANTHROPIC_SENTENCE), f"{source}: {s}"
+                assert s == FOOTER_LINE, f"{source}: {s}"
                 seen.add(s)
-    assert seen == {FOOTER_LINE, FAQ_ANTHROPIC_SENTENCE}
+    assert seen == {FOOTER_LINE}
+    item = faq_item(index_tree(), "Which coding agents?")
+    assert "not affiliated with the companies behind them" in visible_text(item)
 
 
 def test_footer_line_verbatim():
@@ -307,34 +309,27 @@ def test_footer_line_verbatim():
 
 def test_owner_todos_present():
     html = read_site_files()["index.html"]
-    for s in ("TODO(owner): repository URL", "TODO(owner): notify endpoint",
-              "TODO(owner): hero photo"):
-        assert s in html
+    assert "TODO(owner): hero photo" in html
 
 
-def test_notify_form_cannot_leak_without_js():
+def test_nothing_on_the_page_can_be_sent():
     root = index_tree()
-    forms = [n for n in root.walk() if "data-notify-form" in n.attrs]
-    assert len(forms) == 1
-    form = forms[0]
-    for n in form.walk():
-        if n.tag in ("input", "select", "textarea", "button", "object", "output"):
-            assert "name" not in n.attrs, f"named field <{n.tag} name=...> in notify form"
-    assert not [n for n in root.walk() if "form" in n.attrs and n.tag != "form"], \
-        "a field joins the form from outside via form="
-    buttons = find_all(form, "button")
-    assert buttons and all("disabled" in b.attrs for b in buttons), "button must ship disabled"
-    assert "placeholder" in visible_text(form).lower()
-    js = read_site_files()["mark.js"]
-    assert re.search(r"\.disabled\s*=\s*false", js), "mark.js must enable the button"
+    for tag in ("form", "input", "select", "textarea"):
+        assert not find_all(root, tag), f"<{tag}>: the page collects nothing"
 
 
-def test_hero_says_in_development_before_the_form():
+def test_links_leave_only_for_the_repository():
+    out = [a.attrs["href"] for a in find_all(index_tree(), "a") if not a.attrs["href"].startswith("#")]
+    assert out == [REPOSITORY, REPOSITORY + "/tree/main/docs/specs", REPOSITORY + "/tree/main/docs/specs", REPOSITORY]
+    assert not [a for a in find_all(index_tree(), "a") if a.attrs["href"] == "#"], "a link that goes nowhere"
+
+
+def test_hero_says_in_development_before_the_buttons():
     root = index_tree()
     hero = find_all(root, "section", "hero")[0]
     text = visible_text(hero)
     assert "In development." in text
-    assert text.index("In development.") < text.index("Email, to follow development")
+    assert text.index("In development.") < text.index("Follow on GitHub")
 
 
 def test_transcript_is_short_and_marked():
@@ -390,10 +385,9 @@ def test_controls_that_need_the_script_ship_hidden_or_disabled():
     assert [b.attrs["data-answer"] for b in answers] == ["deny", "approve"]
     assert all("disabled" in b.attrs for b in answers)
     # Nothing else is a button, so nothing on the page is a dead one.
-    submit = [b for b in find_all(root, "button") if b.attrs.get("type") == "submit"]
     again = [b for b in find_all(root, "button") if "data-demo-again" in b.attrs]
-    assert len(submit) == 1 and len(again) == 1 and "hidden" in again[0].attrs
-    assert len(find_all(root, "button")) == len(toggles) + len(modes) + len(answers) + 2
+    assert len(again) == 1 and "hidden" in again[0].attrs
+    assert len(find_all(root, "button")) == len(toggles) + len(modes) + len(answers) + 1
 
 
 FOCUSABLE = {"a", "button", "input", "select", "textarea", "summary"}
@@ -409,8 +403,8 @@ def test_the_drawing_of_the_app_is_marked_as_one():
     main = find_all(figure, cls="phone-main")[0]
     assert main.attrs.get("role") == "img"
     assert "Illustration" in main.attrs["aria-label"] and "not a screenshot" in main.attrs["aria-label"]
-    # The page says that no answer means no, and so must the drawing.
-    assert "No answer in time counts as no" in figure.text()
+    # The page says that a request waits, and so must the drawing.
+    assert "Waits until you answer" in figure.text()
 
 
 def test_nothing_focusable_hides_from_screen_readers():
@@ -567,7 +561,7 @@ def test_every_file_is_used_and_every_link_exists():
     for n in index_tree().walk():
         for key in ("href", "src"):
             target = n.attrs.get(key, "#")
-            if not target.startswith("#"):
+            if not target.startswith(("#", REPOSITORY)):
                 linked.add(target)
     linked |= {m.strip("\"'") for m in re.findall(r"url\(([^)]*)\)", files["styles.css"])}
     there = {str(p.relative_to(SITE)) for p in SITE.rglob("*") if p.is_file()}
@@ -591,10 +585,6 @@ def test_hooks_for_later_tasks():
     root = parse(html)
     assert [n.tag for n in root.walk() if n.attrs.get("id") == "main"] == ["main"]
     assert [n.tag for n in root.walk() if n.attrs.get("id") == "hero-mark"] == ["svg"]
-    forms = [n for n in root.walk() if "data-notify-form" in n.attrs]
-    assert len(forms) == 1
-    assert find_all(forms[0], "input") and find_all(forms[0], "label")
-    assert any(p.attrs.get("role") == "status" for p in find_all(forms[0], "p"))
     assert 'href="styles.css"' in html
     assert re.search(r'<script src="mark\.js" defer></script>', html)
 
