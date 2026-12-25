@@ -166,6 +166,8 @@ export class Links {
   private deaf = () => {};
   private timer: ReturnType<typeof setInterval> | undefined;
   private ending: ReturnType<typeof setTimeout> | undefined;
+  /** An answer that was still on its way must not link a session again. */
+  private over = true;
 
   /** `shared`: other terminals hear the same of a session. */
   constructor(private readonly shared = true) {}
@@ -173,6 +175,7 @@ export class Links {
   /** OpenCode begins this plugin, perhaps again: what is linked stays so. */
   begin(c: Context): void {
     this.c = c;
+    this.over = false;
     clearTimeout(this.ending);
     this.deaf = c.data.listen(({ details }) => safely(() => this.hear(details)));
     this.timer = setInterval(() => safely(() => this.look()), LOOK_MS);
@@ -182,6 +185,7 @@ export class Links {
 
   /** OpenCode ends this plugin: with itself, or because its server has restarted or its plugins have changed. */
   async end(forGood = this.c.renderer.isDestroyed): Promise<void> {
+    this.over = true;
     clearInterval(this.timer);
     this.deaf();
     if (forGood) await this.close();
@@ -196,6 +200,7 @@ export class Links {
   }
 
   private look(): void {
+    if (this.over) return;
     const { data, ui } = this.c;
     const at = ui.router.current();
     const here = at.type === "session" && at.sessionID ? data.session.root(at.sessionID) : undefined;
@@ -237,6 +242,7 @@ export class Links {
   }
 
   private hear(e: Happening): void {
+    if (this.over) return;
     if (!e.type.endsWith(".delta")) this.look();
     if (e.type === "server.connected") return [...this.open.keys()].forEach((id) => this.settle(id));
     if (e.type === "experimental.job.updated") {

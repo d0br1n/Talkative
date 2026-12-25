@@ -561,7 +561,8 @@ test("a stop holds for the subagents of its turn, and not for those of another",
   await until(() => a.last("turnStart")?.turnId === o);
   a.c.interrupt();
   await until(() => agy.ended.length > 0);
-  expect(agy.ended).toEqual(["make"]);
+  // at once, and again when the turn is over
+  expect(new Set(agy.ended)).toEqual(new Set(["make"]));
   expect((await link.hook(sub("s2", "PreToolUse", run("b2", "make install")))).say).toMatchObject({ decision: "deny" });
   expect((await link.hook(sub("s2", "PreInvocation"))).say).toEqual({ terminationBehavior: "terminate" });
   // one that the stopped turn was about to start

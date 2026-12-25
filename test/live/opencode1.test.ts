@@ -473,10 +473,24 @@ test("a terminal that only opens a session waits for the one that works in it, i
   expect(mine.take()).toBe(true);
 });
 
-test("the phone hears at once that the terminal was closed", async () => {
-  const { a, disposed } = await make();
+test("the phone hears at once that the terminal was closed, and nothing brings it back", async () => {
+  const { a, api, disposed } = await make({ url: "http://127.0.0.1:4096" });
+  // the answer to these words comes after the end
+  let broke!: () => void;
+  let looked = false;
+  api.client.session.prompt = () => new Promise((_, no) => (broke = () => no(new Error("ECONNRESET"))));
+  api.client.session.messages = async () => {
+    looked = true;
+    return { data: [] };
+  };
+  a.c.turn("o-1", "push it", "brief");
+  await until(() => !!broke);
   await disposed();
   await until(() => !a.last("sessions").sessions.length);
+  broke();
+  await until(() => looked);
+  await Bun.sleep(400);
+  expect(a.last("sessions").sessions).toEqual([]);
 });
 
 test("both versions find the same files, from the repository and from the plugin's folder", () => {
