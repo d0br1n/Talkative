@@ -161,7 +161,7 @@ await check({
       await w.wait("its end", () => !!w.a.ended(w.a.last("turnStart").turnId));
       const body = w.model.bodies.slice(before).find((b) => b.includes("# Set up Talkative"));
       const folder = /Base directory for this skill: ([^\\"]+)/.exec(body ?? "")?.[1];
-      if (!folder || !existsSync(join(folder, "scripts", "install.sh")) || !existsSync(join(folder, "..", "pair", "SKILL.md"))) throw new Error(`the skill is in ${folder}`);
+      if (!folder || !existsSync(join(folder, "scripts", "install.sh")) || !existsSync(join(folder, "..", "talkative-pair", "SKILL.md"))) throw new Error(`the skill is in ${folder}`);
       for (const name of ["setup", "pair", "status"]) if (!body!.includes(`<id>talkative-${name}</id>`)) throw new Error(`${name} is not offered`);
     },
     /** `TALKATIVE_LIVE=off` in a terminal keeps its session out. */
