@@ -213,6 +213,21 @@ test("a harness that restarts its bridge ends what the old one had open", async 
   expect(a.last("sessions").sessions[0]!.state).not.toBe("working");
 });
 
+test("words said the moment another terminal takes the session over reach that one only", async () => {
+  const a = agentSide(scratch());
+  const live = a.live();
+  const session = { id: "live-claude-1", harness: "Claude", title: "fix the login", cwd: "/nowhere/shop" };
+  const up = (boot: string) => live.up({ v: 1, boot, n: 1, session, events: [] });
+  up("first");
+  await a.focused(session.id);
+  const old = live.down(session.id, "first", 0, 5_000);
+  up("second");
+  a.c.turn("o-1", "hello", "normal", session.id);
+  // the second one has not asked for commands yet
+  expect(await old).toBeNull();
+  expect((await live.down(session.id, "second", 0, 1_000))?.map((c) => c.command.t)).toEqual(["say"]);
+});
+
 test("a session open in two terminals belongs to the one used last, and nothing is said in both", async () => {
   const { a, bridge, got } = await make();
   const other = harness(a.path);

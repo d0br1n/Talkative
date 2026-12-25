@@ -45,8 +45,8 @@ interface Live {
   lastError: string;
   orders: Order[];
   ordered: number;
-  /** the poll that waits for a command */
-  poll: ((c: { n: number; command: LiveCommand }[]) => void) | null;
+  /** the poll that waits for a command; null ends it for a bridge that no longer has the session */
+  poll: ((c: { n: number; command: LiveCommand }[] | null) => void) | null;
   seenAt: number;
   changedAt: number;
   endedAt: number;
@@ -228,6 +228,8 @@ export class LiveClient implements Client {
   /** The bridge started over, perhaps with its harness: what it does not mention any more is over. */
   private reboot(s: Live, b: Batch): void {
     s.boot = b.boot;
+    // or the next words would go to the terminal that had the session, and then to this one too
+    s.poll?.(null);
     const turns = new Set(b.events.flatMap((e) => (e.t === "turn" ? [e.turn] : [])));
     const asks = new Set(b.events.flatMap((e) => (e.t === "approval" || e.t === "question" || e.t === "desk" ? [e.id] : [])));
     const entered = new Set(b.events.flatMap((e) => (e.t === "turn" ? (e.by ?? []) : e.t === "took" ? [e.id] : [])));
@@ -252,7 +254,7 @@ export class LiveClient implements Client {
     const hand = () => s.orders.map((o) => ((o.handed = true), { n: o.n, command: o.command }));
     if (s.orders.length) return hand();
     return await new Promise((resolve) => {
-      const answer = (c: { n: number; command: LiveCommand }[]) => {
+      const answer = (c: { n: number; command: LiveCommand }[] | null) => {
         clearTimeout(timer);
         signal?.removeEventListener("abort", none);
         if (s.poll === answer) s.poll = null;
