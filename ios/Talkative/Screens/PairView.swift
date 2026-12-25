@@ -23,6 +23,11 @@ struct PairView: View {
                         .font(.mono(13))
                         .foregroundStyle(Color(p.danger))
                 }
+                if model.stillPairedThere {
+                    Text(verbatim: "Your computer couldn't be told, so it still waits for this phone. Run talkative unpair there.")
+                        .font(.mono(13))
+                        .foregroundStyle(Color(p.danger))
+                }
                 Text(verbatim: "Pair this phone with your computer. Show the code there with talkative pair, then scan it or type it in.")
                     .font(.mono(13))
                     .foregroundStyle(Color(p.muted))
@@ -51,7 +56,7 @@ struct PairView: View {
                         .foregroundStyle(Color(p.danger))
                         .accessibilityAddTraits(.isStaticText)
                 }
-                Text(verbatim: "Only over your Tailscale network. Your audio never leaves your machines.")
+                Text(verbatim: "Your voice goes to your own computer only: over Tailscale, or through a relay that gets nothing but encrypted sound.")
                     .font(.mono(12))
                     .foregroundStyle(Color(p.muted))
                     .padding(.top, 24)

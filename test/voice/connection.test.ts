@@ -1,0 +1,235 @@
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { initConfig, loadConfig, pairedPath, pairRequestPath, setRelay, setRoom, writePaired } from "../../src/config";
+import { loadRelay, newRelayPairing, saveRelay } from "../../src/relay";
+import type { FromPhone, ToPhone } from "../../src/shared/phone";
+import { PhoneConnection, SAYS, type PhoneConnectionOptions, type Spec } from "../../src/voice/connection";
+import type { Way, WayEvents } from "../../src/voice/way";
+
+let home: string;
+let relay: ReturnType<typeof Bun.serve>;
+let answers: number;
+beforeEach(() => {
+  process.env.TALKATIVE_HOME = home = mkdtempSync(join(tmpdir(), "talkative-connection-"));
+  answers = 200;
+  relay = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => (answers === 200 ? Response.json({ rooms: [] }) : new Response("no", { status: answers })) });
+  for (const how of ["log", "error"] as const) spyOn(console, how).mockImplementation(() => {});
+});
+afterEach(() => {
+  for (const how of ["log", "error"] as const) spyOn(console, how).mockRestore();
+  relay.stop(true);
+  delete process.env.TALKATIVE_HOME;
+  rmSync(home, { recursive: true, force: true });
+});
+const until = async (cond: () => boolean) => {
+  for (const end = Date.now() + 4_000; !cond(); await Bun.sleep(5)) if (Date.now() > end) throw new Error("timed out");
+};
+const keys = () => ({ address: `ws://127.0.0.1:${relay.port}`, apiKey: "APIkey", apiSecret: "sekret" });
+
+class FakeWay implements Way {
+  readonly sent: ToPhone[] = [];
+  readonly did: string[] = [];
+  constructor(readonly spec: Spec, readonly to: WayEvents) {}
+  readonly speaker = { play: async () => {}, stop: () => {} };
+  readonly phone = { send: (m: ToPhone) => void this.sent.push(m) };
+  open = async () => void this.did.push("open");
+  start = async () => void this.did.push("start");
+  stop = async () => void this.did.push("stop");
+  /** The phone comes by it. */
+  comes(): void {
+    this.to.joined();
+    this.to.message({ t: "hello", protocol: 3 });
+  }
+}
+
+/** `loading`: the speech models are not there yet, so it is open and not started. */
+async function rig(o: Partial<PhoneConnectionOptions> = {}, loading = false) {
+  if (!existsSync(join(home, "config.json"))) initConfig({ bind: "100.64.0.1", project: "/tmp" });
+  const ways: FakeWay[] = [];
+  const got: (string | FromPhone)[] = [];
+  const sound: string[] = [];
+  const c = new PhoneConnection({
+    config: loadConfig(), keys: { apiKey: "own", apiSecret: "own-secret" }, moveMs: 150, lastWordMs: 20,
+    events: { frame: () => got.push("frame"), message: (m) => got.push(m), joined: () => got.push("joined"), gone: () => got.push("gone"), lost: () => got.push("lost") },
+    sound: { start: async () => (sound.push("start"), true), stop: async () => void sound.push("stop") },
+    directBlocked: () => null, make: (spec, to) => (ways.push(new FakeWay(spec, to)), ways.at(-1)!), ...o,
+  });
+  await c.open();
+  if (!loading) await c.start();
+  return { c, ways, got, sound };
+}
+const HELLO = { t: "hello", protocol: 3 } as const;
+
+test("from Tailscale to a relay: the old way stays until the phone has come by the new one", async () => {
+  const { c, ways, got, sound } = await rig();
+  writePaired(new Date());
+  expect([c.kind, c.ways()]).toEqual(["tailscale", [{ id: "relay", ready: false, text: SAYS.keysNeeded }]]);
+  expect(await c.change("0", "relay")).toBe(SAYS.keysNeeded);
+  const change = c.change("7", "relay", keys());
+  await until(() => ways[0]!.sent.length === 1);
+  const move = ways[0]!.sent[0] as Extract<ToPhone, { t: "move" }>;
+  expect(move).toMatchObject({ t: "move", id: "7", to: "relay", address: keys().address });
+  // the API secret stays here; the pair key is new
+  expect(JSON.stringify(move)).not.toContain("sekret");
+  expect(Buffer.from(move.key!, "base64")).toHaveLength(32);
+  // the old one still works, nothing is saved, and what comes by the new one waits
+  ways[0]!.to.message({ t: "said", text: "still by the old one" });
+  ways[1]!.to.frame(new Int16Array(1));
+  expect([c.kind, loadConfig().voice.relay, loadRelay(), ways[0]!.did]).toEqual(["tailscale", undefined, null, ["open", "start"]]);
+  ways[1]!.comes();
+  ways[1]!.to.message({ t: "said", text: "by the new one" });
+  expect(await change).toBeUndefined();
+  expect(got).toEqual([{ t: "said", text: "still by the old one" }, "gone", "joined", HELLO, { t: "said", text: "by the new one" }]);
+  expect([c.kind, loadConfig().voice.relay, sound]).toEqual(["relay", true, ["stop"]]);
+  expect(loadRelay()).toEqual({ ...keys(), pairing: { room: move.room, key: move.key! } });
+  expect(ways[0]!.did).toEqual(["open", "start", "stop"]);
+  c.phone.send({ t: "narration", text: "x" });
+  expect(ways[1]!.sent).toHaveLength(1);
+  // the old one has nothing more to say
+  ways[0]!.to.gone();
+  ways[0]!.to.lost();
+  expect(got).toHaveLength(5);
+  // and back: the keys stay for the next time, the pairing by the relay does not
+  const back = c.change("8", "tailscale");
+  await until(() => ways[1]!.sent.length === 2);
+  expect(ways[1]!.sent[1]).toMatchObject({ t: "move", to: "tailscale", address: "ws://100.64.0.1:7880", room: "talkative" });
+  expect(ways[1]!.sent[1]).not.toHaveProperty("key");
+  ways[2]!.comes();
+  expect(await back).toBeUndefined();
+  expect([c.kind, loadConfig().voice.relay, loadRelay(), sound]).toEqual(["tailscale", undefined, keys(), ["stop", "start"]]);
+  expect(ways[2]!.did).toEqual(["start", "open"]);
+  expect(c.ways()).toEqual([{ id: "relay", ready: true }]);
+  await c.stop();
+});
+
+test("a phone that does not come leaves everything as it was", async () => {
+  const { c, ways, got, sound } = await rig();
+  // in the room, but gone again before it said a word
+  const change = c.change("1", "relay", keys());
+  await until(() => ways.length === 2);
+  ways[1]!.to.joined();
+  ways[1]!.to.gone();
+  expect(await change).toBe(SAYS.noShow);
+  expect([c.kind, got, loadRelay(), loadConfig().voice.relay, sound]).toEqual(["tailscale", [], null, undefined, []]);
+  expect([ways[0]!.did, ways[1]!.did]).toEqual([["open", "start"], ["start", "stop"]]);
+  await c.stop();
+});
+
+test("why not: wrong keys, no answer, the same way, no Tailscale, no sound server", async () => {
+  const { c, ways } = await rig();
+  answers = 401;
+  expect(await c.change("1", "relay", keys())).toContain("doesn't accept");
+  answers = 500;
+  expect(await c.change("1", "relay", keys())).toContain("doesn't answer");
+  expect(await c.change("1", "relay", { ...keys(), address: "http://x" })).toContain("must look like");
+  expect(await c.change("1", "tailscale")).toBe(SAYS.sameWay);
+  expect(ways).toHaveLength(1);
+  await c.stop();
+  saveRelay({ ...keys(), pairing: newRelayPairing() });
+  setRelay(true);
+  const by = await rig({ directBlocked: () => SAYS.tailscaleOff });
+  expect(by.c.ways()).toEqual([{ id: "tailscale", ready: false, text: SAYS.tailscaleOff }]);
+  expect(await by.c.change("1", "tailscale")).toBe(SAYS.tailscaleOff);
+  await by.c.stop();
+  const mute = await rig({ sound: { start: async () => false, stop: async () => {} } });
+  expect(await mute.c.change("1", "tailscale")).toBe(SAYS.noSound);
+  await mute.c.stop();
+});
+
+test("what cannot be saved, or was changed at the computer meanwhile, does not count", async () => {
+  const { c, ways } = await rig();
+  const change = c.change("1", "relay", keys());
+  await until(() => ways.length === 2);
+  // `talkative unpair` in a terminal: moving on would pair the phone again
+  setRoom("talkative-other");
+  ways[1]!.comes();
+  expect(await change).toBe(SAYS.meanwhile);
+  expect([c.kind, loadRelay()]).toEqual(["tailscale", null]);
+  // and then that is done: another room, for another phone
+  await until(() => ways.length === 3);
+  expect(ways[2]!.spec).toEqual({ kind: "direct", room: "talkative-other" });
+  await until(() => ways[2]!.did.length === 2);
+  const again = c.change("2", "relay", keys());
+  await until(() => ways.length === 4);
+  const config = readFileSync(join(home, "config.json"), "utf8");
+  const save = spyOn(JSON, "stringify").mockImplementation(() => { throw new Error("disk full"); });
+  ways[3]!.to.message(HELLO);
+  const said = await again;
+  save.mockRestore();
+  expect(said).toBe(SAYS.notSaved);
+  expect([c.kind, readFileSync(join(home, "config.json"), "utf8")]).toEqual(["tailscale", config]);
+  await c.stop();
+});
+
+test("unpairing: saved at once, the answer still goes out, and what the phone has opens an empty room", async () => {
+  const first = await rig();
+  writePaired(new Date());
+  await first.c.unpair();
+  const { room } = loadConfig().voice;
+  expect(room).toMatch(/^talkative-[0-9a-f]{16}$/);
+  expect(readFileSync(pairedPath(), "utf8")).toBe("");
+  first.c.phone.send({ t: "narration", text: "the answer" });
+  expect(first.ways[0]!.sent).toHaveLength(1);
+  await until(() => first.ways[1]?.did.length === 2);
+  expect([first.ways[0]!.did, first.ways[1]!.spec, first.got]).toEqual([["open", "start", "stop"], { kind: "direct", room }, ["gone"]]);
+  await first.c.stop();
+
+  saveRelay({ ...keys(), pairing: newRelayPairing() });
+  setRelay(true);
+  const { c, ways } = await rig();
+  await c.unpair();
+  expect(loadRelay()).toEqual(keys());
+  await until(() => ways[1]?.did.length === 2);
+  expect(ways[1]!.spec).toEqual({ kind: "relay", relay: keys(), pairing: undefined });
+  // nothing is taken for a change at the computer
+  await Bun.sleep(1_100);
+  expect(ways).toHaveLength(2);
+  await c.stop();
+});
+
+test("`talkative unpair` and new keys for the relay are seen while it runs, and the phone is told", async () => {
+  const pairing = newRelayPairing();
+  saveRelay({ ...keys(), pairing });
+  initConfig({ bind: "127.0.0.1", project: "/tmp", relay: true });
+  const { c, ways } = await rig();
+  expect(ways[0]!.spec).toEqual({ kind: "relay", relay: keys(), pairing });
+  saveRelay({ ...keys(), pairing: undefined });
+  await until(() => ways.length === 2);
+  expect(ways[0]!.sent).toEqual([{ t: "error", text: SAYS.unpaired }]);
+  expect(ways[1]!.spec).toEqual({ kind: "relay", relay: keys() });
+  // a broken file changes nothing, and neither does another setting
+  writeFileSync(join(home, "config.json"), readFileSync(join(home, "config.json"), "utf8").replace("piper-medium", "kokoro"));
+  await Bun.sleep(1_100);
+  expect(ways).toHaveLength(2);
+  await c.stop();
+});
+
+test("a relay without keys waits for them, and a request for a code from before is dropped", async () => {
+  initConfig({ bind: "127.0.0.1", project: "/tmp", relay: true });
+  writeFileSync(pairRequestPath(), "");
+  const { c, ways } = await rig();
+  expect([c.kind, ways[0]!.spec, existsSync(pairRequestPath())]).toEqual(["relay", { kind: "relay" }, false]);
+  await c.stop();
+});
+
+test("a code asked for while the speech models still load is not lost, and neither is a phone that pairs then", async () => {
+  saveRelay(keys());
+  initConfig({ bind: "127.0.0.1", project: "/tmp", relay: true });
+  const { c, ways } = await rig({}, true);
+  writeFileSync(pairRequestPath(), "");
+  // this relay has no room to wait in, and saying so is as far as it gets
+  const said = spyOn(console, "error").mock.calls;
+  await until(() => said.some(([m]) => String(m).includes("no pairing code")));
+  expect(existsSync(pairRequestPath())).toBe(false);
+  const pairing = newRelayPairing();
+  saveRelay({ ...keys(), pairing });
+  await until(() => ways[1]?.did.length === 1);
+  expect(ways[1]!.spec).toEqual({ kind: "relay", relay: keys(), pairing });
+  // nobody could be heard before the models are there
+  expect([ways[0]!.did, ways[1]!.did]).toEqual([["open", "stop"], ["open"]]);
+  await c.start();
+  expect(ways.map((w) => w.did)).toEqual([["open", "stop"], ["open", "start"]]);
+  await c.stop();
+});

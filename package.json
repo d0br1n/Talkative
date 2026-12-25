@@ -6,11 +6,19 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },
+  "engines": {
+    "opencode": ">=1.14.49"
+  },
+  "exports": {
+    "./server": "./plugins/talkative/opencode/server.ts",
+    "./tui": "./plugins/talkative/opencode/tui.ts"
+  },
   "pi": {
     "extensions": ["./plugins/talkative/pi/index.ts"],
     "skills": ["./plugins/talkative/skills"]
   },
   "dependencies": {
+    "@livekit/protocol": "^1.54.1",
     "@livekit/rtc-node": "^1.2.3",
     "lean-qr": "2.7.4",
     "livekit-server-sdk": "^2.20.1"

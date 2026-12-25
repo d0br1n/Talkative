@@ -39,33 +39,65 @@ export function readSaved(path: string): Saved {
   }
 }
 
+/** The live sessions while they are on: which harnesses take part, and which do. */
+export interface LiveSide {
+  leaveOut(harnesses: readonly string[]): void;
+  /** The harness of every open session. */
+  open(): { id: string; name: string }[];
+  /** This harness is there, but in a version that cannot be linked. */
+  unknown(harness: string): boolean;
+}
+
+export interface LivePorts {
+  /** Called once, before anything starts. */
+  onLive?(side: LiveSide): void;
+  /** A session came or went. */
+  onOpen?(): void;
+}
+
+const CODEX = "codex";
+
 /** The live sessions, the server their bridges report to and the way to Codex's, started and stopped as one. */
-function openLive(live: LiveSettings, path: string, events: ClientEvents): Client {
-  const client = new LiveClient(events);
+function openLive(live: LiveSettings, path: string, events: ClientEvents, ports: LivePorts): Client {
+  const client = new LiveClient({ ...events, onOpen: ports.onOpen });
   const server = new LiveServer({ port: live.port, path, client });
   const codex = new Codex({ client, home: process.env.CODEX_HOME || join(homedir(), ".codex") });
   const { start, stop } = client;
+  let withCodex = !live.off?.includes(CODEX);
+  client.leaveOut(live.off ?? []);
   client.start = () => {
     server.start();
     start.call(client);
-    codex.start();
+    if (withCodex) codex.start();
   };
   client.stop = () => {
     codex.stop();
     server.stop();
     stop.call(client);
   };
+  ports.onLive?.({
+    leaveOut(harnesses) {
+      withCodex = !harnesses.includes(CODEX);
+      if (!withCodex) codex.stop();
+      client.leaveOut(harnesses);
+      // Codex has no bridge that goes on reporting: we are what joins it
+      if (!withCodex) client.forget(CODEX);
+      else codex.start();
+    },
+    open: () => client.open(),
+    unknown: (harness) => harness === CODEX && codex.unknown,
+  });
   return client;
 }
 
 /** The agent side on T3 Code, on the sessions in terminals, or on both. */
 export function openConnector(
   from: { t3?: T3Settings; live?: LiveSettings },
-  o: { tokenPath: string; statePath: string; livePath: string; emit: (m: AgentToVoice) => void },
+  o: { tokenPath: string; statePath: string; livePath: string; emit: (m: AgentToVoice) => void } & LivePorts,
 ): Connector {
   const url = from.t3 && checkUrl(from.t3.url);
   const t3 = url && ((events: ClientEvents): Client => new T3Client({ url, token: () => readToken(o.tokenPath), ...events }));
-  const live = from.live && ((events: ClientEvents): Client => openLive(from.live!, o.livePath, events));
+  const live = from.live && ((events: ClientEvents): Client => openLive(from.live!, o.livePath, events, o));
   return new Connector({
     client: (events) => (t3 && live ? new Sources(events, { t3, live }) : (t3 || live!)(events)),
     emit: o.emit,

@@ -1,8 +1,14 @@
-import { MODE_CHOICES, MODES, SESSION, type Effort, type Mode, type ModeChoice, type SessionInfo, type Verbosity } from "./link";
+import {
+  HARNESS, HARNESS_SWITCH, MODE_CHOICES, MODES, SESSION,
+  type Effort, type HarnessInfo, type HarnessSwitch, type Mode, type ModeChoice, type SessionInfo, type Verbosity,
+} from "./link";
 import { parseMessage, type FieldSpec } from "./validate";
 
-/** 2 adds `sessions`, `focus` and approvals without a deadline. The voice still serves a phone that says 1. */
-export const PHONE_PROTOCOL = 2;
+/**
+ * 2 adds `sessions`, `focus` and approvals without a deadline. 3 adds `setup`, both ways, and what a relay needs:
+ * `move` and `token`. The voice still serves a phone that says 1 or 2.
+ */
+export const PHONE_PROTOCOL = 3;
 /** Largest data-channel message we will send, from sidetone. */
 export const MAX_PHONE_MESSAGE_BYTES = 60000;
 
@@ -11,6 +17,27 @@ export type PhoneModel = (typeof PHONE_MODELS)[number];
 const VERBOSITY = ["brief", "normal", "full"] as const;
 const EFFORT = ["default", "low", "medium", "high"] as const;
 const COMMANDS = ["stop", "new conversation", "quiet"] as const;
+
+/** How the phone reaches this computer. `local`: it does not, only programs on this computer do. */
+export const CONNECTIONS = ["tailscale", "relay", "network", "local"] as const;
+export type Connection = (typeof CONNECTIONS)[number];
+
+/** The ways the phone can choose between. */
+export const WAYS = ["tailscale", "relay"] as const;
+export type Way = (typeof WAYS)[number];
+/**
+ * One that is not in use. `ready`: choosing it is enough. When not, `text` says why, and a relay can still be chosen
+ * by sending its address, key and secret along.
+ */
+export interface WayInfo { id: Way; ready: boolean; text?: string }
+
+/** What a note of `setup` is about. */
+export const SETUP_ITEMS = ["voice", "speech", "terminals", "connection", "unpair"] as const;
+export type SetupItem = (typeof SETUP_ITEMS)[number];
+/** `locked`: it cannot be changed from the phone now, and `text` says why. */
+export interface SetupNote { what: SetupItem; text: string; locked: boolean }
+/** One of several to choose from. */
+export interface Engine { id: string; name: string }
 
 export type ToPhone =
   | { t: "heard"; text: string }
@@ -31,7 +58,28 @@ export type ToPhone =
   | { t: "approval"; id: string; tool: string; summary: string; detail: string; expiresAt?: number; session?: string }
   | { t: "approvalDone"; id: string; allow: boolean; by: "owner" | "timeout" }
   /** Protocol 2: every session and the focused one. Never sent in the single-Claude mode. */
-  | { t: "sessions"; sessions: SessionInfo[]; focus: string | null };
+  | { t: "sessions"; sessions: SessionInfo[]; focus: string | null }
+  /**
+   * Protocol 3: the computer's own settings, always the ones in force. Sent after `hello`, when one changes, and as
+   * the answer to a `setup` from the phone: then `id` is that one's, and `error` says why it was not done, or not all.
+   * Without `terminals` it is not known now, and a note says why. `newer`: the version on this computer that runs
+   * after the next restart.
+   */
+  | {
+      t: "setup"; id?: string; error?: string;
+      voice: string; voices: Engine[]; speech: string; speeches: Engine[];
+      terminals?: boolean; harnesses: HarnessInfo[];
+      connection: Connection; ways?: WayInfo[]; version: string; newer?: string; notes: SetupNote[];
+    }
+  /**
+   * Protocol 3: join this room as well, by the other way. It follows a `setup` of this `id` that asks for it. The
+   * computer stays where it is until the phone has come there and said hello, and for a minute at most. Then the
+   * `setup` with this `id` follows: on the new way, or with an `error` on the old one, which then stays the one in use.
+   * `key`: the pair key for a relay, 32 bytes in base64. It takes the place of the one before.
+   */
+  | { t: "move"; id: string; to: Way; address: string; room: string; token: string; key?: string }
+  /** Protocol 3, by a relay only: use this room token from now on. The one in use lapses 30 days after it was made. */
+  | { t: "token"; token: string };
 
 export type FromPhone =
   | { t: "hello"; protocol: number }
@@ -43,7 +91,33 @@ export type FromPhone =
   | { t: "settings"; verbosity?: Verbosity; model?: PhoneModel; effort?: Effort; mode?: ModeChoice }
   | { t: "command"; name: (typeof COMMANDS)[number] }
   | { t: "log"; level: "info" | "error"; text: string }
-  | { t: "focus"; id: string };
+  | { t: "focus"; id: string }
+  /**
+   * Protocol 3: change what is named, and answer with a `setup` of this `id`, also when nothing is. The answer comes
+   * once it is in force, which can take a minute. Whatever else it holds, and is not in `SETUP_CHANGE`, refuses all of it.
+   */
+  | ({ t: "setup"; id: string } & SetupChange);
+
+export interface SetupChange {
+  voice?: string;
+  speech?: string;
+  /** Sessions in terminals. */
+  terminals?: boolean;
+  harnesses?: HarnessSwitch[];
+  /** The other way to reach this computer. Nothing else may come with it, except these for a relay: all three or none. */
+  connection?: Way;
+  relayAddress?: string;
+  relayKey?: string;
+  relaySecret?: string;
+  /** Forget this phone. Nothing else may come with it. */
+  unpair?: boolean;
+}
+
+/** All that a phone may set on the computer. Never: addresses to listen on, a stored secret, installing, full access. */
+export const SETUP_CHANGE: FieldSpec = {
+  "voice?": "string", "speech?": "string", "terminals?": "boolean", "harnesses?": { each: HARNESS_SWITCH }, "unpair?": "boolean",
+  "connection?": WAYS, "relayAddress?": "string", "relayKey?": "string", "relaySecret?": "string",
+};
 
 export class PhoneProtocolError extends Error {
   constructor(message: string) {
@@ -51,6 +125,8 @@ export class PhoneProtocolError extends Error {
     this.name = "PhoneProtocolError";
   }
 }
+
+const ENGINE: FieldSpec = { id: "string", name: "string" };
 
 const TO_PHONE: Record<string, FieldSpec> = {
   heard: { text: "string" },
@@ -66,6 +142,13 @@ const TO_PHONE: Record<string, FieldSpec> = {
   approval: { id: "string", tool: "string", summary: "string", detail: "string", "expiresAt?": "number", "session?": "string" },
   approvalDone: { id: "string", allow: "boolean", by: ["owner", "timeout"] },
   sessions: { sessions: { each: SESSION }, focus: "string?" },
+  setup: {
+    "id?": "string", "error?": "string", voice: "string", voices: { each: ENGINE }, speech: "string", speeches: { each: ENGINE },
+    "terminals?": "boolean", harnesses: { each: HARNESS }, connection: CONNECTIONS, "ways?": { each: { id: WAYS, ready: "boolean", "text?": "string" } }, version: "string", "newer?": "string",
+    notes: { each: { what: SETUP_ITEMS, text: "string", locked: "boolean" } },
+  },
+  move: { id: "string", to: WAYS, address: "string", room: "string", token: "string", "key?": "string" },
+  token: { token: "string" },
 };
 
 const FROM_PHONE: Record<FromPhone["t"], FieldSpec> = {
@@ -78,6 +161,8 @@ const FROM_PHONE: Record<FromPhone["t"], FieldSpec> = {
   command: { name: COMMANDS },
   log: { level: ["info", "error"], text: "string" },
   focus: { id: "string" },
+  // the rest is checked where it is done, which can say no: a message dropped here is never answered
+  setup: { id: "string" },
 };
 
 const fail = (msg: string): never => {

@@ -117,8 +117,9 @@ function act($: any, c: Command) {
       if (turn === null) release($)
       return
     case 'stop':
-      for (const s of held.splice(0)) bridge?.unsaid(s.id)
-      for (const s of says.splice(0)) {
+      // `keep`: sent again by itself, and what waits by now was said after it
+      if (!c.keep) for (const s of held.splice(0)) bridge?.unsaid(s.id)
+      if (!c.keep) for (const s of says.splice(0)) {
         dropped.push(s)
         bridge?.unsaid(s.id)
       }

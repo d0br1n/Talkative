@@ -19,3 +19,13 @@ export function terminalQr(text: string): string {
   }
   return lines.join("\n");
 }
+
+/**
+ * The code with words to its right. The code for a relay is up to 23 lines high, so in a terminal of 80 by 24
+ * nothing may stand above it or below.
+ */
+export function beside(code: string, words: string[]): string {
+  const lines = code.split("\n");
+  const from = Math.max(0, Math.floor((lines.length - words.length) / 2));
+  return lines.map((l, i) => (words[i - from] ? `${l}  ${words[i - from]}` : l)).join("\n");
+}

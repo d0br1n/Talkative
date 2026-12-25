@@ -54,6 +54,8 @@ test("loadConfig throws on missing fields and bad values", () => {
   bad((x) => (x.voice.verbosity = "loud"));
   bad((x) => delete x.agent);
   bad((x) => (x.agent.effort = "max"));
+  bad((x) => (x.agent.live = { port: 1, off: "codex" }));
+  bad((x) => (x.agent.live = { port: 1, off: [1] }));
   bad((x) => (x.voice.bind = "0.0.0.0"));
   write("nope");
   expect(() => loadConfig()).toThrow();

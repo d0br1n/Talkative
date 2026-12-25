@@ -10,7 +10,7 @@ Talkative is a plugin for your coding agent. Install it there, and its setup ski
 
 then start `claude`, type `/talkative-setup` and pick it from the list. [docs/harnesses.md](docs/harnesses.md) has the commands for the other harnesses, and says what each of them allows.
 
-You need a computer with Linux or macOS (or Windows with WSL2), [Tailscale](https://tailscale.com) on it and on the phone, and about 700 MB of disk. The iPhone app is installed with SideStore: [docs/ios/install.md](docs/ios/install.md).
+You need a computer with Linux or macOS (or Windows with WSL2), about 800 MB of disk, and a way for the phone to reach it: [Tailscale](https://tailscale.com) on both, or [a relay](deploy/README.md#a-relay-instead-of-tailscale), which is a LiveKit project of your own and carries everything encrypted. The iPhone app is installed with SideStore: [docs/ios/install.md](docs/ios/install.md).
 
 Talkative is not affiliated with or endorsed by Anthropic, OpenAI, GitHub, Google, Cursor or T3 Tools, Inc.
 

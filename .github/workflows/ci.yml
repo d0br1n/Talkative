@@ -16,5 +16,4 @@ jobs:
     container: swift:6.2
     steps:
       - uses: actions/checkout@v4
-      - run: swift test
-        working-directory: ios/TalkativeCore
+      - run: ios/scripts/test-core-linux.sh

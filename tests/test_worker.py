@@ -122,3 +122,24 @@ def test_starting_marker_is_first_stderr_line():
     res = _run_subprocess("import sys; sys.argv=['w','--stt','nope','--tts','nope']; "
                           "from bench import worker; worker.main()")
     assert res.stderr.splitlines()[0] == "worker: starting"
+
+
+def test_engines_are_those_whose_files_are_here(monkeypatch, tmp_path):
+    def here(engines, there):
+        for name in list(engines):
+            engine = engines[name]()
+            if not hasattr(engine, "dir"):
+                continue
+            engine.dir = tmp_path / name
+            engine.dir.mkdir()
+            # one file short is not installed
+            for filename in engine.required if name in there else engine.required[1:]:
+                (engine.dir / filename).touch()
+            monkeypatch.setitem(engines, name, lambda e=engine: e)
+
+    here(stt_mod.ENGINES, {"moonshine-base"})
+    here(tts_mod.TTS_ENGINES, {"kokoro"})
+    monkeypatch.setattr(stt_mod, "WHISPER_ROOT", tmp_path / "none")
+    FakeStt.installed = FakeTts.installed = lambda self: False
+    out = run(monkeypatch, [{"id": 1, "op": "engines"}])
+    assert out[1] == {"id": 1, "stt": ["moonshine-base"], "tts": ["kokoro"]}

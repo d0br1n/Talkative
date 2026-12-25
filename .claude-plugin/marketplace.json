@@ -9,6 +9,14 @@
       "description": "Hold spoken conversations with your coding agents from your iPhone, with speech that runs on your own machine",
       "category": "productivity",
       "keywords": ["voice", "speech", "iphone", "agents"]
+    },
+    {
+      "name": "talkative-qwen",
+      "source": "./plugins/talkative",
+      "description": "Talkative, for Qwen Code only",
+      "category": "productivity",
+      "keywords": ["voice", "speech", "iphone", "agents"],
+      "hooks": "./qwen/hooks.json"
     }
   ]
 }

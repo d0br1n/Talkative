@@ -21,6 +21,8 @@ KOKORO_SPEAKER_ID = 1  # same voice as scripts/make_fixture.py
 class TtsEngine(Protocol):
     name: str
 
+    def installed(self) -> bool: ...
+
     def load(self) -> None: ...
 
     def first_audio_s(self, sentence: str) -> float: ...
@@ -36,6 +38,9 @@ class SherpaTts:
         self.sid = sid
         self.device = "cpu"
         self._tts = None
+
+    def installed(self) -> bool:
+        return all((self.dir / filename).exists() for filename in self.required)
 
     def load(self) -> None:
         if not self.dir.is_dir():
@@ -115,3 +120,8 @@ TTS_ENGINES: dict[str, Callable[[], TtsEngine]] = {
         "piper-medium", "vits-piper-en_US-lessac-medium",
         ("en_US-lessac-medium.onnx", "tokens.txt", "espeak-ng-data"), _piper),
 }
+
+
+def installed() -> list[str]:
+    """The voices that `load()` finds here."""
+    return [name for name, make in TTS_ENGINES.items() if make().installed()]

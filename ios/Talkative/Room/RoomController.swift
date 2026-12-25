@@ -4,7 +4,8 @@ import TalkativeCore
 
 /// The phone's end of the LiveKit room: joins with the paired token, publishes the microphone,
 /// plays the voice's audio, carries the phone protocol on the reliable data channel, and
-/// rejoins with backoff after an unexpected disconnect.
+/// rejoins with backoff after an unexpected disconnect. By a relay it is `connected` only while the
+/// computer is there and has shown that it has the pair key; `RelayRoom` knows when.
 @MainActor
 final class RoomController {
     var onConnection: @MainActor (Connection) -> Void = { _ in }
@@ -34,7 +35,11 @@ final class RoomController {
     }
 
     private var room: Room?
+    /// Only by a relay.
+    private var relay: RelayRoom?
     private var credentials: Credentials?
+    /// Another way to the computer is tried, beside the one in use: no sound yet, and nothing said but hello.
+    private var isTrial: Bool
     private var micOn = true
     /// What LiveKit was last asked for in this room.
     private var micGiven: Bool?
@@ -53,9 +58,10 @@ final class RoomController {
     private var tappedOutput: RemoteAudioTrack?
     private var tappedOutputSid: String?
 
-    init(log: RemoteLog, audio: AudioSessionController) {
+    init(log: RemoteLog, audio: AudioSessionController, trial: Bool = false) {
         self.log = log
         self.audio = audio
+        isTrial = trial
         events.owner = self
     }
 
@@ -73,6 +79,30 @@ final class RoomController {
 
     func leave() {
         stop(.left)
+    }
+
+    /// Another room has taken the place of this one, or this one was only tried: nothing more is told of it, and the
+    /// sound of the other goes on.
+    func retire() {
+        onConnection = { _ in }
+        onMessage = { _ in }
+        onUnsent = { _ in }
+        onMicFailed = {}
+        onVoiceJoined = {}
+        stop(.left, keepAudio: true)
+    }
+
+    /// The way that was tried is the one in use from now on.
+    func settle(mic: Bool) {
+        isTrial = false
+        RelayRoom.guardMicrophone(with: relay?.sound)
+        setMicrophone(mic)
+        if connection == .connected { greet() }
+    }
+
+    /// The computer gave the phone a new token. The one in use is good until the next join.
+    func renew(_ credentials: Credentials) {
+        self.credentials = credentials
     }
 
     /// Whether the level taps post to the main actor (off while the scene is not active).
@@ -102,8 +132,14 @@ final class RoomController {
         let gen = generation
         let old = room
         detachTaps()
-        let r = Room(delegate: events)
+        relay?.end()
+        relay = c.pairKey.flatMap { RelayRoom(key: $0, delegate: events) }
+        // never by a relay without the key
+        guard relay != nil || !c.isRelay else { return expire("the pairing is not whole") }
+        if let relay { attach(relay) }
+        let r = relay?.room ?? Room(delegate: events)
         room = r
+        if !isTrial { RelayRoom.guardMicrophone(with: relay?.sound) }
         micGiven = nil
         set(attempt == 0 ? .connecting : .reconnecting)
         do {
@@ -142,12 +178,30 @@ final class RoomController {
 
     private func joined() {
         attempt = 0
-        set(.connected)
+        if relay?.isOpen ?? true { set(.connected) }
         AudioManager.shared.add(localAudioRenderer: micTap)
         // A tap while the room was not up only changed `micOn`. Only then: while a reconnect publishes the tracks
         // again, LiveKit would publish a second one, which mute does not reach.
         if micOn != micGiven { setMicrophone(micOn) }
-        greet()
+        relay?.joined()
+        // by a relay the computer may have been there before the microphone was
+        if connection == .connected, relay == nil || !greeted { greet() }
+    }
+
+    /// By a relay nothing is said before the computer is there, and all of it again when it is there anew.
+    private func attach(_ relay: RelayRoom) {
+        relay.send = { [weak self] packet in self?.publish(packet) }
+        relay.onMessage = { [weak self] data in self?.read(data, from: "the computer") }
+        relay.onClosed = { [weak self] in
+            self?.log.add(.info, "the computer left the relay's room")
+            self?.set(.reconnecting)
+        }
+        relay.onOpened = { [weak self] in
+            guard let self else { return }
+            self.log.add(.info, "the computer is there")
+            if self.connection == .connected { self.onVoiceJoined() } else { self.set(.connected) }
+            self.greet()
+        }
     }
 
     private func joinFailed(_ error: Error) {
@@ -197,18 +251,20 @@ final class RoomController {
     }
 
     /// Leaves the room for good (until the owner joins again): no retries, late results ignored.
-    private func stop(_ c: Connection) {
+    private func stop(_ c: Connection, keepAudio: Bool = false) {
         wanted = false
         retryTask?.cancel()
         retryTask = nil
         generation += 1
         let old = room
         room = nil
+        relay?.end()
+        relay = nil
         detachTaps()
         set(c)
         Task { [weak self] in
             await old?.disconnect()
-            guard let self, !self.wanted else { return }
+            guard let self, !self.wanted, !keepAudio, !self.isTrial else { return }
             self.audio.deactivate()
         }
     }
@@ -218,21 +274,34 @@ final class RoomController {
     private func greet() {
         greeted = true
         var out: [FromPhone] = [.hello(protocol: phoneProtocolVersion)]
-        out += greeting()
-        out += log.drain()
+        if !isTrial {
+            out += greeting()
+            out += log.drain()
+        }
         for m in out { _ = transmit(m) }
     }
 
     /// Queues `m` behind earlier sends so the voice side sees them in order.
     private func transmit(_ m: FromPhone) -> Bool {
         guard let r = room, r.connectionState == .connected else { return false }
-        let data: Data
+        var data: Data
         do {
             data = try PhoneCodec.encode(m)
         } catch {
             log.add(.error, "not sent: \(RoomController.describe(error))")
             return false
         }
+        if let relay {
+            guard let sealed = relay.seal(data) else { return false }
+            data = sealed
+        }
+        publish(data, m)
+        return true
+    }
+
+    /// `m`: what is in it, for when it does not go out.
+    private func publish(_ data: Data, _ m: FromPhone? = nil) {
+        guard let r = room, r.connectionState == .connected else { return }
         let previous = sendChain
         let options = DataPublishOptions(reliable: true)
         sendChain = Task { [weak self] in
@@ -242,10 +311,9 @@ final class RoomController {
             } catch {
                 guard let self else { return }
                 self.log.add(.error, "send failed: \(RoomController.describe(error))")
-                self.onUnsent(m)
+                if let m { self.onUnsent(m) }
             }
         }
-        return true
     }
 
     private func setMicrophone(_ on: Bool) {
@@ -280,7 +348,7 @@ final class RoomController {
         switch state {
         case .connecting: set(attempt == 0 ? .connecting : .reconnecting)
         case .reconnecting: set(.reconnecting)
-        case .connected: set(.connected)
+        case .connected: if relay?.isOpen ?? true { set(.connected) }
         default: break // disconnects arrive through `disconnected` or the join's error
         }
     }
@@ -306,10 +374,22 @@ final class RoomController {
     /// Someone joined after this phone did. A voice that restarted knows nothing of the phone, so it
     /// is greeted as on a connect.
     fileprivate func participantConnected(_ r: Room, identity: String?) {
-        guard r === room, let identity, identity.hasPrefix("voice-") else { return }
+        guard r === room else { return }
+        if let relay { return relay.somebodyJoined() }
+        guard let identity, identity.hasPrefix("voice-") else { return }
         log.add(.info, "\(identity) joined the room")
         onVoiceJoined()
         if greeted { greet() }
+    }
+
+    fileprivate func participantLeft(_ r: Room, identity: String?) {
+        guard r === room else { return }
+        relay?.left(identity)
+    }
+
+    fileprivate func trackAppeared(_ r: Room) {
+        guard r === room else { return }
+        relay?.trackAppeared()
     }
 
     /// LiveKit gave up on a connection that had been up.
@@ -329,16 +409,23 @@ final class RoomController {
     }
 
     fileprivate func received(_ r: Room, from identity: String?, data: Data) {
-        guard r === room, let identity, identity.hasPrefix("voice-") else { return }
+        guard r === room else { return }
+        // by a relay the envelope says who it is from, and LiveKit does not know at first
+        if let relay { return relay.received(data, from: identity) }
+        guard let identity, identity.hasPrefix("voice-") else { return }
+        read(data, from: identity)
+    }
+
+    private func read(_ data: Data, from sender: String) {
         do {
             onMessage(try PhoneCodec.decodeToPhone(data))
         } catch {
-            log.add(.error, "dropped a message from \(identity): \(RoomController.describe(error))")
+            log.add(.error, "dropped a message from \(sender): \(RoomController.describe(error))")
         }
     }
 
     fileprivate func subscribed(_ r: Room, identity: String?, sid: String, track: Track?) {
-        guard r === room, let identity, identity.hasPrefix("voice-"),
+        guard r === room, let identity, relay != nil || identity.hasPrefix("voice-"),
               let audioTrack = track as? RemoteAudioTrack else { return }
         tappedOutput?.remove(audioRenderer: outputTap)
         outputTap.reset()
@@ -431,6 +518,7 @@ final class RoomController {
         case .command: return "command"
         case .log: return "log"
         case .focus: return "focus"
+        case .setup: return "setup"
         }
     }
 }
@@ -474,6 +562,15 @@ final class RoomEvents: NSObject, RoomDelegate, @unchecked Sendable {
     func room(_ room: Room, participantDidConnect participant: RemoteParticipant) {
         let identity = participant.identity?.stringValue
         onMain { $0.participantConnected(room, identity: identity) }
+    }
+
+    func room(_ room: Room, participantDidDisconnect participant: RemoteParticipant) {
+        let identity = participant.identity?.stringValue
+        onMain { $0.participantLeft(room, identity: identity) }
+    }
+
+    func room(_ room: Room, participant: RemoteParticipant, didPublishTrack publication: RemoteTrackPublication) {
+        onMain { $0.trackAppeared(room) }
     }
 
     func room(_ room: Room, participant: RemoteParticipant?, didReceiveData data: Data,

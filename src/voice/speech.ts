@@ -101,6 +101,18 @@ export class SpeechWorker {
     return resample(unb64(r.pcm), r.rate, OUT_RATE);
   }
 
+  /** The engines that are installed here. A worker from before this question does not know it. */
+  async engines(): Promise<{ stt: string[]; tts: string[] }> {
+    const { stt, tts } = await this.call({ op: "engines" });
+    if (![stt, tts].every((l) => Array.isArray(l) && l.every((x) => typeof x === "string"))) throw new Error("no list of engines");
+    return { stt, tts };
+  }
+
+  /** Stop, once all it was asked is done. */
+  retire(): Promise<void> {
+    return this.chain.then(() => this.stop());
+  }
+
   private baseCommand(): string[] {
     return this.o.command ?? [this.o.python, "-m", "bench.worker", "--stt", this.o.stt, "--tts", this.o.tts];
   }

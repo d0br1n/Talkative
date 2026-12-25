@@ -82,4 +82,33 @@ final class PairingTests: XCTestCase {
         XCTAssertFalse(bad.isExpired(now: Date()))
         XCTAssertNil(Credentials(pairURL: url, livekitURL: "x", token: jwt("{}")).expiresAt)
     }
+
+    /// As an earlier version of the app put it into the Keychain.
+    func testAPairingFromBeforeRelaysIsStillRead() throws {
+        let old = #"{"pairURL":"http://100.101.102.103:7890/pair","livekitURL":"ws://100.101.102.103:7880","token":"t","expiresAt":820454400}"#
+        let c = try JSONDecoder().decode(Credentials.self, from: Data(old.utf8))
+        XCTAssertEqual(c.livekitURL, "ws://100.101.102.103:7880")
+        XCTAssertNil(c.pairKey)
+        XCTAssertFalse(c.isRelay)
+        XCTAssertTrue(c.maySendSecrets)
+    }
+
+    func testAPairingByARelayIsKeptWithItsKey() throws {
+        let key = Data(repeating: 3, count: 32)
+        let json = #"{"address":"wss://a.livekit.cloud","room":"r","token":"\#(jwt(#"{"exp":1800000000}"#))","key":"\#(key.base64EncodedString())"}"#
+        let c = try XCTUnwrap(Credentials(try XCTUnwrap(RelayGrant(json: Data(json.utf8)))))
+        XCTAssertEqual(c.expiresAt, Date(timeIntervalSince1970: 1800000000))
+        XCTAssertEqual(try JSONDecoder().decode(Credentials.self, from: JSONEncoder().encode(c)), c)
+        let renewed = c.renewed(token: jwt(#"{"exp":1900000000}"#))
+        XCTAssertEqual(renewed.expiresAt, Date(timeIntervalSince1970: 1900000000))
+        XCTAssertEqual([renewed.livekitURL, renewed.pairURL.absoluteString], [c.livekitURL, c.pairURL.absoluteString])
+        XCTAssertEqual(renewed.pairKey, key)
+    }
+
+    func testSecretsGoOnlyWhereAllIsEncrypted() {
+        let url = URL(string: "http://1.2.3.4:7890/pair")!
+        for (address, may) in [("ws://100.101.102.103:7880", true), ("ws://pc.tail1.ts.net:7880", true), ("ws://192.168.1.5:7880", false), ("ws://127.0.0.1:7880", false), ("", false)] {
+            XCTAssertEqual(Credentials(pairURL: url, livekitURL: address, token: "t").maySendSecrets, may, address)
+        }
+    }
 }

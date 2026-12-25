@@ -7,16 +7,19 @@ import { codePath, homeDir, initConfig, loadConfig } from "./config";
 const USAGE = `usage: talkative <command>          (in a checkout: bun src/main.ts <command>)
 
   doctor [--json]             what is there and what is missing; changes nothing
-  setup [--bind <ip>]         get the speech engine, the models and LiveKit, and write the configuration
+  setup [--bind <ip> | --relay]
+                              get the speech engine, the models and LiveKit, and write the configuration
+  relay [off]                 let the iPhone come by a LiveKit project of yours, instead of Tailscale
   start [--force]             run everything now and at every login
   pair                        show the QR code for the iPhone
+  unpair                      forget the iPhone
   live <on | off>             talk to the sessions open in terminals
   t3 --url <url> [--mode <mode>] | t3 --off
                               talk to the sessions of a T3 Code server
   uninstall                   stop everything and remove the services
 
   voice, agent                run one side in this terminal
-  code                        print the pairing code
+  code                        print the pairing code; by a relay, the link while \`pair\` shows it
   init --bind <ip> --project <dir> [--force], livekit
                               set up by hand (deploy/README.md)`;
 
@@ -69,12 +72,21 @@ async function main(): Promise<number> {
       const { pair } = await import("./setup/pair");
       return await pair();
     }
+    case "relay": {
+      const { relay } = await import("./setup/relay");
+      const { system } = await import("./setup/system");
+      return await relay(system, rest);
+    }
+    case "unpair": {
+      const { unpair } = await import("./setup/relay");
+      return unpair();
+    }
     case "code": {
       let code = "";
       try {
         code = readFileSync(codePath(), "utf8").trim();
       } catch {}
-      if (!code) return fail("no pairing code: is `voice` running?");
+      if (!code) return fail("no pairing code: is `voice` running? By a relay there is one only while `pair` shows it.");
       console.log(code);
       return 0;
     }

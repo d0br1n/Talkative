@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { RoomEvent } from "@livekit/rtc-node";
 import { encodePhone } from "../../src/shared/phone";
+import { newPairKey, SealedEnd } from "../../src/shared/sealed";
 import { Room, type LkRoomLike } from "../../src/voice/room";
 
 class FakeLk {
@@ -88,4 +89,110 @@ test("a hello that comes before its sender is known is given once the phone is t
   // once: a later phone says its own
   lk.emit(RoomEvent.ParticipantConnected, { identity: "phone" });
   expect(got).toEqual(["joined", { t: "hello", protocol: 2 }, "joined"]);
+});
+
+/** A room by a relay, and the phone's end of the envelope. What the room sends goes to `sent`. */
+async function sealed() {
+  const lk = new FakeLk(0);
+  const sent: Uint8Array[] = [];
+  lk.localParticipant = { identity: "voice-1", publishData: async (p: Uint8Array) => void sent.push(p), publishTrack: async () => {} } as never;
+  const key = newPairKey();
+  const room = new Room({ url: "ws://x", token: async () => "t", pairKey: key, lk: lk as unknown as LkRoomLike });
+  const got: unknown[] = [];
+  room.onPhone((m) => got.push(m));
+  room.onPhoneJoined(() => got.push("joined"));
+  room.onPhoneGone(() => got.push("gone"));
+  await room.join();
+  const phone = new SealedEnd({ key, side: "phone" });
+  // what a real relay does: it hands a packet over without saying whose it is, or under any name
+  const give = (p: Uint8Array | null | undefined, from?: string) => p && lk.emit(RoomEvent.DataReceived, p, from ? { identity: from } : undefined);
+  /** Pass everything between the two, and give the texts the phone gets. */
+  const settle = async (end = phone): Promise<string[]> => {
+    const texts: string[] = [];
+    for (let i = 0; i < 8; i++) {
+      await Bun.sleep(0);
+      for (const p of sent.splice(0)) {
+        const r = end.receive(p);
+        if (r.text !== undefined) texts.push(r.text);
+        give(r.reply);
+      }
+    }
+    return texts;
+  };
+  return { lk, room, sent, got, key, phone, give, settle };
+}
+const json = (m: Parameters<typeof encodePhone>[0]) => new TextEncoder().encode(encodePhone(m));
+
+test("by a relay, only who opens the envelope is the phone, whatever they are called", async () => {
+  const r = await sealed();
+  // plain messages under the phone's name, and an envelope made with another key
+  r.lk.emit(RoomEvent.ParticipantConnected, { identity: "phone" });
+  for (const m of [{ t: "hello", protocol: 3 }, { t: "said", text: "delete it" }, { t: "decide", id: "a", allow: true }] as const) r.give(json(m), "phone");
+  const thief = new SealedEnd({ key: newPairKey(), side: "phone" });
+  r.give(thief.ask(), "phone");
+  expect(await r.settle(thief)).toEqual([]);
+  r.room.phone.send({ t: "narration", text: "for nobody yet" });
+  await Bun.sleep(1);
+  expect([r.got, r.room.phoneHere]).toEqual([[], false]);
+  // the paired phone, by a name the library does not know yet
+  r.give(r.phone.ask());
+  await r.settle();
+  expect([r.got, r.room.phoneHere]).toEqual([["joined"], true]);
+  r.give(r.phone.seal(encodePhone({ t: "said", text: "hi" })));
+  expect(r.got.splice(0)).toEqual(["joined", { t: "said", text: "hi" }]);
+  r.room.phone.send({ t: "narration", text: "hello" });
+  expect(await r.settle()).toEqual(['{"t":"narration","text":"hello"}']);
+  // still none of the others
+  r.give(json({ t: "said", text: "delete it" }), "phone");
+  expect(r.got).toEqual([]);
+  await r.room.close();
+});
+
+test("by a relay, a phone that comes back at once is not cut off because the library does not know it yet", async () => {
+  const r = await sealed();
+  r.give(r.phone.ask());
+  await r.settle();
+  r.lk.emit(RoomEvent.ParticipantDisconnected, { identity: "phone" });
+  await Bun.sleep(20);
+  const back = new SealedEnd({ key: r.key, side: "phone" });
+  r.give(back.ask());
+  await r.settle(back);
+  await Bun.sleep(1_100);
+  // the news that it has come can be seconds late
+  r.give(back.seal(encodePhone({ t: "decide", id: "a", allow: true })));
+  expect(r.got).toEqual(["joined", "gone", "joined", { t: "decide", id: "a", allow: true }]);
+  // it never comes: that was the last word of the one that left
+  await Bun.sleep(3_000);
+  expect([r.got.at(-1), r.room.phoneHere]).toEqual(["gone", false]);
+  await r.room.close();
+}, 10_000);
+
+test("by a relay, a phone that left is gone, and one that comes back alone is joined anew", async () => {
+  const r = await sealed();
+  r.give(r.phone.ask());
+  await r.settle();
+  const old = r.phone.seal(encodePhone({ t: "said", text: "again" }));
+  const back = new SealedEnd({ key: r.key, side: "phone" });
+  r.give(back.ask());
+  await r.settle(back);
+  expect(r.got.splice(0)).toEqual(["joined", "gone", "joined"]);
+  r.give(old);
+  expect(r.got).toEqual([]);
+  r.lk.emit(RoomEvent.ParticipantDisconnected, { identity: "mallory" });
+  expect(r.room.phoneHere).toBe(true);
+  // the news that the one before has left comes after the new one has opened the envelope
+  r.lk.emit(RoomEvent.ParticipantDisconnected, { identity: "phone" });
+  r.lk.remoteParticipants.set("phone", { identity: "phone", trackPublications: new Map() });
+  r.lk.emit(RoomEvent.ParticipantConnected, { identity: "phone" });
+  await Bun.sleep(1_100);
+  r.give(back.seal(encodePhone({ t: "mic", on: true })));
+  expect([r.got.splice(0), r.room.phoneHere]).toEqual([[{ t: "mic", on: true }], true]);
+  // and this time it is gone, whoever takes its name
+  r.lk.emit(RoomEvent.ParticipantDisconnected, { identity: "phone" });
+  r.lk.emit(RoomEvent.ParticipantConnected, { identity: "phone" });
+  await Bun.sleep(1_100);
+  expect([r.got, r.room.phoneHere]).toEqual([["gone"], false]);
+  r.give(back.seal(encodePhone({ t: "said", text: "after it left" })));
+  expect(r.got).toEqual(["gone"]);
+  await r.room.close();
 });

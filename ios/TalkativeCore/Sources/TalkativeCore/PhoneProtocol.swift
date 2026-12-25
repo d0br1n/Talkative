@@ -1,6 +1,6 @@
 import Foundation
 
-public let phoneProtocolVersion = 2
+public let phoneProtocolVersion = 3
 public let maxPhoneMessageBytes = 60_000
 
 public enum Verbosity: String, Codable, CaseIterable { case brief, normal, full }
@@ -63,6 +63,13 @@ public enum ToPhone: Equatable {
     case settings(verbosity: Verbosity, model: String, effort: Effort, mode: AgentMode? = nil, nextMode: ModeChoice? = nil)
     /// Every session and the id of the focused one.
     case sessions([SessionInfo], focus: String?)
+    /// The computer's own settings, the ones in force. With an `id` it answers the phone's `setup` of that id, and
+    /// `error` says why it was not done, or not all of it.
+    case setup(ComputerSetup, id: String? = nil, error: String? = nil)
+    /// Come to another room as well: the phone asked for another way to reach the computer.
+    case move(Move)
+    /// By a relay only: the room token to use from now on.
+    case token(String)
 }
 
 public enum FromPhone: Equatable {
@@ -75,6 +82,8 @@ public enum FromPhone: Equatable {
     case command(PhoneCommand)
     case log(level: LogLevel, text: String)
     case focus(id: String)
+    /// Changes what is in it. With nothing in it, it asks how things are.
+    case setup(id: String, SetupChange)
 }
 
 public enum PhoneCodec {
@@ -107,6 +116,12 @@ public enum PhoneCodec {
             return .approvalDone(id: try r.string("id"), allow: try r.bool("allow"), by: try r.enumValue("by"))
         case "sessions":
             return .sessions(try r.list("sessions").map(session), focus: try r.nullableString("focus"))
+        case "setup":
+            return .setup(try setup(r), id: try r.optional("id", r.string), error: try r.optional("error", r.string))
+        case "move":
+            return .move(Move(id: try r.string("id"), to: try r.enumValue("to"), address: try r.string("address"), room: try r.string("room"),
+                              token: try r.string("token"), key: try r.optional("key", r.base64)))
+        case "token": return .token(try r.string("token"))
         default: throw PhoneProtocolError("unknown message type: \(r.type)")
         }
     }
@@ -116,6 +131,22 @@ public enum PhoneCodec {
         SessionInfo(id: try r.string("id"), title: try r.string("title"), project: try r.string("project"),
                     harness: try r.string("harness"), state: SessionState(rawValue: try r.string("state")),
                     followed: try r.bool("followed"))
+    }
+
+    /// Lenient on words only: a connection or a note this app does not know is shown as it came.
+    private static func setup(_ r: Reader) throws -> ComputerSetup {
+        func engines(_ k: String) throws -> [Engine] { try r.list(k).map { Engine(id: try $0.string("id"), name: try $0.string("name")) } }
+        return ComputerSetup(
+            voice: try r.string("voice"), voices: try engines("voices"), speech: try r.string("speech"), speeches: try engines("speeches"),
+            terminals: try r.optional("terminals", r.bool),
+            harnesses: try r.list("harnesses").map {
+                HarnessInfo(id: try $0.string("id"), name: try $0.string("name"), on: try $0.bool("on"), sessions: try $0.int("sessions"),
+                            step: try $0.optional("step", $0.string))
+            },
+            connection: try r.string("connection"),
+            ways: try r.optional("ways", r.list)?.map { WayInfo(id: try $0.string("id"), ready: try $0.bool("ready"), text: try $0.optional("text", $0.string)) },
+            version: try r.string("version"), newer: try r.optional("newer", r.string),
+            notes: try r.list("notes").map { SetupNote(what: try $0.string("what"), text: try $0.string("text"), locked: try $0.bool("locked")) })
     }
 
     public static func decodeFromPhone(_ data: Data) throws -> FromPhone {
@@ -132,6 +163,14 @@ public enum PhoneCodec {
         case "command": return .command(try r.enumValue("name"))
         case "log": return .log(level: try r.enumValue("level"), text: try r.string("text"))
         case "focus": return .focus(id: try r.string("id"))
+        case "setup":
+            let access = try [r.optional("relayAddress", r.string), r.optional("relayKey", r.string), r.optional("relaySecret", r.string)].compactMap { $0 }
+            return .setup(id: try r.string("id"), SetupChange(
+                voice: try r.optional("voice", r.string), speech: try r.optional("speech", r.string), terminals: try r.optional("terminals", r.bool),
+                harnesses: try r.optional("harnesses", r.list)?.map { HarnessSwitch(id: try $0.string("id"), on: try $0.bool("on")) } ?? [],
+                connection: try r.optionalEnum("connection"),
+                relay: access.count == 3 ? RelayAccess(sent: access[0], key: access[1], secret: access[2]) : nil,
+                unpair: try r.optional("unpair", r.bool) ?? false))
         default: throw PhoneProtocolError("unknown message type: \(r.type)")
         }
     }
@@ -153,6 +192,15 @@ public enum PhoneCodec {
         case .command(let c): o = ["t": "command", "name": c.rawValue]
         case .log(let l, let text): o = ["t": "log", "level": l.rawValue, "text": text]
         case .focus(let id): o = ["t": "focus", "id": id]
+        case .setup(let id, let c):
+            o = ["t": "setup", "id": id]
+            if let v = c.voice { o["voice"] = v }
+            if let s = c.speech { o["speech"] = s }
+            if let on = c.terminals { o["terminals"] = on }
+            if !c.harnesses.isEmpty { o["harnesses"] = c.harnesses.map { ["id": $0.id, "on": $0.on] as [String: Any] } }
+            if let way = c.connection { o["connection"] = way.rawValue }
+            if let r = c.relay { o["relayAddress"] = r.address; o["relayKey"] = r.key; o["relaySecret"] = r.secret }
+            if c.unpair { o["unpair"] = true }
         }
         return try serialize(o)
     }
@@ -186,6 +234,31 @@ public enum PhoneCodec {
                  "state": $0.state.rawValue, "followed": $0.followed]
             }
             o = ["t": "sessions", "sessions": sessions, "focus": focus ?? NSNull()]
+        case .setup(let s, let id, let error):
+            func engines(_ list: [Engine]) -> [[String: Any]] { list.map { ["id": $0.id, "name": $0.name] } }
+            o = ["t": "setup", "voice": s.voice, "voices": engines(s.voices), "speech": s.speech, "speeches": engines(s.speeches),
+                 "connection": s.connection, "version": s.version]
+            o["harnesses"] = s.harnesses.map { h -> [String: Any] in
+                var e: [String: Any] = ["id": h.id, "name": h.name, "on": h.on, "sessions": h.sessions]
+                if let step = h.step { e["step"] = step }
+                return e
+            }
+            o["notes"] = s.notes.map { ["what": $0.what, "text": $0.text, "locked": $0.locked] as [String: Any] }
+            if let ways = s.ways {
+                o["ways"] = ways.map { w -> [String: Any] in
+                    var e: [String: Any] = ["id": w.id, "ready": w.ready]
+                    if let text = w.text { e["text"] = text }
+                    return e
+                }
+            }
+            if let on = s.terminals { o["terminals"] = on }
+            if let newer = s.newer { o["newer"] = newer }
+            if let id { o["id"] = id }
+            if let error { o["error"] = error }
+        case .move(let m):
+            o = ["t": "move", "id": m.id, "to": m.to.rawValue, "address": m.address, "room": m.room, "token": m.token]
+            if let key = m.key { o["key"] = key.base64EncodedString() }
+        case .token(let token): o = ["t": "token", "token": token]
         }
         return try serialize(o)
     }
@@ -235,6 +308,12 @@ private struct Reader {
     func string(_ k: String) throws -> String {
         guard let s = try value(k) as? String else { throw PhoneProtocolError("\(type): bad field \(k)") }
         return s
+    }
+
+    /// The field's text never gets into the error: it is a key.
+    func base64(_ k: String) throws -> Data {
+        guard let d = Data(base64Encoded: try string(k)) else { throw PhoneProtocolError("\(type): bad field \(k)") }
+        return d
     }
 
     func bool(_ k: String) throws -> Bool {

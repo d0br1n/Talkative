@@ -32,7 +32,7 @@ function command(sys: Sys, s: Service): string[] {
 
 /** A service does not see what the owner's shell sets: these say where things are. */
 const env = (sys: Sys): Record<string, string> => ({
-  PATH: path(sys), ...(process.env.TALKATIVE_HOME ? { TALKATIVE_HOME: homeDir() } : {}),
+  PATH: path(sys), BUN_RUNTIME_TRANSPILER_CACHE_PATH: join(homeDir(), "cache"), ...(process.env.TALKATIVE_HOME ? { TALKATIVE_HOME: homeDir() } : {}),
   ...Object.fromEntries(["CODEX_HOME", "TALKATIVE_CLAUDE"].flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : []))),
 });
 
@@ -83,9 +83,10 @@ export function plist(sys: Sys, s: Service): string {
 `;
 }
 
-/** For a computer where nothing can start them. */
-export const byHand = (sys: Sys): string =>
-  `each in a terminal of its own: ${[sys.exists(paths().livekit) ? `${paths().livekit} --config ${join(homeDir(), "livekit.yaml")}` : `LiveKit, as \`${program(sys)} livekit\` says`, `${program(sys)} voice`, `${program(sys)} agent`].join("; ")}`;
+/** For a computer where nothing can start them. By a relay, LiveKit is not needed. */
+export const byHand = (sys: Sys, relay = false): string =>
+  `each in a terminal of its own: ${[...(relay ? [] : [livekitByHand(sys)]), `${program(sys)} voice`, `${program(sys)} agent`].join("; ")}`;
+const livekitByHand = (sys: Sys): string => sys.exists(paths().livekit) ? `${paths().livekit} --config ${join(homeDir(), "livekit.yaml")}` : `LiveKit, as \`${program(sys)} livekit\` says`;
 
 export const unitFile = (sys: Sys, s: Service): string => join(sys.home, ".config", "systemd", "user", `talkative-${s}.service`);
 
@@ -110,13 +111,19 @@ export async function manager(sys: Sys): Promise<Manager | null> {
     await Bun.sleep(500);
     return must(argv, tries - 1);
   };
+  // LiveKit ends only when everybody has left its rooms, and the phone need not. A second signal, from what follows this, ends it at once
+  const release = async (which: Service[], argv: string[]): Promise<void> => {
+    if (which.includes("livekit")) await sys.run(argv);
+  };
   if (sys.platform === "darwin") {
     const domain = `gui/${process.getuid?.() ?? 501}`;
     const file = (s: Service) => join(sys.home, "Library", "LaunchAgents", `${LABEL}.${s}.plist`);
+    const kill = ["launchctl", "kill", "SIGTERM", `${domain}/${LABEL}.livekit`];
     return {
       file, content: (s) => plist(sys, s), logs: (s) => `tail -f ${join(paths().logs, `${s}.log`)}`,
       async start(which) {
         mkdirSync(paths().logs, { recursive: true, mode: 0o700 });
+        await release(which, kill);
         for (const s of which) {
           await sys.run(["launchctl", "bootout", `${domain}/${LABEL}.${s}`]);
           // bootout returns before the old one is gone, and until then this fails
@@ -124,6 +131,7 @@ export async function manager(sys: Sys): Promise<Manager | null> {
         }
       },
       async remove(which) {
+        await release(which, kill);
         for (const s of which) {
           await sys.run(["launchctl", "bootout", `${domain}/${LABEL}.${s}`], { timeoutMs: 60_000 });
           rmSync(file(s), { force: true });
@@ -135,14 +143,17 @@ export async function manager(sys: Sys): Promise<Manager | null> {
   if (!["running", "degraded", "starting"].includes((await sys.run(["systemctl", "--user", "is-system-running"])).out.trim())) return null;
   const name = (s: Service) => `talkative-${s}.service`;
   const file = (s: Service) => unitFile(sys, s);
+  const kill = ["systemctl", "--user", "kill", name("livekit")];
   return {
     file, content: (s) => unit(sys, s), logs: (s) => `journalctl _SYSTEMD_USER_UNIT=${name(s)} -f`,
     async start(which) {
       await must(["systemctl", "--user", "daemon-reload"]);
       await must(["systemctl", "--user", "enable", ...which.map(name)]);
+      await release(which, kill);
       await must(["systemctl", "--user", "restart", ...which.map(name)]);
     },
     async remove(which) {
+      await release(which, kill);
       for (const s of which) {
         await must(["systemctl", "--user", "disable", "--now", name(s)]);
         rmSync(file(s), { force: true });

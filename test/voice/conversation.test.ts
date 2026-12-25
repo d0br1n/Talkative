@@ -856,3 +856,33 @@ describe("milestone 3 final review fixes", () => {
     expect(r.agent.of("settings")).toEqual([]);
   });
 });
+
+describe("the owner changed what the agent side runs on", () => {
+  test("its restart is no news to them; one that nobody asked for still is", async () => {
+    const r = rig();
+    r.reply("agent-1", "agent", ["It was at work. "], false);
+    r.conv.onAgentConnection(false, true);
+    r.conv.onAgentConnection(true, true);
+    r.agentSays({ t: "agent", state: "starting", backend: "claude" }, { t: "agent", state: "ready", backend: "claude" });
+    await settle();
+    expect(r.spoken()).toEqual(["It was at work."]);
+    expect(r.phone.last("status")).toMatchObject({ agent: "ready", thinking: false });
+    r.conv.onAgentConnection(false);
+    r.conv.onAgentConnection(true);
+    r.agentSays({ t: "agent", state: "ready", backend: "claude" });
+    await settle();
+    expect(r.spoken().slice(1)).toEqual([LINES.lost, LINES.back]);
+  });
+
+  test("a Claude of its own does not get the model of the session before it", () => {
+    const r = rig({ connected: false });
+    r.conv.onAgentConnection(true);
+    r.agentSays({ t: "agent", state: "ready", backend: "t3", model: "gpt-5", effort: "high", mode: "auto" }, { t: "sessions", sessions: [], focus: null, projects: [], harnesses: [] });
+    r.conv.onAgentConnection(false, true);
+    r.conv.onAgentConnection(true, true);
+    r.agent.sent = [];
+    r.agentSays({ t: "agent", state: "starting", backend: "claude", model: "opus", effort: "default" }, { t: "agent", state: "ready", backend: "claude", model: "opus", effort: "default" });
+    expect(r.agent.of("settings")).toEqual([]);
+    expect(r.phone.last("settings")).toEqual({ t: "settings", verbosity: "normal", model: "opus", effort: "default" });
+  });
+});

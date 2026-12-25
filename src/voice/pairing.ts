@@ -14,6 +14,14 @@ const WORDS = (
 ).split(" ");
 
 const TOKEN_TTL = "720h"; // 30 days
+
+/** What the phone joins the room with. */
+export async function roomToken(o: { apiKey: string; apiSecret: string; room: string }): Promise<string> {
+  const token = new AccessToken(o.apiKey, o.apiSecret, { identity: "phone", ttl: TOKEN_TTL });
+  token.addGrant({ roomJoin: true, room: o.room, canPublish: true, canSubscribe: true, canPublishData: true });
+  return token.toJwt();
+}
+
 const MAX_BODY = 1024;
 const MAX_FAILURES = 5;
 const WINDOW_MS = 60_000;
@@ -113,10 +121,6 @@ export class Pairing {
     // one code, one phone: a second pairing needs the code shown after this one
     this.newCode();
     console.log("voice: a phone paired; the pairing code changed (`talkative pair` shows it)");
-    const token = new AccessToken(this.o.apiKey, this.o.apiSecret, { identity: "phone", ttl: TOKEN_TTL });
-    token.addGrant({
-      roomJoin: true, room: this.o.room, canPublish: true, canSubscribe: true, canPublishData: true,
-    });
-    return Response.json({ url: this.o.livekitUrl, token: await token.toJwt() });
+    return Response.json({ url: this.o.livekitUrl, token: await roomToken(this.o) });
   }
 }

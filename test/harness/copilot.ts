@@ -244,6 +244,22 @@ await check({
       await w.wait("rest", () => now(w)[0]?.state === "idle");
       await SCENARIOS.reply!(w);
     },
+    /** Words said while the model still writes do not move its next command to the background, where a stop would miss it. */
+    async earlyWords(w) {
+      const running = () => Bun.spawnSync(["pgrep", "-xf", "sleep 4715"]).exitCode === 0;
+      const first = w.say("[[slow]] [[run sleep 4715]]");
+      await w.wait("a first word", () => w.a.text(first).length > 0);
+      const second = w.say("[[run touch early.txt]]");
+      await w.wait("the command", running);
+      await sleep(700);
+      if (w.a.ended(first)) throw new Error("the agent went on without its command");
+      w.a.c.interrupt();
+      await w.wait("both ends", () => !!w.a.ended(first) && !!w.a.ended(second), 5_000);
+      await w.wait("the command's end", () => !running(), 3_000);
+      await sleep(1_000);
+      if (w.file("early.txt")) throw new Error("the words that waited were acted on");
+      await SCENARIOS.reply!(w);
+    },
     /** Nobody sits at these, though they may run extensions. */
     async headless(w) {
       const said = await run([COPILOT, "-p", "hello from a script"], w.project);
@@ -305,6 +321,42 @@ await check({
       if (w.a.last("sessions").focus !== w.id) throw new Error("the session lost the focus");
       await SCENARIOS.reply!(w);
     },
+    /** Suspended with ctrl+z it takes no words: the owner hears so, and they are not acted on once it goes on. */
+    async suspended(w) {
+      const other = new Terminal(`check-copilot-suspended-${process.pid}`);
+      const id = () => now(w).map((s) => s.id).find((s) => s !== w.id);
+      try {
+        await other.start({ argv: ["bash", "--norc", "-i"], env: env! }, w.project);
+        await other.until(/\$\s*$/);
+        await other.type(COPILOT);
+        await other.keys("Enter");
+        await other.until(/Do you trust the files in this folder\?/);
+        await sleep(300);
+        await other.keys("Enter");
+        await w.wait("a second session", () => !!id());
+        await other.until(/\? help/);
+        w.a.c.focus(id()!);
+        await w.wait("the focus", () => w.a.last("sessions").focus === id());
+        await other.keys("C-z");
+        await other.until(/has been suspended/);
+        const cards = w.a.all("approval").length;
+        w.a.c.turn("o-suspended", "[[run touch suspended.txt]]", "normal", id());
+        await w.wait("a word about it", () => !!w.a.ended("o-suspended"));
+        if (!/didn't take it/.test(w.a.ended("o-suspended")!.error ?? "")) throw new Error(`it ended with ${JSON.stringify(w.a.ended("o-suspended"))}`);
+        await other.type("fg");
+        await other.keys("Enter");
+        await other.until(/\? help/);
+        await sleep(2_000);
+        if (w.a.all("approval").length !== cards) throw new Error("the words were acted on");
+        w.a.c.turn("o-goes-on", "hello again", "normal", id());
+        await w.wait("a reply", () => w.a.text("o-goes-on").includes("Hello from the model"));
+      } finally {
+        await other.stop();
+        w.a.c.focus(w.id);
+        await w.wait("the focus", () => w.a.last("sessions").focus === w.id);
+      }
+      await SCENARIOS.reply!(w);
+    },
     /** After /clear the terminal goes on with another conversation, and so does the list. */
     async clear(w) {
       const other = new Terminal(`check-copilot-clear-${process.pid}`);
@@ -337,6 +389,43 @@ await check({
         await other.stop();
         w.a.c.focus(w.id);
         await w.wait("the focus", () => w.a.last("sessions").focus === w.id);
+      }
+      await SCENARIOS.reply!(w);
+    },
+    /** With /resume Copilot goes on with another conversation and keeps the last one open: both leave the list when it ends. */
+    async resumed(w) {
+      const other = new Terminal(`check-copilot-resumed-${process.pid}`);
+      const others = () => now(w).map((s) => s.id).filter((id) => id !== w.id);
+      try {
+        await other.start({ argv: [COPILOT], env: env! }, w.project);
+        await other.until(/Do you trust the files in this folder\?/);
+        await sleep(300);
+        await other.keys("Enter");
+        await w.wait("a second session", () => others().length === 1);
+        const [first] = others();
+        await other.until(/\? help/);
+        await other.type("hello first");
+        await sleep(300);
+        await other.keys("Enter");
+        await other.until(/Hello from the model/);
+        await sleep(500);
+        await other.type("/clear");
+        await sleep(500);
+        await other.keys("Enter");
+        await w.wait("the next conversation", () => others().length === 1 && others()[0] !== first);
+        await sleep(1_000);
+        await other.type(`/resume ${first!.replace("live-copilot-", "")}`);
+        await sleep(500);
+        await other.keys("Enter");
+        await w.wait("both", () => others().length === 2 && others().includes(first!));
+        await sleep(1_500);
+        for (const k of QUIT) {
+          await other.keys(k);
+          await sleep(300);
+        }
+        await w.wait("both to leave the list", () => others().length === 0, 5_000);
+      } finally {
+        await other.stop();
       }
       await SCENARIOS.reply!(w);
     },

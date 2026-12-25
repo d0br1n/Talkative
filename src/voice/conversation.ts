@@ -424,12 +424,13 @@ export class VoiceConversation {
 
   // ---- the agent ----
 
-  onAgentConnection(up: boolean): void {
+  /** `asked`: the owner changed what the agent side runs on, and it restarts for that. That is no news to them. */
+  onAgentConnection(up: boolean, asked = false): void {
     if (up === this.linkUp) return;
     this.linkUp = up;
     if (up) {
       // not ready yet: the agent's state, sent on every welcome, says what it is (and whether it is back)
-      this.agentPhase.linkUp(this.everUp ? "drop" : "first");
+      this.agentPhase.linkUp(this.everUp && !asked ? "drop" : "first");
       this.askAgain = true;
       this.everUp = true;
       this.status();
@@ -443,7 +444,7 @@ export class VoiceConversation {
     this.ownerTurns.clear();
     this.jobs.clear();
     this.status();
-    this.say(LINES.lost);
+    if (!asked) this.say(LINES.lost);
     this.maybeLost([...this.unsure.keys()]);
     this.sessions.linkDown();
     this.announcements.release();
@@ -566,6 +567,12 @@ export class VoiceConversation {
 
   private agentState(m: Extract<AgentToVoice, { t: "agent" }>): void {
     const { state, detail } = m;
+    const alone = m.backend === "claude" && this.backend === "t3";
+    if (alone) {
+      // what was in force was a session's, perhaps of another harness: a Claude of its own has its own
+      this.model = m.model ?? this.o.model;
+      this.effort = m.effort ?? this.o.effort;
+    }
     if (m.backend) this.backend = m.backend;
     if (m.backend === "claude") this.sessions.off();
     // out of T3 Code's reach the agent side goes on with the turns it had
@@ -578,7 +585,7 @@ export class VoiceConversation {
       this.announcements.drop((key) => key.startsWith(approvalKey("")));
       this.sessions.restarted();
     }
-    const moded = m.mode !== this.mode || m.nextMode !== this.nextMode;
+    const moded = alone || m.mode !== this.mode || m.nextMode !== this.nextMode;
     this.mode = m.mode;
     this.nextMode = m.nextMode;
     if (m.mode !== undefined) this.askIfNeeded();

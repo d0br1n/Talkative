@@ -163,8 +163,8 @@ export class LinkClient {
   }
 }
 
-/** Route voice messages to the agent host; on every welcome, bring the voice up to date. */
-export function connectAgent(host: AgentHost, client: LinkClient): void {
+/** Route voice messages to the agent host; on every welcome, bring the voice up to date. `onSetup`: what is no host's business. */
+export function connectAgent(host: AgentHost, client: LinkClient, onSetup: (m: Extract<VoiceToAgent, { t: "setup" }>) => void = () => {}): void {
   client.onMessage((m) => {
     switch (m.t) {
       case "turn": return host.turn(m.turnId, m.text, m.verbosity, m.session, m.question);
@@ -178,6 +178,7 @@ export function connectAgent(host: AgentHost, client: LinkClient): void {
       case "focus": return host.focus?.(m.id);
       case "got": return host.got?.(m.what);
       case "newSession": return host.newSession?.(m.id, m.project, m.harness);
+      case "setup": return onSetup(m);
     }
   });
   client.onDown(() => host.linkDown?.());

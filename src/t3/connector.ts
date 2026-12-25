@@ -570,8 +570,8 @@ export class Connector implements AgentHost {
     });
   }
 
-  /** Stop following the focused thread. Its agent goes on, and stays followed. */
-  private leave(): void {
+  /** Stop following the focused thread. Its agent goes on, and stays followed, unless it is `gone`. */
+  private leave(gone?: string): void {
     this.unwatch?.();
     this.unwatch = null;
     const id = this.focusId;
@@ -587,7 +587,7 @@ export class Connector implements AgentHost {
       clearTimeout(this.settling.get(id));
       this.settling.delete(id);
     }
-    this.transcript?.close();
+    this.transcript?.close(gone);
     this.transcript = null;
     if (this.launching?.draft.id === id) this.release(this.launching);
     for (const [id, label] of this.jobs) this.o.emit({ t: "job", phase: "end", id, label });
@@ -698,7 +698,7 @@ export class Connector implements AgentHost {
     if (this.focusId && !this.placeholder && this.transcript) {
       const t = this.dir.threads.get(this.focusId);
       if (!t || t.archived) {
-        this.leave();
+        this.leave("that session has ended");
         this.setFocus(null);
       }
     }

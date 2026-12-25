@@ -183,6 +183,34 @@ The phone posts the three-word code to `http://<bind>:7890/pair` and receives a 
 Five wrong codes in 60 s lock pairing for 60 s. The code changes each time `voice` starts and
 after each successful pair; `bun src/main.ts code` prints the current one.
 
+`bun src/main.ts unpair` forgets the phone: the room gets another name, and an old token opens an empty one.
+
+## A relay instead of Tailscale
+
+    bun src/main.ts relay        # in a terminal of your own: it asks for keys, and shows nothing of what you type
+    bun src/main.ts start        # or restart `voice`
+    bun src/main.ts pair
+
+The phone and this computer both connect out to a LiveKit project of yours. Neither the pairing port nor the LiveKit
+server on this computer is used then, and `start` runs neither. `bun src/main.ts setup --relay` sets up a computer that
+has no Tailscale. `relay off` goes back.
+
+- The address and keys, the phone's room and the pair key are in `~/.talkative/relay.json` (mode 600). It stays on this
+  computer: the phone only gets a token for its one room, for 30 days, and a new one when that is a day old.
+- `voice` asks the relay every 3 seconds whether the phone is in its room (28,800 requests a day), joins it there, and
+  leaves a minute after the phone. The phone waits 1.6 seconds for that on average, and 3.2 at most, measured on a
+  local server. When the relay does not answer, `voice` asks less and less often, so after an outage it can take up to
+  half a minute. Whether the requests count towards a plan's limits is not known.
+- Every message is sealed between the phone and this computer (`src/shared/sealed.ts`), and the sound is encrypted
+  with a key for each direction that is new for each connection.
+- **What the relay can still do:** see when you talk and for how long, cut you off, play something you said again
+  within the same connection, and make the phone sound for a moment. It cannot read or hear anything, or put words of
+  its own into it. An approval is a tap, never something heard.
+- The first half second after the phone has come is not listened to: by then it is certain that what is heard was
+  encrypted (`src/voice/unsealed-sound.ts`).
+- `voice` reaches the relay through a proxy of its own on `127.0.0.1` (`src/voice/relay-proxy.ts`), because the LiveKit
+  library lets the server decide whether sound is encrypted. A relay behind a web proxy (`https_proxy`) does not work.
+
 ## Phone log
 
 What the iPhone app reports (its `log` messages) is appended to `~/.talkative/phone.log` (mode 600),

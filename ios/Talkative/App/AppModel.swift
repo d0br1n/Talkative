@@ -20,12 +20,18 @@ final class AppModel: ObservableObject {
     @Published private(set) var lastAddress = ""
     /// The scanner for a pairing code is open.
     @Published var scanning = false
+    /// Unpairing did not reach the computer: the pair screen says what is left to do there.
+    @Published private(set) var stillPairedThere = false
     let log: RemoteLog
 
     private let tokens: TokenStore
     private let pairing: PairingClient
     private let audio: AudioSessionController
-    private let room: RoomController
+    private var room: RoomController
+    /// The other way to the computer, while it is tried.
+    private var change: WayChange?
+    /// The id of the request to forget this phone, until the computer has answered.
+    private var unpairing: String?
     /// The owner's mic choice when an interruption began (or their latest during it); nil when
     /// none is in progress.
     private var micBeforeInterruption: Bool?
@@ -48,7 +54,7 @@ final class AppModel: ObservableObject {
         wire()
         if let saved {
             credentials = saved
-            lastAddress = AppModel.address(of: saved.pairURL)
+            lastAddress = AppModel.address(of: saved)
             join()
         }
     }
@@ -58,17 +64,33 @@ final class AppModel: ObservableObject {
     /// Pairs with the voice side, keeps the credentials in the Keychain, and joins. Until the voice side has agreed,
     /// an old pairing goes on as it was.
     func pair(address: String, code: String) async throws {
-        let c = try await pairing.pair(address: address, code: code)
+        enter(try await pairing.pair(address: address, code: code))
+    }
+
+    /// The same by a relay, with what its QR code held.
+    func pair(offer: RelayOffer) async throws {
+        guard let c = Credentials(try await RelayPairing(offer).run()) else { throw RelayPairingError.refused }
+        enter(c)
+    }
+
+    private func enter(_ c: Credentials) {
+        endChange()
+        unpairing = nil
+        stillPairedThere = false
+        keep(c)
+        state = ConversationState()
+        watchApprovals()
+        join()
+    }
+
+    private func keep(_ c: Credentials) {
         do {
             try tokens.save(c)
         } catch {
             log.add(.error, "keychain: could not save the pairing: \(error)")
         }
-        state = ConversationState()
-        watchApprovals()
-        lastAddress = AppModel.address(of: c.pairURL)
+        lastAddress = AppModel.address(of: c)
         credentials = c
-        join()
     }
 
     func join() {
@@ -82,8 +104,28 @@ final class AppModel: ObservableObject {
         room.leave()
     }
 
-    /// Leaves, forgets the pairing, and goes back to the pair screen.
+    /// Forgets the pairing at both ends. The computer first, if it is there: it needs the connection for that.
     func unpair() {
+        guard unpairing == nil else { return }
+        guard state.connection == .connected, let there = state.computer.inForce, !there.isLocked(.unpair) else {
+            // over Tailscale the phone alone forgets, as before; by a relay the computer waits for this phone still
+            stillPairedThere = credentials?.isRelay ?? false
+            return forget()
+        }
+        let id = set(SetupChange(unpair: true))
+        unpairing = id
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: AppModel.unpairPatience)
+            guard let self, self.unpairing == id else { return }
+            self.stillPairedThere = true
+            self.forget()
+        }
+    }
+
+    /// Leaves, forgets the pairing, and goes back to the pair screen.
+    private func forget() {
+        unpairing = nil
+        endChange()
         room.leave()
         tokens.delete()
         credentials = nil
@@ -112,6 +154,21 @@ final class AppModel: ObservableObject {
         send(.focus(id: id))
     }
 
+    /// Changes the computer's settings. It shows as being saved until the computer has answered.
+    @discardableResult
+    func set(_ change: SetupChange) -> String {
+        let id = UUID().uuidString
+        send(.setup(id: id, change))
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: AppModel.setupPatience)
+            guard let self else { return }
+            // no word on a move either: the way that is known to work stays
+            if self.change?.move.id == id { self.endChange() }
+            self.dispatch(.setupOver(id: id))
+        }
+        return id
+    }
+
     /// The scene's phase, from the root view. In the background the level taps stop posting;
     /// back in the foreground, overdue approvals end and an interruption whose end never came
     /// is treated as ended.
@@ -133,6 +190,67 @@ final class AppModel: ObservableObject {
             log.add(.info, "interruption: no end arrived; ending it on return to the foreground")
             interruptionEnded()
         }
+    }
+
+    // MARK: - The computer's settings, and the way to it
+
+    /// Loading another voice can take a minute, and so can another way to the computer.
+    private static let setupPatience: UInt64 = 150_000_000_000
+    private static let unpairPatience: UInt64 = 6_000_000_000
+
+    /// What a message means for the pairing itself. True when that is all there is to it.
+    private func aboutPairing(_ m: ToPhone) -> Bool {
+        switch m {
+        case .token(let token):
+            guard let c = credentials?.renewed(token: token), c.isRelay, let end = c.expiresAt, end > Date() else { return true }
+            keep(c)
+            room.renew(c)
+            return true
+        case .move(let move):
+            // only what the owner has just asked for
+            guard state.computer.isSaving(id: move.id), let c = Credentials(move) else {
+                log.add(.error, "did not follow the computer to another room")
+                return true
+            }
+            endChange()
+            let w = WayChange(move, credentials: c, log: log, audio: audio)
+            w.onMoved = { [weak self] m in self?.moved(m) }
+            change = w
+            w.start()
+            return true
+        case .setup(_, let id, let error):
+            if let id, id == unpairing {
+                // the owner wants this phone to forget it either way
+                stillPairedThere = error != nil
+                forget()
+                return true
+            }
+            // said on the old way: that one stays
+            if let id, id == change?.move.id { endChange() }
+            return false
+        default:
+            return false
+        }
+    }
+
+    /// The computer is on the new way, and said this there. The old room ends, and the new one takes its place.
+    private func moved(_ m: ToPhone) {
+        guard let w = change else { return }
+        change = nil
+        room.retire()
+        room = w.room
+        wire()
+        room.setLevelsPosting(active)
+        keep(w.credentials)
+        dispatch(.connection(room.connection))
+        dispatch(.voiceJoined)
+        received(m)
+        room.settle(mic: state.mic)
+    }
+
+    private func endChange() {
+        change?.stop()
+        change = nil
     }
 
     // MARK: - Wiring
@@ -167,6 +285,7 @@ final class AppModel: ObservableObject {
     }
 
     private func received(_ m: ToPhone) {
+        if aboutPairing(m) { return }
         let wanted = state.replaysWanted
         dispatch(.received(m))
         // the voice answers every hello with all it has
@@ -206,7 +325,10 @@ final class AppModel: ObservableObject {
         dispatch(.connection(c))
         // An expired pairing goes back to the pair screen; the Keychain item stays until a new
         // pairing replaces it, so the address is still there after a relaunch.
-        if c == .expired { credentials = nil }
+        if c == .expired {
+            endChange()
+            credentials = nil
+        }
     }
 
     private func interruptionBegan() {
@@ -220,8 +342,10 @@ final class AppModel: ObservableObject {
         if wasOn { deliver(.mic(on: true)) }
     }
 
-    private static func address(of url: URL) -> String {
-        guard let host = url.host else { return "" }
+    /// A relay's address is no computer's: nothing for the pair screen.
+    private static func address(of c: Credentials) -> String {
+        let url = c.pairURL
+        guard !c.isRelay, let host = url.host else { return "" }
         if let port = url.port, port != PairAddress.defaultPort { return "\(host):\(port)" }
         return host
     }

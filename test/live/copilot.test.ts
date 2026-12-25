@@ -11,7 +11,7 @@ afterEach(cleanUp);
 const PLUGIN = join(import.meta.dir, "..", "..", "plugins", "talkative");
 const ID = "live-copilot-7";
 
-interface Setup { canvases?: boolean; clientName?: string; alreadyInUse?: boolean; name?: string; refuses?: string; counts?: boolean }
+interface Setup { canvases?: boolean; clientName?: string; alreadyInUse?: boolean; name?: string; refuses?: string; counts?: boolean; removes?: boolean; silent?: boolean; twin?: object }
 
 async function fakeCopilot(o: Setup = {}) {
   let on: (e: CopilotEvent) => void = () => {};
@@ -19,32 +19,41 @@ async function fakeCopilot(o: Setup = {}) {
   const answers: any[] = [];
   const withdrawn: string[] = [];
   let aborts = 0;
+  let ends = false;
   const copilot: Copilot = {
     sessionId: "7", capabilities: { ui: { canvases: o.canvases ?? true } },
     on: (handler) => (on = handler),
     send: async (m) => {
       if (o.refuses) throw new Error(o.refuses);
       sent.push(m);
+      if (o.silent) await new Promise(() => {});
       return `m-${m.clientTurnId}`;
     },
     abort: async () => void aborts++,
     rpc: {
-      metadata: { snapshot: async () => ({ clientName: o.clientName ?? "github/cli", alreadyInUse: o.alreadyInUse ?? false, workingDirectory: "/nowhere/shop", selectedModel: "scripted", workspace: { name: o.name } }) },
+      metadata: { snapshot: async () => ends ? Promise.reject(new Error("SERVER_SHUTTING_DOWN")) : ({ clientName: o.clientName ?? "github/cli", alreadyInUse: o.alreadyInUse ?? false, workingDirectory: "/nowhere/shop", selectedModel: "scripted", workspace: { name: o.name } }) },
       permissions: {
         getMode: async () => ({ mode: "manual" }),
         handlePendingPermissionRequest: async (a) => (answers.push(a), { success: o.counts ?? true }),
       },
       ui: { handlePendingElicitation: async (a) => (answers.push(a), { success: o.counts ?? true }) },
-      queue: { withdrawMessage: async (m) => withdrawn.push(m.messageId) },
+      queue: { withdrawMessage: async (m) => (withdrawn.push(m.messageId), { removed: o.removes ?? false }) },
+      extensions: { list: async () => ({ extensions: [{ name: "talkative", status: "running", pid: 1, modulePath: "/plugin/extension.mjs", ...o.twin }] }) },
       tasks: { list: async () => ({ tasks: [] }) },
     },
   };
-  const leave = await talkative(async () => copilot);
+  let note!: (e: { prompt: string }) => { additionalContext: string } | undefined;
+  const leave = await talkative(async (join: any) => {
+    note = join.hooks.handlers.onUserPromptSubmitted;
+    return copilot;
+  });
   // or it would find the next test's agent side
   cleanups.push(() => void leave(true));
   const emit = (type: string, data: object = {}, agentId?: string) => on({ type, data, agentId });
   return {
     emit, sent, answers, withdrawn, leave, aborts: () => aborts,
+    ends: () => void (ends = true),
+    note: (prompt: string) => note({ prompt })?.additionalContext ?? "",
     begins: (clientTurnId: string) => emit("user.message", { clientTurnId }),
     replies: (content: string) => emit("assistant.message", { messageId: content, content }),
     asks: (data: object) => emit("permission.requested", { requestId: "p-1", permissionRequest: { kind: "shell", fullCommandText: "make", intention: "Build" }, ...data }),
@@ -88,6 +97,22 @@ test("a session that another terminal has open is that one's until something hap
   a.c.turn("o-1", "hello", "normal", ID);
   await until(() => second.sent.length === 1);
   expect(first.sent).toEqual([]);
+});
+
+test("installed twice, one bridge has the session", async () => {
+  const a = agentSide(scratch());
+  process.env.EXTENSION_PATH = "/home/extension.mjs";
+  cleanups.push(() => void delete process.env.EXTENSION_PATH);
+  await fakeCopilot();
+  await Bun.sleep(60);
+  expect(a.last("sessions")?.sessions ?? []).toEqual([]);
+  // one that failed, one that came later, and this one itself before it was loaded anew
+  for (const twin of [{ status: "failed" }, { pid: process.pid + 1 }, { modulePath: "/home/extension.mjs" }]) {
+    const { leave } = await fakeCopilot({ twin });
+    await a.listed(ID);
+    await leave(true);
+    await until(() => a.last("sessions").sessions.length === 0);
+  }
 });
 
 test("Copilot finds the extension, and its Node can load it: types dropped, no build", () => {
@@ -143,6 +168,140 @@ test("words wait for the last of several tools", async () => {
   await until(() => copilot.sent.length === 2);
 });
 
+test("a stop that is sent again by itself leaves the words that came since", async () => {
+  const { a, copilot, say } = await linked();
+  copilot.begins(await say("o-1", "check it"));
+  copilot.emit("tool.execution_start", { toolCallId: "t-1", toolName: "bash", arguments: { command: "make" } });
+  await until(() => a.all("tool").length > 0);
+  a.c.turn("o-2", "and the docs", "normal", ID);
+  await Bun.sleep(40);
+  await a.stopsAgain(ID);
+  expect(copilot.aborts()).toBe(1);
+  copilot.emit("assistant.idle", { aborted: true });
+  copilot.emit("session.idle", { aborted: true });
+  await until(() => copilot.sent.length === 2);
+  expect(a.ended("o-2")).toBeUndefined();
+});
+
+test("words wait while the model writes: in Copilot's line they would move its next command to the background", async () => {
+  const { a, copilot, say } = await linked();
+  copilot.begins(await say("o-1", "check it"));
+  copilot.emit("assistant.turn_start");
+  await until(() => a.all("turnStart").length > 0);
+  a.c.turn("o-2", "and the docs", "normal", ID);
+  await Bun.sleep(40);
+  expect(copilot.sent.length).toBe(1);
+  copilot.emit("assistant.idle");
+  await until(() => copilot.sent.length === 2);
+});
+
+test("words that come too late for a step are taken back, and wait for the next one", async () => {
+  const { a, copilot, say } = await linked({ removes: true });
+  const run = async (toolCallId: string) => copilot.emit("tool.execution_start", { toolCallId, toolName: "bash", arguments: { command: "make" } });
+  copilot.begins(await say("o-1", "check it"));
+  run("t-1");
+  await until(() => a.all("tool").length > 0);
+  a.c.turn("o-2", "and the docs", "normal", ID);
+  await Bun.sleep(40);
+  copilot.emit("tool.execution_complete", { toolCallId: "t-1" });
+  expect(copilot.sent.length).toBe(2);
+  copilot.emit("model.call_start");
+  await until(() => copilot.withdrawn.length === 1);
+  await Bun.sleep(20);
+  run("t-2");
+  expect(copilot.sent.length).toBe(2);
+  copilot.emit("tool.execution_complete", { toolCallId: "t-2" });
+  expect(copilot.sent.map((s) => s.prompt.split("\n")[0])).toEqual(["check it", "and the docs", "and the docs"]);
+  copilot.begins(copilot.sent[2]!.clientTurnId);
+  copilot.emit("model.call_start");
+  copilot.replies("Both done.");
+  copilot.emit("assistant.idle");
+  await until(() => !!a.ended("o-2"));
+  expect(a.text("o-2")).toBe("Both done.");
+  expect(copilot.withdrawn.length).toBe(1);
+});
+
+test("words wait while the owner has the conversation summed up", async () => {
+  const { a, copilot } = await linked();
+  copilot.emit("session.compaction_start", { trigger: "manual" });
+  a.c.turn("o-1", "hello", "normal", ID);
+  await Bun.sleep(40);
+  expect(copilot.sent.length).toBe(0);
+  copilot.emit("session.compaction_complete", { success: true });
+  await until(() => copilot.sent.length === 1);
+});
+
+test("a suspended Copilot takes no words, and does not act on them when it goes on", async () => {
+  const { a, copilot, say } = await linked({ silent: true });
+  const id = await say("o-1", "delete it all");
+  await until(() => !!a.ended("o-1"), 7_000);
+  expect(a.ended("o-1")!.error).toContain("Copilot didn't take it");
+  copilot.begins(id);
+  expect(copilot.aborts()).toBe(1);
+}, 10_000);
+
+test("an answer that begins anew after a request broke off is not said twice", async () => {
+  const { a, copilot, say } = await linked();
+  const write = (messageId: string, deltaContent: string) => copilot.emit("assistant.message_delta", { messageId, deltaContent });
+  copilot.begins(await say("o-1", "tell me"));
+  write("m-1", "It works. The te");
+  copilot.emit("assistant.turn_retry", { reason: "streaming_error" });
+  write("m-2", "It wor");
+  // and once more, before it got as far as the first time
+  copilot.emit("assistant.turn_retry", { reason: "streaming_error" });
+  write("m-3", "It works. ");
+  write("m-3", "The tests pass");
+  copilot.emit("assistant.message", { messageId: "m-3", content: "It works. The tests pass." });
+  copilot.emit("assistant.idle");
+  await until(() => !!a.ended("o-1"));
+  expect(a.text("o-1")).toBe("It works. The tests pass.");
+  // it says something else this time
+  copilot.begins(await say("o-2", "and now"));
+  write("m-4", "I am not");
+  copilot.emit("assistant.turn_retry", { reason: "streaming_error" });
+  write("m-5", "I am");
+  write("m-5", " done.");
+  copilot.emit("assistant.message", { messageId: "m-5", content: "I am done." });
+  copilot.emit("assistant.idle");
+  await until(() => !!a.ended("o-2"));
+  expect(a.text("o-2")).toBe("I am notI am done.");
+});
+
+test("the note about what was stopped stays until words that count have carried it", async () => {
+  const { a, copilot, say } = await linked();
+  copilot.begins(await say("o-1", "paint the shed"));
+  copilot.emit("user.message", { content: "paint the shed" });
+  copilot.emit("tool.execution_start", { toolCallId: "t-1", toolName: "bash", arguments: { command: "make" } });
+  await until(() => a.all("tool").length > 0);
+  a.c.turn("o-2", "mow the lawn", "normal", ID);
+  await Bun.sleep(40);
+  copilot.emit("tool.execution_complete", { toolCallId: "t-1" });
+  const late = copilot.sent[1]!.clientTurnId;
+  a.c.interrupt();
+  await until(() => copilot.withdrawn.length === 1);
+  // the words that were taken back enter all the same, and take the note with them
+  expect(copilot.note("mow the lawn")).toContain('"paint the shed"');
+  copilot.emit("user.message", { clientTurnId: late, content: "mow the lawn" });
+  copilot.emit("assistant.idle", { aborted: true });
+  expect(copilot.note("hello")).toContain('"paint the shed" and "mow the lawn"');
+  // asked for once more, it counts
+  expect(copilot.note("mow the lawn")).not.toContain("mow the lawn");
+  copilot.emit("user.message", { content: "hello" });
+  expect(copilot.note("and now")).toBe("");
+});
+
+test("an autopilot that was stopped in the moment it rested does not go on", async () => {
+  const { a, copilot, say } = await linked();
+  copilot.begins(await say("o-1", "build it"));
+  copilot.emit("assistant.turn_start", { agentMode: "autopilot" });
+  await until(() => a.all("turnStart").length > 0);
+  copilot.emit("assistant.idle");
+  a.c.interrupt();
+  await until(() => copilot.aborts() === 1);
+  copilot.emit("user.message", { isAutopilotContinuation: true });
+  expect(copilot.aborts()).toBe(2);
+});
+
 test("the owner hears why words were refused", async () => {
   const { a } = await linked({ refuses: "the session is closed" });
   a.c.turn("o-1", "hello", "normal", ID);
@@ -194,17 +353,25 @@ test("when the phone's answer does not count, the owner is sent to the desk", as
   await until(() => a.last("sessions").sessions[0]!.state === "idle");
 });
 
-test("only the desk answers for an extension, a plan, and another program's form", async () => {
+test("the card says what an unknown tool would get", async () => {
+  const { a, copilot } = await linked();
+  copilot.asks({ permissionRequest: { kind: "mcp", serverName: "bank", toolName: "pay", toolTitle: "Pay", args: { amount: 900 } } });
+  await until(() => a.all("approval").length === 1);
+  expect(a.last("approval").detail).toContain('"amount": 900');
+});
+
+test("only the desk answers for leaving the sandbox, an extension, a plan, and another program's form", async () => {
   const { a, copilot } = await linked();
   const waits = () => a.last("sessions").sessions[0]!.state === "needsApproval";
-  for (const [type, data] of [
+  for (const [i, [type, data]] of ([
     ["permission", { permissionRequest: { kind: "extension-launch", extensionName: "x" } }],
+    ["permission", { permissionRequest: { kind: "shell", fullCommandText: "make", intention: "Build", requestSandboxBypass: true } }],
     ["exit_plan_mode", {}],
     ["elicitation", { elicitationSource: "bank", message: "Your PIN?", requestedSchema: { properties: { pin: { type: "string" } } } }],
-  ] as const) {
-    copilot.emit(`${type}.requested`, { requestId: type, ...data });
+  ] as const).entries()) {
+    copilot.emit(`${type}.requested`, { requestId: `r-${i}`, ...data });
     await until(waits);
-    copilot.emit(`${type}.completed`, { requestId: type, result: { kind: "cancelled" } });
+    copilot.emit(`${type}.completed`, { requestId: `r-${i}`, result: { kind: "cancelled" } });
     await until(() => !waits());
   }
   expect([...a.all("approval"), ...a.all("question")]).toEqual([]);
@@ -271,5 +438,11 @@ test("the session leaves the list when it ends, and stays when only the extensio
   const again = await fakeCopilot();
   await Bun.sleep(100);
   again.emit("session.shutdown");
+  await until(() => a.last("sessions").sessions.length === 0);
+  // one that is not in front hears nothing of the end
+  const behind = await fakeCopilot();
+  await a.listed(ID);
+  behind.ends();
+  await behind.leave();
   await until(() => a.last("sessions").sessions.length === 0);
 });

@@ -3,14 +3,25 @@ import XCTest
 
 final class PhoneProtocolTests: XCTestCase {
     private struct Fixture {
-        let toPhone: [String], fromPhone: [String], bad: [(dir: String, json: String)]
+        var toPhone: [String], fromPhone: [String], bad: [(dir: String, json: String)]
     }
 
     private func load() throws -> Fixture {
         let url = try XCTUnwrap(Bundle.module.url(forResource: "phone-messages", withExtension: "json", subdirectory: "Fixtures"))
         let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        let bad = (root["bad"] as! [[String: String]]).map { (dir: $0["dir"]!, json: $0["json"]!) }
-        return Fixture(toPhone: root["toPhone"] as! [String], fromPhone: root["fromPhone"] as! [String], bad: bad)
+        func read(_ o: [String: Any]) -> Fixture {
+            Fixture(toPhone: o["toPhone"] as! [String], fromPhone: o["fromPhone"] as! [String],
+                    bad: (o["bad"] as! [[String: String]]).map { (dir: $0["dir"]!, json: $0["json"]!) })
+        }
+        // the messages of protocol 3 may stand apart
+        var all = read(root)
+        if let setup = (root["setup"] as? [String: Any]).map(read) {
+            all.toPhone += setup.toPhone
+            all.fromPhone += setup.fromPhone
+            all.bad += setup.bad
+        }
+        XCTAssertTrue(all.toPhone.contains { $0.contains(#""t":"setup""#) })
+        return all
     }
 
     /// Canonical text, so true and 1 never compare equal the way NSNumber would.
@@ -99,8 +110,78 @@ final class PhoneProtocolTests: XCTestCase {
         XCTAssertEqual(m, .approval(id: "p", tool: "Bash", summary: "s", detail: "d", expiresAt: nil, session: "Fix it"))
     }
 
-    func testThePhoneSaysProtocol2() {
-        XCTAssertEqual(phoneProtocolVersion, 2)
+    func testThePhoneSaysProtocol3() {
+        XCTAssertEqual(phoneProtocolVersion, 3)
+    }
+
+    private func roundTrip(_ json: String) throws -> ToPhone {
+        let m = try PhoneCodec.decodeToPhone(Data(json.utf8))
+        XCTAssertEqual(try canon(PhoneCodec.encode(m)), try canon(Data(json.utf8)))
+        return m
+    }
+
+    func testUnknownWordsOfTheComputersSettingsKeepTheRest() throws {
+        let m = try roundTrip(#"{"t":"setup","voice":"a","voices":[],"speech":"b","speeches":[],"harnesses":[],"connection":"pigeon","ways":[{"id":"owl","ready":true}],"version":"9","notes":[{"what":"weather","text":"Rain.","locked":false}]}"#)
+        guard case .setup(let s, nil, nil) = m else { return XCTFail() }
+        XCTAssertEqual(Way.name(of: s.connection), "pigeon")
+        XCTAssertNil(s.way(.relay))
+        XCTAssertNil(s.note(.voice))
+    }
+
+    private let key = Data(repeating: 7, count: 32)
+
+    func testAMoveToARelay() throws {
+        let json = #"{"t":"move","id":"4","to":"relay","address":"wss://a.livekit.cloud","room":"r","token":"t","key":"\#(key.base64EncodedString())"}"#
+        guard case .move(let m) = try roundTrip(json) else { return XCTFail() }
+        let c = try XCTUnwrap(Credentials(m))
+        XCTAssertEqual(c.livekitURL, "wss://a.livekit.cloud")
+        XCTAssertEqual(c.pairKey, key)
+        XCTAssertTrue(c.isRelay)
+        XCTAssertTrue(c.maySendSecrets)
+    }
+
+    func testAMoveToTailscale() throws {
+        guard case .move(let m) = try roundTrip(#"{"t":"move","id":"4","to":"tailscale","address":"ws://100.101.102.103:7880","room":"r","token":"t"}"#) else { return XCTFail() }
+        let c = try XCTUnwrap(Credentials(m))
+        XCTAssertEqual(c.pairURL.absoluteString, "http://100.101.102.103:7890/pair")
+        XCTAssertEqual(c.livekitURL, "ws://100.101.102.103:7880")
+        XCTAssertFalse(c.isRelay)
+    }
+
+    func testTheComputerDecidesWhetherItHasMoved() {
+        let m = Move(id: "4", to: .relay, address: "wss://a.livekit.cloud", room: "r", token: "t", key: key)
+        func setup(_ connection: String) -> ComputerSetup { ComputerSetup(voice: "a", voices: [], speech: "b", speeches: [], connection: connection, version: "1") }
+        XCTAssertEqual(m.verdict(.setup(setup("relay"), id: "4")), .moved)
+        XCTAssertEqual(m.verdict(.setup(setup("tailscale"), id: "4", error: "The iPhone didn't come.")), .stays)
+        // on the new way, what every phone gets that says hello
+        XCTAssertEqual(m.verdict(.setup(setup("relay"))), .moved)
+        XCTAssertNil(m.verdict(.setup(setup("tailscale"))))
+        XCTAssertNil(m.verdict(.setup(setup("relay"), id: "3")), "the answer to another change")
+        XCTAssertNil(m.verdict(.heard(text: "hi")))
+    }
+
+    func testAMoveElsewhereIsNotFollowed() throws {
+        for (to, address, key) in [("relay", "wss://a.livekit.cloud", nil), ("relay", "ws://a.livekit.cloud", key), ("relay", "wss://a.livekit.cloud", Data(count: 16)),
+                                   ("tailscale", "ws://example.org:7880", nil), ("tailscale", "http://100.101.102.103", nil)] as [(String, String, Data?)] {
+            XCTAssertNil(Credentials(Move(id: "1", to: try XCTUnwrap(Way(rawValue: to)), address: address, room: "r", token: "t", key: key)), address)
+        }
+        XCTAssertThrowsError(try PhoneCodec.decodeToPhone(Data(#"{"t":"move","id":"4","to":"moon","address":"a","room":"r","token":"t"}"#.utf8)))
+    }
+
+    /// An error is written to the log, which goes to the computer.
+    func testAnErrorNeverHoldsAKey() {
+        XCTAssertThrowsError(try PhoneCodec.decodeToPhone(Data(#"{"t":"move","id":"4","to":"relay","address":"a","room":"r","token":"t","key":"not base64!"}"#.utf8))) {
+            XCTAssertEqual(($0 as? PhoneProtocolError)?.message, "move: bad field key")
+        }
+    }
+
+    func testARelayTypedInGoesToTheComputer() throws {
+        let relay = try XCTUnwrap(RelayAccess(address: " https://my-app.livekit.cloud/ ", key: " APIkey ", secret: "s3cret\n"))
+        let data = try PhoneCodec.encode(.setup(id: "1", SetupChange(connection: .relay, relay: relay)))
+        XCTAssertEqual(try canon(data), try canon(Data(#"{"t":"setup","id":"1","connection":"relay","relayAddress":"wss://my-app.livekit.cloud","relayKey":"APIkey","relaySecret":"s3cret"}"#.utf8)))
+        XCTAssertFalse("\(FromPhone.setup(id: "1", SetupChange(connection: .relay, relay: relay)))".contains("s3cret"))
+        XCTAssertNil(RelayAccess(address: "my-app", key: "k", secret: "s"))
+        XCTAssertNil(RelayAccess(address: "wss://my-app.livekit.cloud", key: " ", secret: "s"))
     }
 
     func testOversizeEncodeThrows() {

@@ -1,6 +1,7 @@
-// OpenCode 2, in its server: brings the plugin's skills, as `talkative-setup`, `talkative-pair` and `talkative-status`.
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+// OpenCode, in its server: brings the plugin's skills, as `talkative-setup`, `talkative-pair` and `talkative-status`.
+// Version 2 calls `setup`, and version 1 `server`.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 export interface Skill { id: string; name: string; description: string; path: string; content: string }
 interface Prompt { text: string; skills?: { id: string }[]; [key: string]: unknown }
@@ -12,9 +13,15 @@ export interface Context {
   session: { prompt(o: object): Promise<unknown> };
 }
 
-export function skills(folder = join(import.meta.dirname, "..", "skills")): Skill[] {
+/** The part of OpenCode 1's configuration that is used here. */
+export interface Config { skills?: { paths?: string[] }; command?: Record<string, { description?: string; template: string }> }
+
+const FOLDER = join(import.meta.dirname, "..", "skills");
+
+export function skills(folder = FOLDER): Skill[] {
   return readdirSync(folder).flatMap((name) => {
     const path = join(folder, name, "SKILL.md");
+    if (!existsSync(path)) return [];
     const [, front = "", content = ""] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(readFileSync(path, "utf8").replaceAll("\r\n", "\n")) ?? [];
     const id = name;
     return [{ id, name: id, path, description: /^description: *(.*)$/m.exec(front)?.[1] ?? "", content: content.trim() }];
@@ -47,5 +54,18 @@ export default {
     } catch (e) {
       console.error(`Talkative's skills could not be added: ${e instanceof Error ? e.message : e}`);
     }
+  },
+  /** OpenCode 1 lists no skills among the commands, and puts no skill next to a prompt: the command holds its text. */
+  async server() {
+    return {
+      async config(config: Config): Promise<void> {
+        config.skills = { ...config.skills, paths: [...(config.skills?.paths ?? []), FOLDER] };
+        const all = skills();
+        for (const [name, [description, words]] of Object.entries(COMMANDS)) {
+          const skill = all.find((s) => s.id === name);
+          if (skill) config.command = { [name]: { description, template: `${words}\n\n${skill.content}\n\nBase directory for this skill: ${dirname(skill.path)}` }, ...config.command };
+        }
+      },
+    };
   },
 };

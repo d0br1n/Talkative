@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { initConfig, loadConfig, setBind, writePaired } from "../../src/config";
+import { initConfig, loadConfig, setBind, setHarnessesOff, setTerminals, writePaired } from "../../src/config";
+import type { Answer } from "../../src/relay";
 import { doctor, examine, table } from "../../src/setup/doctor";
 import { foreign, manager, plist, SERVICES, unit, write } from "../../src/setup/services";
 import { live, setup, start, uninstall } from "../../src/setup/setup";
@@ -16,10 +17,10 @@ afterEach(() => {
 });
 
 const IP = "100.101.102.103";
-const UP = JSON.stringify({ BackendState: "Running", Self: { TailscaleIPs: [IP, "fd7a::1"], DNSName: "nasa.tail1.ts.net." }, Peer: { a: { OS: "iOS" } } });
+const UP = JSON.stringify({ BackendState: "Running", Self: { TailscaleIPs: [IP, "fd7a::1"], DNSName: "pc.tail1.ts.net." }, Peer: { a: { OS: "iOS" } } });
 
 /** A computer with these programs, pages and answers, that keeps what was run on it. */
-function computer(o: { status?: string; pages?: string[]; there?: string[]; platform?: string; answers?: Record<string, string>; engine?: boolean; addresses?: string[]; fails?: (line: string) => boolean } = {}) {
+function computer(o: { status?: string; pages?: string[]; there?: string[]; platform?: string; answers?: Record<string, string>; engine?: boolean; addresses?: string[]; relay?: Answer; fails?: (line: string) => boolean } = {}) {
   const ran: string[] = [];
   const pages = new Set(o.pages ?? []);
   const sys: Sys = {
@@ -37,7 +38,8 @@ function computer(o: { status?: string; pages?: string[]; there?: string[]; plat
       if (line.includes("is-system-running")) return { code: 0, out: "running\n", err: "" };
       return { code: 0, out: "", err: "" };
     },
-    get: async (url) => (pages.has(url) ? { status: url.includes("7880") ? 200 : 404, text: "" } : null),
+    get: async (url) => (pages.has(url) ? { status: url.includes("7880") ? 200 : url.includes("7891") ? 426 : 404, text: "" } : null),
+    relay: async () => o.relay ?? "ok",
   };
   return { sys, ran, pages };
 }
@@ -136,6 +138,23 @@ test("start installs and starts the services, and leaves alone what the owner wr
   expect(existsSync(join(process.env.TALKATIVE_HOME!, "config.json"))).toBe(true);
 });
 
+test("LiveKit is told twice to stop: after the first time it waits until everybody has left its rooms", async () => {
+  initConfig({ bind: IP, project: home, live: true });
+  for (const platform of ["linux", "darwin"]) {
+    const { sys, ran } = computer({ status: UP, platform, there: ["livekit-server"] });
+    const m = (await manager(sys))!;
+    const signals = () => ran.filter((r) => /livekit/.test(r) && /kill|disable|restart|bootout/.test(r)).map((r) => /kill|disable|restart|bootout/.exec(r)![0]);
+    await m.start(["livekit", "voice"]);
+    expect(signals()).toEqual(["kill", platform === "linux" ? "restart" : "bootout"]);
+    ran.length = 0;
+    await m.remove(["voice", "livekit"]);
+    expect(signals()).toEqual(["kill", platform === "linux" ? "disable" : "bootout"]);
+    ran.length = 0;
+    await m.start(["voice"]);
+    expect(ran.join()).not.toContain("kill");
+  }
+});
+
 test("the service files name this program, survive odd paths, and are not taken for the owner's own", async () => {
   initConfig({ bind: IP, project: home });
   const { sys } = computer({ there: ["livekit-server"] });
@@ -157,6 +176,18 @@ test("live sessions are switched on and off without touching the rest", () => {
   expect(loadConfig().agent.live).toEqual({ port: 7892 });
   live(["off"], () => {});
   expect(loadConfig()).toEqual(before);
+  // what was set about them is kept for when they are on again
+  setTerminals(true);
+  setHarnessesOff(["codex"]);
+  expect(loadConfig().agent.live).toEqual({ port: 7892, off: ["codex"] });
+  live(["off"], () => {});
+  live(["off"], () => {});
+  expect(loadConfig().agent.live).toBeUndefined();
+  live(["on"], () => {});
+  live(["on"], () => {});
+  expect(loadConfig().agent.live).toEqual({ port: 7892, off: ["codex"] });
+  setHarnessesOff([]);
+  expect(loadConfig().agent.live).toEqual({ port: 7892 });
   expect(() => live([], () => {})).toThrow("usage");
   expect(() => setBind("0.0.0.0")).toThrow("never 0.0.0.0");
 });
@@ -265,6 +296,20 @@ test("uninstall says so when a service does not stop", async () => {
   const { sys } = computer({ fails: (l) => l.includes("disable") });
   await expect(uninstall(sys, () => {})).rejects.toThrow("disable --now talkative-voice.service");
   expect(existsSync(join(units, "talkative-voice.service"))).toBe(true);
+});
+
+test("doctor names what a harness still needs, and is done without it", async () => {
+  initConfig({ bind: IP, project: home, live: true });
+  mkdirSync(join(home, ".qwen", "extensions", "talkative-qwen", "qwen"), { recursive: true });
+  writeFileSync(join(home, ".qwen", "settings.json"), "{}");
+  writeFileSync(join(home, ".qwen", "extensions", "talkative-qwen", "qwen", "qwen"), "");
+  const { sys } = computer({ status: UP, pages: RUNNING, there: [...MODELS, "/bin/python"] });
+  const harnesses = async () => (await examine(sys)).filter((s) => s.id.startsWith("harness-"));
+  const [step, ...others] = await harnesses();
+  expect(others).toEqual([]);
+  expect(step).toMatchObject({ id: "harness-qwen", title: "Qwen Code", state: "info", detail: "its sessions are not linked yet. Start it through Talkative" });
+  writeFileSync(join(home, ".bashrc"), `${step!.fix}\n`);
+  expect(await harnesses()).toEqual([]);
 });
 
 test("sessions in terminals are the owner's choice when a single Claude runs", async () => {

@@ -1,6 +1,7 @@
 // What setup needs of the computer, in one place, so that tests can stand in for it.
 import { existsSync } from "node:fs";
 import { homedir, networkInterfaces } from "node:os";
+import { checkRelay, type Answer, type Relay } from "../relay";
 
 export interface Ran { code: number; out: string; err: string }
 
@@ -16,6 +17,8 @@ export interface Sys {
   run(argv: string[], o?: { cwd?: string; env?: Record<string, string>; timeoutMs?: number; show?: boolean }): Promise<Ran>;
   /** The status and body of a page, or null when nothing answers. */
   get(url: string): Promise<{ status: number; text: string } | null>;
+  /** Whether the relay answers, and takes the keys. */
+  relay(r: Relay): Promise<Answer>;
 }
 
 /** This computer's own pages are not behind the owner's proxy, which would answer in their place. */
@@ -63,4 +66,5 @@ export const system: Sys = {
       return null;
     }
   },
+  relay: checkRelay,
 };

@@ -12,6 +12,8 @@ export const MAX_BATCH_BYTES = 1_048_576;
 const PREFIX = "live-";
 /** Whether this session is one in a terminal, not T3 Code's. */
 export const isLive = (id: string): boolean => id.startsWith(PREFIX);
+/** The harness in a session's id: `codex`. */
+export const harnessIn = (id: string): string => id.slice(PREFIX.length).split("-")[0]!;
 
 export const STEPS = ["run", "edit", "read", "find", "search", "other"] as const;
 /** What a tool does, whatever its harness calls it. */
@@ -57,8 +59,11 @@ export type LiveEvent =
 
 export type LiveCommand =
   | { t: "say"; id: string; text: string }
-  /** End this turn, and take back all words that have not entered one. */
-  | { t: "stop"; turn: string }
+  /**
+   * End this turn, and take back all words that have not entered one. `keep`: it is a stop from before, sent again by
+   * itself now that its turn is known, and the words that wait were said after it.
+   */
+  | { t: "stop"; turn: string; keep?: boolean }
   | { t: "decide"; id: string; allow: boolean }
   /** By the question's id. */
   | { t: "answer"; id: string; answers: Record<string, string> };
