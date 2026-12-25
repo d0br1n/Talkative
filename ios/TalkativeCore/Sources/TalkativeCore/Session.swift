@@ -24,12 +24,12 @@ public enum SessionState: Equatable {
 
     public var words: String {
         switch self {
-        case .needsApproval: return "needs approval"
-        case .needsAnswer: return "needs an answer"
-        case .working: return "working"
-        case .failed: return "failed"
-        case .idle: return "idle"
-        case .other: return "state unknown"
+        case .needsApproval: return "Needs approval"
+        case .needsAnswer: return "Needs an answer"
+        case .working: return "Working"
+        case .failed: return "Failed"
+        case .idle: return "Idle"
+        case .other: return "State unknown"
         }
     }
 

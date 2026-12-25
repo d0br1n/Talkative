@@ -39,12 +39,40 @@ public struct Approval: Equatable {
     public let expiresAt: Date?
     /// Its session's title.
     public let session: String?
-    public var sending: Bool
+    /// The owner's answer, on its way; nil while there is none.
+    public var answer: Bool?
 
     public init(id: String, tool: String, summary: String, detail: String, expiresAt: Date?, session: String? = nil,
-                sending: Bool = false) {
+                answer: Bool? = nil) {
         self.id = id; self.tool = tool; self.summary = summary; self.detail = detail
-        self.expiresAt = expiresAt; self.session = session; self.sending = sending
+        self.expiresAt = expiresAt; self.session = session; self.answer = answer
+    }
+
+    /// What it asks for, as a question.
+    public var question: String {
+        switch tool {
+        case "Run", "Bash": return "Approve this command?"
+        case "Edit", "Write", "MultiEdit", "NotebookEdit": return "Approve this change?"
+        case "Read": return "Approve reading this?"
+        default: return "Approve this?"
+        }
+    }
+
+    /// The summary, without the tool's name in front if `question` says as much.
+    public var subject: String { Approval.subject(of: summary) }
+
+    private static let kinds: Set<Substring> = ["Run", "Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "Read", "Tool", "Permission"]
+
+    public static func subject(of summary: String) -> String {
+        guard let colon = summary.range(of: ": "), kinds.contains(summary[..<colon.lowerBound]) else { return summary }
+        let rest = summary[colon.upperBound...].trimmingCharacters(in: .whitespaces)
+        return rest.isEmpty ? summary : rest
+    }
+
+    /// The detail, when it says more than the subject.
+    public var more: String? {
+        let d = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+        return d.isEmpty || d == subject ? nil : d
     }
 
     /// Its deadline passed `expireGrace` ago; never true without one.
@@ -75,21 +103,77 @@ public struct ServerSettings: Equatable {
         self.mode = mode; self.nextMode = nextMode
     }
 
-    /// The owner's choice; nil when the mode is none of theirs.
-    public var modeChoice: ModeChoice? { nextMode ?? mode.flatMap { ModeChoice(rawValue: $0.rawValue) } }
+    /// The mode in force, if it is one the owner can choose.
+    public var modeChoice: ModeChoice? { mode.flatMap { ModeChoice(rawValue: $0.rawValue) } }
 
-    /// What the mode means, in a line or two; nil without one.
+    /// What is worth knowing about the mode, in a line or two; nil without one.
     public var modeNote: String? {
         guard let mode else { return nil }
-        if let nextMode { return "Changes to \(nextMode.rawValue) when the agent finishes what it's doing." }
+        if nextMode != nil { return "Changes when the agent finishes what it's doing." }
         switch mode {
-        case .ask: return "The agent asks you before it runs commands."
-        case .auto:
-            return "The agent runs commands without asking you. They are checked automatically, but the check can miss "
-                + "something. Mute when you're not talking to it: it acts on what it hears."
-        case .full: return "Full access, given in T3 Code: the agent runs everything without asking you."
+        case .ask: return "For this session."
+        case .auto: return "Mute when you're not talking to it. It acts on what it hears."
+        case .full: return "This session has full access, given in T3 Code. It runs everything without asking you."
         case .other(let s): return "This session's mode is \"\(s)\", which this app doesn't know."
         }
+    }
+}
+
+extension ModeChoice {
+    public var title: String {
+        switch self {
+        case .ask: return "Ask me first"
+        case .auto: return "Run without asking"
+        }
+    }
+
+    public var explanation: String {
+        switch self {
+        case .ask: return "It waits for your approval."
+        case .auto: return "Commands are checked automatically, but the check can miss something."
+        }
+    }
+}
+
+/// How a mode is shown among the ones to choose from.
+public enum ModeMark: Equatable { case none, inForce, coming }
+
+extension ConversationState {
+    /// The mode in force keeps its tick until the chosen one takes over.
+    public func mark(of choice: ModeChoice) -> ModeMark {
+        // T3 Code can change it while the phone is away
+        guard connection == .connected else { return .none }
+        if (wish.mode ?? settings?.nextMode) == choice { return .coming }
+        return settings?.modeChoice == choice ? .inForce : .none
+    }
+}
+
+/// What the owner chose in the settings and the voice has not confirmed yet.
+public struct SettingsWish: Equatable {
+    public var verbosity: Verbosity?
+    public var model: PhoneModel?
+    public var effort: Effort?
+    public var mode: ModeChoice?
+
+    public init(verbosity: Verbosity? = nil, model: PhoneModel? = nil, effort: Effort? = nil, mode: ModeChoice? = nil) {
+        self.verbosity = verbosity; self.model = model; self.effort = effort; self.mode = mode
+    }
+
+    public var isEmpty: Bool { self == SettingsWish() }
+
+    mutating func add(_ w: SettingsWish) {
+        verbosity = w.verbosity ?? verbosity
+        model = w.model ?? model
+        effort = w.effort ?? effort
+        mode = w.mode ?? mode
+    }
+
+    /// What `s` shows has arrived. A mode has arrived once it is in force or waits for the agent.
+    mutating func confirm(_ s: ServerSettings) {
+        if verbosity == s.verbosity { verbosity = nil }
+        if let model, model.rawValue == s.model { self.model = nil }
+        if effort == s.effort { effort = nil }
+        if let mode, mode == s.nextMode || (s.nextMode == nil && mode == s.modeChoice) { self.mode = nil }
     }
 }
 
@@ -105,8 +189,19 @@ public struct ConversationState: Equatable {
     public var settings: ServerSettings?
     /// The computer's own settings, and what is being saved of them.
     public internal(set) var computer = ComputerState()
+    /// Shown as chosen, and as being saved, until the voice confirms it.
+    public internal(set) var wish = SettingsWish()
+    /// Counts the owner's changes to `wish`, so that an old timeout does not end a newer one.
+    public private(set) var wishes = 0
     /// Counts approvals that newly arrived; the view watches it for the haptic.
     public var newApprovals = 0
+    /// Counts the owner's words that the voice has taken in, typed or spoken: a typed message is sent once this goes up.
+    public private(set) var heard = 0
+    public private(set) var lastHeard = ""
+    /// Counts what went wrong: what the owner just did may not have happened.
+    public private(set) var failures = 0
+    /// Counts the taps that never left the phone.
+    public internal(set) var unsent = 0
     /// Counts the times the phone wants to hear once more what the voice has; the app then says hello again.
     public var replaysWanted = 0
     /// Ids of approvals the phone expired itself (newest last, capped): the voice side's own
@@ -130,6 +225,20 @@ public struct ConversationState: Equatable {
 
     public init(connection: Connection = .idle) { self.connection = connection }
 
+    mutating func add(_ e: Entry) {
+        if case .you(let text) = e {
+            heard += 1
+            lastHeard = text
+        }
+        if case .error = e { failures += 1 }
+        entries.append(e)
+    }
+
+    mutating func wish(for w: SettingsWish) {
+        wish.add(w)
+        wishes += 1
+    }
+
     /// The transcript line for a decision that never left the phone.
     public static let decisionNotSent = "Not connected, so that decision wasn't sent. Try again once connected."
     /// The transcript line for any other tap that never left the phone.
@@ -152,6 +261,10 @@ public enum StoreAction {
     case expire(now: Date)
     /// The computer did not answer the owner's change of its settings in time.
     case setupOver(id: String)
+    /// Nothing came back for the owner's answer: let them answer again. A second one does no harm.
+    case answerOver(id: String)
+    /// The voice did not confirm the owner's settings in time: show what is in force. `wishes` is the count at the choice.
+    case wishOver(wishes: Int)
 }
 
 let maxEntries = 500
@@ -164,21 +277,25 @@ public func reduce(_ state: inout ConversationState, _ action: StoreAction) {
     switch action {
     case .connection(let c):
         state.connection = c
-        // A decide in flight may be lost with the connection: let the owner answer again.
-        if c == .reconnecting || c == .connecting {
-            for i in state.approvals.indices { state.approvals[i].sending = false }
+        if c == .connected {
+            joined(&state)
+        } else {
+            unanswer(&state)
+            state.wish = SettingsWish()
         }
-        if c == .connected { joined(&state) }
         state.computer.doubt()
     case .voiceJoined:
         // the voice that left may have taken a decide with it
-        for i in state.approvals.indices { state.approvals[i].sending = false }
+        unanswer(&state)
+        state.wish = SettingsWish()
         joined(&state)
         state.computer.doubt()
     case .sent(let m):
         switch m {
-        case .decide(let id, _):
-            if let i = state.approvals.firstIndex(where: { $0.id == id }) { state.approvals[i].sending = true }
+        case .decide(let id, let allow):
+            if let i = state.approvals.firstIndex(where: { $0.id == id }) { state.approvals[i].answer = allow }
+        case .settings(let v, let model, let e, let mode):
+            state.wish(for: SettingsWish(verbosity: v, model: model, effort: e, mode: mode))
         case .mic(let on): state.mic = on
         case .audio(let on): state.audio = on
         case .setup(let id, let change): state.computer.sent(id: id, change)
@@ -187,12 +304,19 @@ public func reduce(_ state: inout ConversationState, _ action: StoreAction) {
     case .unsent(let m):
         switch m {
         case .decide:
-            state.entries.append(.error(ConversationState.decisionNotSent))
-            for i in state.approvals.indices { state.approvals[i].sending = false }
-        case .command, .settings, .said, .mic, .audio, .focus:
-            state.entries.append(.error(ConversationState.notSent))
+            state.add(.error(ConversationState.decisionNotSent))
+            state.unsent += 1
+            unanswer(&state)
+        case .settings:
+            state.add(.error(ConversationState.notSent))
+            state.unsent += 1
+            state.wish = SettingsWish()
+        case .command, .said, .focus:
+            state.add(.error(ConversationState.notSent))
+            state.unsent += 1
         case .setup(let id, _): state.computer.unsent(id: id)
-        case .hello, .log:
+        // the greeting of the next connect carries the microphone and the audio
+        case .mic, .audio, .hello, .log:
             break
         }
     case .setupOver(let id): state.computer.over(id: id)
@@ -204,6 +328,10 @@ public func reduce(_ state: inout ConversationState, _ action: StoreAction) {
         }
         if state.expiredIds.count > maxExpiredIds { state.expiredIds.removeFirst(state.expiredIds.count - maxExpiredIds) }
         state.approvals.removeAll { a in due.contains { $0.id == a.id } }
+    case .answerOver(let id):
+        if let i = state.approvals.firstIndex(where: { $0.id == id }) { state.approvals[i].answer = nil }
+    case .wishOver(let wishes):
+        if wishes == state.wishes { state.wish = SettingsWish() }
     case .received(let m):
         receive(&state, m)
     }
@@ -213,13 +341,14 @@ public func reduce(_ state: inout ConversationState, _ action: StoreAction) {
 private func receive(_ state: inout ConversationState, _ m: ToPhone) {
     switch m {
     case .heard(let text):
-        state.entries.append(.you(text))
+        state.add(.you(text))
     case .narration(let text):
         if case .narration = state.entries.last { state.entries[state.entries.count - 1] = .narration(text) }
         else { state.entries.append(.narration(text)) }
     case .error(let text):
-        state.entries.append(.error(text))
-        for i in state.approvals.indices { state.approvals[i].sending = false }
+        state.add(.error(text))
+        unanswer(&state)
+        state.wish = SettingsWish()
     case .blockStart(let turn, let block):
         withReply(&state, turn) { r in
             if !r.blocks.contains(where: { $0.block == block }) { r.blocks.append(ReplyBlock(block: block, text: "")) }
@@ -242,7 +371,9 @@ private func receive(_ state: inout ConversationState, _ m: ToPhone) {
         state.agent = agent; state.thinking = thinking; state.jobs = jobs; state.audio = audio
         if agent == .ready, state.awaiting == .agentBack { wantReplay(&state) }
     case .settings(let v, let model, let e, let mode, let nextMode):
-        state.settings = ServerSettings(verbosity: v, model: model, effort: e, mode: mode, nextMode: nextMode)
+        let settings = ServerSettings(verbosity: v, model: model, effort: e, mode: mode, nextMode: nextMode)
+        state.settings = settings
+        state.wish.confirm(settings)
         replayed(&state)
     case .sessions(let list, let focus):
         state.sessions = list
@@ -250,6 +381,8 @@ private func receive(_ state: inout ConversationState, _ m: ToPhone) {
         renameHeadings(&state)
         if focus != state.focus {
             state.focus = focus
+            // it was for the session before
+            state.wish = SettingsWish()
             state.focusHeaded = false
         }
         // a new session can be focused before it is listed: its heading waits for its title
@@ -262,7 +395,7 @@ private func receive(_ state: inout ConversationState, _ m: ToPhone) {
         state.unconfirmed.remove(id)
         if let i = state.approvals.firstIndex(where: { $0.id == id }) {
             state.approvals[i] = Approval(id: id, tool: tool, summary: summary, detail: detail,
-                                          expiresAt: date, session: session, sending: state.approvals[i].sending)
+                                          expiresAt: date, session: session, answer: state.approvals[i].answer)
         } else {
             state.approvals.append(Approval(id: id, tool: tool, summary: summary, detail: detail,
                                             expiresAt: date, session: session))
@@ -287,6 +420,11 @@ private func receive(_ state: inout ConversationState, _ m: ToPhone) {
     case .move, .token:
         break // about the room itself: the app does them
     }
+}
+
+/// An answer on its way may be lost: let the owner answer again.
+private func unanswer(_ state: inout ConversationState) {
+    for i in state.approvals.indices { state.approvals[i].answer = nil }
 }
 
 /// The phone or a voice joined the room: what the phone shows is not confirmed any more.

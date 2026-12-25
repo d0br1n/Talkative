@@ -36,6 +36,12 @@ final class AudioSessionController {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playAndRecord, mode: .voiceChat,
                                 options: [.allowBluetoothHFP, .allowBluetoothA2DP])
+        // iOS keeps the phone from vibrating while it records, unless asked: the buttons tap back.
+        do {
+            try session.setAllowHapticsAndSystemSoundsDuringRecording(true)
+        } catch {
+            log.add(.info, "audio session: no haptics while recording: \(error.localizedDescription)")
+        }
         try session.setActive(true)
     }
 

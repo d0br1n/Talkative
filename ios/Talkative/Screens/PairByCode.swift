@@ -20,7 +20,7 @@ private struct PairsByLink: ViewModifier {
     @ObservedObject var model: AppModel
     let closeSheets: () -> Bool
     @State private var found: PairingCode?
-    @State private var offer: PairingCode?
+    @State private var offer: PairingCode? = Demo.offer
     @State private var unreadable = false
 
     func body(content: Content) -> some View {
@@ -52,8 +52,8 @@ private struct PairsByLink: ViewModifier {
             }
             .sheet(item: $offer) { code in
                 switch code {
-                case .direct(let link): PairOffer(link: link, model: model)
-                case .relay(let relay): RelayPairOffer(offer: relay, model: model)
+                case .direct(let link): PairOffer(link, model: model)
+                case .relay(let relay): PairOffer(relay, model: model)
                 }
             }
             .alert("This link doesn't work", isPresented: $unreadable) {} message: {
@@ -62,83 +62,17 @@ private struct PairsByLink: ViewModifier {
     }
 }
 
-/// Whoever runs the voice side hears this phone's microphone, and any web page can open a pairing link. So the
-/// owner sees which computer it is, and decides.
-struct PairOffer: View {
-    let link: PairLink
-    @ObservedObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    @State private var pairing = false
-    @State private var failure: String?
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    LabeledContent("Address") { Text(verbatim: link.address).textSelection(.enabled) }
-                    LabeledContent("Code") { Text(verbatim: link.code) }
-                } footer: {
-                    Text(verbatim: "Pair only if your own computer shows this address and code right now. The computer you pair with hears your microphone, also while the phone is locked.")
-                }
-                if !link.isPrivate {
-                    Section {
-                        Label {
-                            Text(verbatim: "This address is not on Tailscale or on your own network. If you didn't set it up yourself, don't pair.")
-                        } icon: {
-                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
-                        }
-                    }
-                }
-                if model.credentials != nil {
-                    Section { Text(verbatim: "This phone is paired already. The new pairing replaces the old one.") }
-                }
-                if let failure {
-                    Section { Text(verbatim: failure).foregroundStyle(.red) }
-                }
-                Section {
-                    Button { Task { await pair() } } label: {
-                        HStack {
-                            Text(verbatim: pairing ? "Pairing" : "Pair with this computer")
-                            if pairing { Spacer(); ProgressView() }
-                        }
-                    }
-                    .disabled(pairing)
-                }
-            }
-            .navigationTitle("Pair this iPhone")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(pairing) }
-            }
-        }
-        .interactiveDismissDisabled(pairing)
-        .presentationDetents([.medium, .large])
-    }
-
-    private func pair() async {
-        pairing = true
-        failure = nil
-        defer { pairing = false }
-        do {
-            try await model.pair(address: link.address, code: link.code)
-            dismiss()
-        } catch let e as PairingError {
-            failure = e == .wrongCode ? "That code was used already, or it is an old one. Show a new one on your computer." : PairView.message(for: e)
-        } catch {
-            failure = PairView.message(for: .unreachable(String(describing: error)))
-        }
-    }
-}
-
 private struct ScanSheet: View {
     let found: (PairingCode) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(\.tokens) private var tokens
     @State private var access = AVCaptureDevice.authorizationStatus(for: .video)
     @State private var other = false
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 12) {
+            SheetHeader(title: "Scan the code", button: "Cancel") { dismiss() }
             Group {
                 if !DataScannerViewController.isSupported {
                     ContentUnavailableView("No camera here", systemImage: "camera", description: Text(verbatim: "Type the address and the code instead."))
@@ -160,10 +94,11 @@ private struct ScanSheet: View {
                     }
                 }
             }
-            .navigationTitle("Scan the code")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .foregroundStyle(tokens.text)
+        .presentationBackground(tokens.background)
+        .presentationCornerRadius(30)
         .task {
             guard access == .notDetermined else { return }
             access = await AVCaptureDevice.requestAccess(for: .video) ? .authorized : .denied
@@ -176,7 +111,7 @@ private struct ScanSheet: View {
             .multilineTextAlignment(.center)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(.regularMaterial, in: Capsule())
+            .background(tokens.surface, in: .squircle(17))
             .padding(.horizontal, 24)
             .padding(.bottom, 32)
     }

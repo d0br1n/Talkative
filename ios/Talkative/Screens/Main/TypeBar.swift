@@ -1,44 +1,81 @@
 import SwiftUI
 
-/// Type instead of speaking: a field and `[ send ]`. Sends the trimmed text, ignores empty text,
-/// and closes after sending.
+/// Type instead of speaking. It closes once the voice has taken the message in, also when that takes
+/// long; when it fails the text stays, to send again.
 struct TypeBar: View {
+    /// Goes up with every message the voice took in, typed or spoken; the last one's words.
+    let heard: Int
+    let lastHeard: String
+    /// Goes up with everything that went wrong.
+    let failures: Int
     let send: (String) -> Void
     let close: () -> Void
     @Environment(\.tokens) private var tokens
     @State private var text = ""
+    @State private var sending = false
+    /// The message sent last.
+    @State private var sent: String?
     @FocusState private var focused: Bool
 
-    var body: some View {
-        let p = tokens.palette
-        HStack(spacing: 8) {
-            TextField(
-                "",
-                text: $text,
-                prompt: Text(verbatim: "type instead").foregroundColor(Color(p.muted))
-            )
-            .font(.mono(15))
-            .foregroundStyle(Color(p.text))
-            .tint(Color(p.accent))
-            .focused($focused)
-            .submitLabel(.send)
-            .onSubmit(submit)
-            .padding(.horizontal, 12)
-            .frame(height: 48)
-            .overlay(Rectangle().stroke(Color(p.border), lineWidth: 1))
-            .accessibilityLabel("Type instead")
+    /// How long to wait for the voice before the text can be sent again.
+    private static let patience: UInt64 = 5_000_000_000
 
-            BracketButton(title: "[ send ]", style: .outline, action: submit)
-                .frame(width: 104)
+    var body: some View {
+        let ready = !trimmed.isEmpty
+        HStack(spacing: 8) {
+            TextField("", text: $text, prompt: Text(verbatim: "Type a message").foregroundStyle(tokens.muted))
+                .foregroundStyle(tokens.text)
+                .focused($focused)
+                .submitLabel(.send)
+                .onSubmit(submit)
+                .disabled(sending)
+                .accessibilityLabel("Message")
+
+            Button(action: submit) {
+                ZStack {
+                    if sending {
+                        ProgressView().controlSize(.small).tint(tokens.onAccent)
+                    } else {
+                        Image(systemName: "arrow.up").font(.system(size: 18, weight: .bold))
+                    }
+                }
+                .foregroundStyle(ready ? tokens.onAccent : tokens.muted)
+                .frame(width: 44, height: 44)
+                .background(ready ? tokens.accent : tokens.control, in: .squircle(14))
+                .contentShape(.squircle(14))
+            }
+            .buttonStyle(PressStyle())
+            .disabled(!ready || sending)
+            .animation(.easeOut(duration: 0.18), value: ready)
+            .accessibilityLabel(sending ? "Sending" : "Send")
         }
+        .padding(.leading, 16)
+        .padding([.trailing, .vertical], 6)
+        .background(tokens.surface, in: .squircle(20))
         .onAppear { focused = true }
+        .onChange(of: heard) { _, _ in
+            if let sent, lastHeard == sent, trimmed == sent { close() }
+        }
+        .onChange(of: failures) { _, _ in retry() }
+        .task(id: sending) {
+            guard sending else { return }
+            try? await Task.sleep(nanoseconds: TypeBar.patience)
+            if !Task.isCancelled { retry() }
+        }
     }
 
+    private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
     private func submit() {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty, !sending else { return }
+        sending = true
+        sent = trimmed
         send(trimmed)
-        text = ""
-        close()
+    }
+
+    private func retry() {
+        guard sending else { return }
+        sending = false
+        focused = true
     }
 }

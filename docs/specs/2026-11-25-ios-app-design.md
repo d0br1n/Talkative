@@ -2,6 +2,8 @@
 
 Date: 2026-11-25. Status: draft for the owner's approval. This document refines spec 6.5 of [`2026-11-24-phone-voice-agent-design.md`](2026-11-24-phone-voice-agent-design.md). The background research is in [`research/ios-recon.md`](../../research/ios-recon.md).
 
+> **The look has changed.** Since 2026-12-25 the look, the wording and the screens are as in [the redesign](2026-12-25-ios-redesign-design.md): no CRT effect, no ASCII, the system font.
+
 ## 1. Intent
 
 The app is the owner's only interface while they're away from the desk. It is mostly heard, not seen: the phone sits in a pocket with the screen locked, and earbuds carry the conversation. When the owner does look, the screen should feel unmistakably like Talkative: a phosphor terminal with a living voice-bar, not a generic chat app.

@@ -7,7 +7,6 @@ import TalkativeCore
 /// Equatable on `entries`, so the ~30 Hz level updates that re-render the main screen skip it.
 struct TranscriptView: View, Equatable {
     let entries: [Entry]
-    @Environment(\.tokens) private var tokens
     /// Whether the view follows new content; cleared when the owner scrolls up.
     @State private var pinned = true
     @State private var lastContentHeight: CGFloat = 0
@@ -27,7 +26,7 @@ struct TranscriptView: View, Equatable {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 14) {
                     ForEach(entries.indices, id: \.self) { i in
                         EntryRow(entry: entries[i]).equatable()
                     }
@@ -35,7 +34,9 @@ struct TranscriptView: View, Equatable {
                         .frame(height: 1)
                         .id(TranscriptView.bottomID)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 18)
+                // a short conversation sits at the bottom, by the controls
+                .frame(maxWidth: .infinity, minHeight: viewportHeight, alignment: .bottomLeading)
                 .background(
                     GeometryReader { g in
                         let m = ContentMetrics(
@@ -47,6 +48,14 @@ struct TranscriptView: View, Equatable {
                     })
             }
             .coordinateSpace(.named(TranscriptView.space))
+            .scrollIndicators(.hidden)
+            // the text leaves under the bars softly
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 18)
+                    Color.black
+                }
+            }
             .background(
                 GeometryReader { g in
                     Color.clear
@@ -65,6 +74,8 @@ struct TranscriptView: View, Equatable {
     private func follow(_ m: ContentMetrics, _ proxy: ScrollViewProxy) {
         if m.height != lastContentHeight {
             lastContentHeight = m.height
+            // all of it is in view, so the owner is at the bottom
+            if m.height <= viewportHeight + 1 { pinned = true }
             if pinned { proxy.scrollTo(TranscriptView.bottomID, anchor: .bottom) }
         } else {
             pinned = m.bottom - viewportHeight <= TranscriptView.slack
@@ -77,9 +88,6 @@ private struct ContentMetrics: Equatable {
     let bottom: CGFloat
 }
 
-/// The width of the `you ›` / `agent ›` column.
-private let labelWidth: CGFloat = 72
-
 /// One transcript entry. Equatable so unchanged rows are skipped while a reply streams.
 private struct EntryRow: View, Equatable {
     let entry: Entry
@@ -88,178 +96,129 @@ private struct EntryRow: View, Equatable {
     static func == (a: EntryRow, b: EntryRow) -> Bool { a.entry == b.entry }
 
     var body: some View {
-        let p = tokens.palette
         switch entry {
         case .you(let text):
-            Labelled("you ›", Color(p.muted)) {
-                Text(verbatim: text)
-                    .font(.mono(15))
-                    .foregroundStyle(Color(p.text))
-            }
+            Text(verbatim: text)
+                .font(.callout)
+                .foregroundStyle(tokens.text)
+                .textSelection(.enabled)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(tokens.control, in: .squircle(18))
+                .padding(.leading, 60)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityLabel(Text(verbatim: "You: \(text)"))
         case .agent(let reply):
             AgentReply(segments: ReplyLayout.layout(reply))
         case .narration(let text):
-            Indented {
-                Text(verbatim: "· \(text)")
-                    .font(.mono(12))
-                    .foregroundStyle(Color(p.muted))
-            }
+            Text(verbatim: text)
+                .font(.footnote)
+                .foregroundStyle(tokens.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
         case .error(let text):
-            Indented {
-                Text(verbatim: text)
-                    .font(.mono(13))
-                    .foregroundStyle(Color(p.danger))
-            }
+            Note(symbol: "exclamationmark.triangle.fill", tint: tokens.danger, text: text, ink: tokens.danger)
         case .decision(let summary, let allow, let by):
-            Indented {
-                Text(verbatim: EntryRow.decision(summary: summary, allow: allow, by: by))
-                    .font(.mono(13))
-                    .foregroundStyle(Color(p.muted))
+            let subject = Approval.subject(of: summary)
+            if by == .timeout {
+                Note(symbol: "clock", tint: tokens.danger, text: "Timed out: \(subject)")
+            } else if allow {
+                Note(symbol: "checkmark", tint: tokens.good, text: "Approved: \(subject)")
+            } else {
+                Note(symbol: "xmark", tint: tokens.danger, text: "Denied: \(subject)")
             }
         case .gone(let summary):
-            Indented {
-                Text(verbatim: "· No longer waiting: \(summary)")
-                    .font(.mono(13))
-                    .foregroundStyle(Color(p.muted))
-            }
+            Note(symbol: "minus", tint: tokens.muted, text: "No longer waiting: \(Approval.subject(of: summary))")
         case .session(_, let title, let harness):
-            Text(verbatim: "### \(title) · \(harness)")
-                .font(.mono(13, bold: true))
-                .foregroundStyle(Color(p.accent))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel(Text(verbatim: "Now with \(title), \(harness)"))
-                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 10) {
+                tokens.line.frame(height: 1)
+                Text(verbatim: title)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(tokens.muted)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .layoutPriority(1)
+                tokens.line.frame(height: 1)
+            }
+            .padding(.vertical, 4)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: "Now with \(title), \(harness)"))
+            .accessibilityAddTraits(.isHeader)
         }
-    }
-
-    static func decision(summary: String, allow: Bool, by: DecidedBy) -> String {
-        if by == .timeout { return "✕ Timed out: \(summary)" }
-        return allow ? "✓ Approved: \(summary)" : "✕ Denied: \(summary)"
     }
 }
 
-/// A reply: prose in the content column, the first prose row labelled `agent ›`; code and tables
-/// full width. An empty code panel (a fence that has only just opened) is not drawn.
-private struct AgentReply: View {
-    let segments: [LaidSegment]
+/// Something that happened, with a symbol in front.
+private struct Note: View {
+    let symbol: String
+    let tint: Color
+    let text: String
+    var ink: Color?
     @Environment(\.tokens) private var tokens
 
     var body: some View {
-        let p = tokens.palette
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol)
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            Text(verbatim: text)
+                .font(.footnote)
+                .foregroundStyle(ink ?? tokens.muted)
+                .lineLimit(4)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A reply: prose, code and tables. An empty code panel (a fence that has only just opened) is not drawn.
+private struct AgentReply: View {
+    let segments: [LaidSegment]
+
+    var body: some View {
         let shown = segments.filter { s in
             switch s {
             case .prose: return true
             case .code(let t), .table(let t): return !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }
         }
-        VStack(alignment: .leading, spacing: 8) {
-            if !AgentReply.startsWithProse(shown) {
-                Labelled("agent ›", Color(p.accent)) { EmptyView() }
-            }
+        VStack(alignment: .leading, spacing: 10) {
             ForEach(shown.indices, id: \.self) { i in
                 switch shown[i] {
-                case .prose(let runs):
-                    if i == 0 {
-                        Labelled("agent ›", Color(p.accent)) { ProseText(runs: runs) }
-                    } else {
-                        Indented { ProseText(runs: runs) }
-                    }
-                case .code(let text):
-                    CodePanel(kind: .code, text: text)
-                case .table(let text):
-                    CodePanel(kind: .table, text: text)
+                case .prose(let runs): ProseText(runs: runs)
+                case .code(let text): CodePanel(kind: .code, text: text)
+                case .table(let text): CodePanel(kind: .table, text: text)
                 }
             }
         }
     }
-
-    static func startsWithProse(_ segments: [LaidSegment]) -> Bool {
-        if case .prose = segments.first { return true }
-        return false
-    }
 }
 
 /// A reply's prose, coloured by how far the voice has got: spoken in the text colour, the sentence
-/// being spoken in accent with a glow, the rest muted.
+/// being spoken in amber, the rest muted.
 private struct ProseText: View {
     let runs: [Run]
     @Environment(\.tokens) private var tokens
 
     var body: some View {
-        let p = tokens.palette
-        let hasCurrent = runs.contains { $0.kind == .current }
-        Text(attributed(glowOnly: false))
-            .font(.mono(15))
+        Text(attributed)
+            .font(.callout)
+            .lineSpacing(3)
+            .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .topLeading) {
-                // The same text laid out identically, with only the current sentence visible,
-                // so the glow falls on that sentence alone.
-                if hasCurrent && tokens.glows {
-                    Text(attributed(glowOnly: true))
-                        .font(.mono(15))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .shadow(color: Color(p.accent), radius: 6, x: 0, y: 0)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
     }
 
-    private func attributed(glowOnly: Bool) -> AttributedString {
-        let p = tokens.palette
+    private var attributed: AttributedString {
         var out = AttributedString()
         for run in runs {
             var part = AttributedString(run.text)
-            let color: Color
             switch run.kind {
-            case .plain, .spoken: color = Color(p.text)
-            case .current: color = Color(p.accent)
-            case .pending: color = Color(p.muted)
+            case .plain, .spoken: part.foregroundColor = tokens.text
+            case .current: part.foregroundColor = tokens.accentText
+            case .pending: part.foregroundColor = tokens.muted
             }
-            part.foregroundColor = glowOnly && run.kind != .current ? Color.clear : color
             out.append(part)
         }
         return out
-    }
-}
-
-/// A row with `label` in the 72 pt column and `content` beside it.
-private struct Labelled<Content: View>: View {
-    let label: String
-    let color: Color
-    let content: Content
-
-    init(_ label: String, _ color: Color, @ViewBuilder content: () -> Content) {
-        self.label = label
-        self.color = color
-        self.content = content()
-    }
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text(verbatim: label)
-                .font(.mono(15))
-                .foregroundStyle(color)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .frame(width: labelWidth, alignment: .leading)
-            content
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-}
-
-/// A row with an empty label column.
-private struct Indented<Content: View>: View {
-    let content: Content
-
-    init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
-
-    var body: some View {
-        content
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, labelWidth)
     }
 }
