@@ -41,6 +41,8 @@ const agentToVoice: AgentToVoice[] = [
   { t: "notice", text: "No agent is ready." },
   { t: "notice", text: "No agent is ready.", refused: "n1" },
   { t: "turnEnd", turnId: "o-2", ok: false, error: "not sent", refused: true },
+  { t: "setup", terminals: false, harnesses: [], note: "The phone talks to a Claude of its own." },
+  { t: "setup", terminals: true, harnesses: [{ id: "codex", name: "Codex", on: true, sessions: 1 }, { id: "pi", name: "Pi", on: true, sessions: 0, step: "Install the plugin" }], fixed: true, id: "x", error: "no" },
 ];
 const voiceToAgent: VoiceToAgent[] = [
   { t: "welcome", version: 1 },
@@ -55,6 +57,8 @@ const voiceToAgent: VoiceToAgent[] = [
   { t: "focus", id: "s1" },
   { t: "newSession", id: "n1" },
   { t: "newSession", id: "n1", project: "shop", harness: "Codex" },
+  { t: "setup", id: "x" },
+  { t: "setup", id: "x", terminals: true, harnesses: [{ id: "codex", on: false }] },
 ];
 
 describe("link codec", () => {

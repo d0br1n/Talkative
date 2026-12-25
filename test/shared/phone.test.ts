@@ -1,16 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import { PhoneProtocolError, decodeFromPhone, decodeToPhone, encodePhone } from "../../src/shared/phone";
-import { BAD_SAMPLES, FROM_PHONE_SAMPLES, HALF_EMOJI, TO_PHONE_SAMPLES } from "./phone-samples";
+import { PhoneProtocolError, SETUP_CHANGE, decodeFromPhone, decodeToPhone, encodePhone } from "../../src/shared/phone";
+import { badField } from "../../src/shared/validate";
+import {
+  BAD_SAMPLES, FROM_PHONE_SAMPLES, HALF_EMOJI, SETUP_BAD_SAMPLES, SETUP_FROM_PHONE_SAMPLES, SETUP_TO_PHONE_SAMPLES, TO_PHONE_SAMPLES,
+} from "./phone-samples";
 
 /** `m` as it arrives: half an emoji became the replacement character. */
 const arrived = <T>(m: T): T => JSON.parse(JSON.stringify(m).replaceAll(JSON.stringify(HALF_EMOJI).slice(1, -1), "\ufffd"));
 
 describe("phone codec", () => {
   test("round-trips every ToPhone variant", () => {
-    for (const m of TO_PHONE_SAMPLES) expect(decodeToPhone(encodePhone(m))).toEqual(arrived(m));
+    for (const m of [...TO_PHONE_SAMPLES, ...SETUP_TO_PHONE_SAMPLES]) expect(decodeToPhone(encodePhone(m))).toEqual(arrived(m));
   });
   test("round-trips every FromPhone variant", () => {
-    for (const m of FROM_PHONE_SAMPLES) expect(decodeFromPhone(encodePhone(m))).toEqual(m);
+    for (const m of [...FROM_PHONE_SAMPLES, ...SETUP_FROM_PHONE_SAMPLES]) expect(decodeFromPhone(encodePhone(m))).toEqual(m);
+    for (const m of SETUP_FROM_PHONE_SAMPLES) expect(badField(m, SETUP_CHANGE)).toBeNull();
   });
   test("half an emoji is replaced wherever it is, and a whole one is kept", () => {
     const session = { id: "a", title: `🎉 ${HALF_EMOJI}`, project: "p", harness: "Claude", state: "idle", followed: true } as const;
@@ -47,7 +51,7 @@ describe("phone codec", () => {
     expect(() => decodeToPhone(list("paused"))).toThrow(PhoneProtocolError);
   });
   test("every bad sample throws", () => {
-    for (const b of BAD_SAMPLES) {
+    for (const b of [...BAD_SAMPLES, ...SETUP_BAD_SAMPLES]) {
       const decode = b.dir === "toPhone" ? decodeToPhone : decodeFromPhone;
       expect(() => decode(b.json)).toThrow(PhoneProtocolError);
     }

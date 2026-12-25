@@ -9,6 +9,8 @@ export interface Config {
   voice: {
     bind: string; pairPort: number; linkPort: number;
     livekitUrl: string; room: string;
+    /** The phone comes by the relay in `relay.json`, and `livekitUrl`, `room` and `pairPort` are not used. */
+    relay?: boolean;
     python: string; stt: string; tts: string; memoryMaxMb: number;
     verbosity: Verbosity;
   };
@@ -21,7 +23,11 @@ export interface Config {
   };
 }
 
-export interface LiveSettings { port: number }
+export interface LiveSettings {
+  port: number;
+  /** The harnesses whose sessions are left out, by the name in their ids: `codex`. */
+  off?: string[];
+}
 export const LIVE_PORT = 7892;
 
 export interface T3Settings {
@@ -86,34 +92,53 @@ function change(edit: (raw: any) => void): void {
   writeSecretFile(path, `${JSON.stringify(raw, null, 2)}\n`);
 }
 
-/** One of the agent side's backends. */
-const setAgent = (key: "t3" | "live", value: object | null): void => change((raw) => {
-  if (value) raw.agent[key] = value;
-  else delete raw.agent[key];
-});
-
 /** The Python that has the speech engine. */
 export const setPython = (python: string): void => change((raw) => void (raw.voice.python = python));
 
 /** This computer's address changed: it is in every address of its own that the config holds. */
 export function setBind(bind: string): void {
   refuseWildcard(bind);
-  const was = loadConfig().voice.bind;
+  const { bind: was, relay } = loadConfig().voice;
   if (was === bind) return;
   change((raw) => {
     raw.voice.bind = bind;
     raw.voice.livekitUrl = raw.voice.livekitUrl.replace(`//${was}:`, `//${bind}:`);
     raw.agent.voiceUrl = raw.agent.voiceUrl.replace(`//${was}:`, `//${bind}:`);
   });
-  // the phone knows the old one
-  writeSecretFile(pairedPath(), "");
+  // the phone knows the old one, unless it comes by a relay
+  if (!relay) clearPaired();
 }
 
-/** Point the agent side at a T3 Code server, or away from it. */
-export const setT3 = (t3: T3Settings | null): void => setAgent("t3", t3);
+/** The phone comes by the relay from the next start on, or no longer. */
+export const setRelay = (on: boolean): void => change(({ voice }) => {
+  if (on) voice.relay = true;
+  else delete voice.relay;
+});
 
-/** Let sessions in terminals report to the agent side, or not. */
-export const setLive = (live: LiveSettings | null): void => setAgent("live", live);
+/** Without a relay, the room is what the phone's token is good for: in another one, it is a stranger's. */
+export const setRoom = (room: string): void => change((raw) => void (raw.voice.room = room));
+
+/** Point the agent side at a T3 Code server, or away from it. */
+export const setT3 = (t3: T3Settings | null): void => change(({ agent }) => {
+  if (t3) agent.t3 = t3;
+  else delete agent.t3;
+});
+
+/** Let sessions in terminals report to the agent side, or not. What was set about them waits for when they are on again. */
+export const setTerminals = (on: boolean): void => change(({ agent }) => {
+  if (on) agent.live ??= agent.liveWas ?? { port: LIVE_PORT };
+  else agent.liveWas = agent.live ?? agent.liveWas;
+  delete agent[on ? "liveWas" : "live"];
+});
+
+/** The harnesses whose sessions are left out. */
+export const setHarnessesOff = (off: string[]): void => change(({ agent }) => {
+  const { off: _, ...live } = agent.live;
+  agent.live = off.length ? { ...live, off } : live;
+});
+
+/** The engine that speaks, and the one that listens. */
+export const setSpeech = (to: { tts?: string; stt?: string }): void => change((raw) => void Object.assign(raw.voice, to));
 
 export const codePath = (): string => join(homeDir(), "code");
 
@@ -136,8 +161,14 @@ export function writeCode(code: string): void {
   writeSecretFile(codePath(), `${code}\n`);
 }
 
+/** No phone is paired. */
+export const clearPaired = (): void => writeSecretFile(pairedPath(), "");
+
+/** Left by `talkative pair` for the voice side: a new code, please. */
+export const pairRequestPath = (): string => join(homeDir(), "pair-request");
+
 /** `live`: talk to the sessions in terminals. Otherwise the agent side runs a Claude of its own in `project`. */
-export function initConfig(o: { bind: string; project: string; force?: boolean; live?: boolean }): Config {
+export function initConfig(o: { bind: string; project: string; force?: boolean; live?: boolean; relay?: boolean }): Config {
   refuseWildcard(o.bind);
   if (!o.force && existsSync(join(homeDir(), "config.json"))) {
     throw new Error("config.json already exists; --force overwrites it and rotates linkSecret (a copied laptop config stops working)");
@@ -147,7 +178,7 @@ export function initConfig(o: { bind: string; project: string; force?: boolean; 
     linkSecret: randomBytes(32).toString("hex"),
     voice: {
       bind: o.bind, pairPort: 7890, linkPort: 7891,
-      livekitUrl: `ws://${o.bind}:7880`, room: "talkative",
+      livekitUrl: `ws://${o.bind}:7880`, room: "talkative", ...(o.relay ? { relay: true } : {}),
       python: join(REPO, ".venv", "bin", "python"), stt: "moonshine-base", tts: "piper-medium", memoryMaxMb: 3072,
       verbosity: "normal",
     },
@@ -172,6 +203,11 @@ const int = (o: Record<string, unknown>, k: string, at: string): number => {
   if (typeof v !== "number" || !Number.isInteger(v) || v < 0) throw new Error(`config: ${at}.${k} must be a non-negative integer`);
   return v;
 };
+const names = (o: Record<string, unknown>, k: string, at: string): string[] => {
+  const v = o[k] ?? [];
+  if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) throw new Error(`config: ${at}.${k} must be a list of names`);
+  return v;
+};
 const oneOf = <T extends string>(o: Record<string, unknown>, k: string, at: string, set: string[]): T => {
   const v = str(o, k, at);
   if (!set.includes(v)) throw new Error(`config: ${at}.${k} must be one of ${set.join(", ")}`);
@@ -192,11 +228,12 @@ export function loadConfig(path = join(homeDir(), "config.json")): Config {
   const live = a.live === undefined ? null : obj(a.live, "agent.live");
   const bind = str(v, "bind", "voice");
   refuseWildcard(bind);
+  if (v.relay !== undefined && typeof v.relay !== "boolean") throw new Error("config: voice.relay must be true or false");
   return {
     linkSecret: str(r, "linkSecret", "config"),
     voice: {
       bind, pairPort: int(v, "pairPort", "voice"), linkPort: int(v, "linkPort", "voice"),
-      livekitUrl: str(v, "livekitUrl", "voice"), room: str(v, "room", "voice"),
+      livekitUrl: str(v, "livekitUrl", "voice"), room: str(v, "room", "voice"), ...(v.relay ? { relay: true } : {}),
       python: str(v, "python", "voice"), stt: str(v, "stt", "voice"), tts: str(v, "tts", "voice"),
       memoryMaxMb: int(v, "memoryMaxMb", "voice"), verbosity: oneOf<Verbosity>(v, "verbosity", "voice", VERBOSITY),
     },
@@ -204,7 +241,7 @@ export function loadConfig(path = join(homeDir(), "config.json")): Config {
       voiceUrl: str(a, "voiceUrl", "agent"), project: str(a, "project", "agent"),
       model: str(a, "model", "agent"), effort: oneOf<Effort>(a, "effort", "agent", EFFORT),
       ...(t ? { t3: { url: str(t, "url", "agent.t3"), mode: oneOf<T3Mode>(t, "mode", "agent.t3", [...T3_MODES]) } } : {}),
-      ...(live ? { live: { port: int(live, "port", "agent.live") } } : {}),
+      ...(live ? { live: { port: int(live, "port", "agent.live"), ...(live.off === undefined ? {} : { off: names(live, "off", "agent.live") }) } } : {}),
     },
   };
 }

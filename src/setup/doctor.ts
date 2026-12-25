@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { homeDir, livePath, loadConfig, pairedPath, type Config } from "../config";
+import { loadRelay, WHY, type Answer, type SavedRelay } from "../relay";
+import { harnessesHere } from "./harnesses";
 import { hasAddress, isVoiceSide, livekitCommand, MODELS, modelDir, paths, program, speechWorks } from "./parts";
 import { byHand, foreign, manager, SERVICES } from "./services";
 import type { Sys } from "./system";
@@ -13,13 +15,26 @@ const read = (path: string): string => {
   try { return readFileSync(path, "utf8").trim(); } catch { return ""; }
 };
 
-function network(sys: Sys, t: Tailscale): Step {
+function network(sys: Sys, t: Tailscale, talkative: string): Step {
   const step = { id: "tailscale", title: "Tailscale" };
   if (t.state === "up") return { ...step, state: "ok", detail: `${t.name || "this computer"} is ${t.ip}` };
   if (t.state === "stopped") return { ...step, state: "owner", detail: `installed, but ${t.why}`, fix: sys.platform === "darwin" ? "Open the Tailscale app and sign in" : "sudo tailscale up" };
   return {
-    ...step, state: "owner", detail: "not installed. It is the private network between the phone and this computer",
+    ...step, state: "owner", detail: `not installed. It is the private network between the phone and this computer. A relay can take its place: \`${talkative} relay\``,
     fix: sys.platform === "darwin" ? "Install it from https://tailscale.com/download and sign in" : "curl -fsSL https://tailscale.com/install.sh | sh, then sudo tailscale up",
+  };
+}
+
+/** In place of Tailscale, when the owner has chosen it. */
+function relayStep(saved: SavedRelay | null, answer: Answer | null, talkative: string): Step {
+  const step = { id: "relay", title: "Relay" };
+  // only the owner has the keys, and an agent should not see them
+  const fix = `Run \`${talkative} relay\` in a terminal of your own`;
+  if (!saved || !answer) return { ...step, state: "owner", detail: "chosen, but it has no address and keys yet", fix };
+  if (answer === "ok") return { ...step, state: "ok", detail: "answers. The iPhone needs no Tailscale" };
+  return {
+    ...step, state: "owner", detail: WHY[answer],
+    fix: { refused: fix, silent: "Check this computer's internet connection and the project on LiveKit's site", clock: "Set the right time on this computer" }[answer],
   };
 }
 
@@ -41,22 +56,35 @@ export async function examine(sys: Sys): Promise<Step[]> {
   const python = config?.voice.python ?? join(paths().venv, "bin", "python");
   const status = async (url: string | null) => (url ? (await sys.get(url))?.status : undefined);
   const live = config?.agent.live ? liveUrl() : null;
+  const byRelay = config?.voice.relay === true;
+  const saved = byRelay && here ? loadRelay() : null;
   // side by side: when things hang, this takes as long as the slowest
-  const [net, m, engine, sound, voice, up, t3] = await Promise.all([
-    tailscale(sys), manager(sys), here && speechWorks(sys, python), status(bind ? `http://${bind}:7880/` : null).then((s) => s === 200),
-    status(bind ? `http://${bind}:${config!.voice.pairPort}/` : null).then((s) => s === 404), status(live && `${live}/`).then((s) => s === 401),
+  const [net, m, engine, sound, voice, before, up, t3, answer] = await Promise.all([
+    tailscale(sys), manager(sys), here && speechWorks(sys, python), status(bind && !byRelay ? `http://${bind}:7880/` : null).then((s) => s === 200),
+    status(bind ? voicePage(config!.voice) : null).then((s) => s === voiceSays(config?.voice)),
+    // by a relay the voice side has no pairing port: one that has was started before that was chosen
+    status(bind && byRelay ? voicePage({ ...config!.voice, relay: false }) : null).then((s) => s !== undefined),
+    status(live && `${live}/`).then((s) => s === 401),
     status(config?.agent.t3 ? `${config.agent.t3.url}/.well-known/t3/environment` : null).then((s) => s === 200),
+    saved && sys.relay(saved),
   ]);
-  const start: Pick<Step, "state" | "fix"> = m ? { state: "todo", fix: `${talkative} start` } : { state: "owner", fix: `Run these, ${byHand(sys)}` };
-  const steps: Step[] = [network(sys, net)];
+  const start: Pick<Step, "state" | "fix"> = m ? { state: "todo", fix: `${talkative} start` } : { state: "owner", fix: `Run these, ${byHand(sys, byRelay)}` };
+  // where the voice side is another computer, this one needs a way to it all the same
+  const steps: Step[] = byRelay && here ? [relayStep(saved, answer, talkative)] : [network(sys, net, talkative)];
 
   const configured = { id: "config", title: "Configuration" };
   if (broken) steps.push({ ...configured, state: "owner", detail: broken, fix: `Mend ${join(homeDir(), "config.json")}, or move it away and set up again` });
   else if (!bind) steps.push({ ...configured, state: "todo", detail: "none yet", fix: SETUP });
   else if (!here) steps.push({ ...configured, state: "ok", detail: `the voice side is on another computer, ${bind}` });
+  else if (byRelay) {
+    steps.push(hasAddress(sys, bind)
+      ? { ...configured, state: "ok", detail: "the phone reaches it by the relay" }
+      : { ...configured, state: "todo", detail: `the agent side reaches it on ${bind}, which this computer does not have now. Turn Tailscale on, or let it listen to this computer only`, fix: `${SETUP} --bind 127.0.0.1` });
+  }
   else if (net.state === "up" && bind !== net.ip && (bind.startsWith("127.") || !hasAddress(sys, bind))) {
     steps.push({ ...configured, state: "todo", detail: `it listens on ${bind}, but this computer is ${net.ip} on Tailscale now. The iPhone has to pair again after this`, fix: `${SETUP} --bind ${net.ip}` });
-  } else steps.push({ ...configured, state: "ok", detail: `the phone reaches it on ${bind}${hasAddress(sys, bind) ? "" : ", when Tailscale is on"}` });
+  } else if (bind.startsWith("127.")) steps.push({ ...configured, state: "ok", detail: "it listens to this computer only, until Tailscale is on" });
+  else steps.push({ ...configured, state: "ok", detail: `the phone reaches it on ${bind}${hasAddress(sys, bind) ? "" : ", when Tailscale is on"}` });
 
   if (here) {
     const missing = Object.entries(MODELS).filter(([name]) => !modelDir(sys, name));
@@ -66,14 +94,14 @@ export async function examine(sys: Sys): Promise<Step[]> {
     steps.push(engine
       ? { id: "speech", title: "Speech engine", state: "ok", detail: "loads" }
       : { id: "speech", title: "Speech engine", state: "todo", detail: sys.exists(python) ? "does not load" : "not installed", fix: SETUP });
-    steps.push(sound || livekitCommand(sys)
+    if (!byRelay) steps.push(sound || livekitCommand(sys)
       ? { id: "livekit", title: "LiveKit", state: "ok", detail: sound ? "running" : "installed" }
       : sys.platform === "darwin"
         ? { id: "livekit", title: "LiveKit", state: "owner", detail: "not installed. It carries the sound", fix: "brew install livekit" }
         : { id: "livekit", title: "LiveKit", state: "todo", detail: "not installed. It carries the sound", fix: SETUP });
-    steps.push(sound && voice
+    steps.push((sound || byRelay) && voice && !before
       ? { id: "voice", title: "Voice side", state: "ok", detail: "running" }
-      : { id: "voice", title: "Voice side", detail: voice ? "running, but LiveKit is not" : "not running", ...start });
+      : { id: "voice", title: "Voice side", detail: !voice ? "not running" : before ? "running since before the relay was chosen, and does not use it yet" : "running, but LiveKit is not", ...start });
     if (m) {
       const own = foreign(m, SERVICES);
       if (own.length) steps.push({ id: "units", title: "Services", state: "info", detail: `you wrote these yourself, and \`start\` leaves them alone: ${own.join(", ")}. Restart them for a new version, or let \`start --force\` replace them` });
@@ -98,17 +126,28 @@ export async function examine(sys: Sys): Promise<Step[]> {
     }
   }
 
+  // what an agent can finish for the harness it runs in. Any of them may be one that the owner does not want to talk to
+  if (config?.agent.live) {
+    for (const { id, name, missing } of harnessesHere(sys)) {
+      if (missing) steps.push({ id: `harness-${id}`, title: name, state: "info", detail: `its sessions are not linked yet. ${missing.what}`, fix: missing.fix });
+    }
+  }
+
   if (here) {
     const paired = read(pairedPath());
     steps.push(paired
       ? { id: "phone", title: "iPhone", state: "ok", detail: `paired on ${paired.slice(0, 10)}` }
       // versions before 0.5 kept no record of it, but a phone that was in left its log
-      : !sys.exists(pairedPath()) && sys.exists(join(homeDir(), "phone.log"))
+      : !byRelay && !sys.exists(pairedPath()) && sys.exists(join(homeDir(), "phone.log"))
         ? { id: "phone", title: "iPhone", state: "ok", detail: "paired with an earlier version" }
-        : { id: "phone", title: "iPhone", state: "owner", detail: net.state === "up" && !net.phone ? "not paired, and no iPhone is on your Tailscale network yet" : "not paired", fix: `${talkative} pair` });
+        : { id: "phone", title: "iPhone", state: "owner", detail: !byRelay && net.state === "up" && !net.phone ? "not paired, and no iPhone is on your Tailscale network yet" : "not paired", fix: `${talkative} pair` });
   }
   return steps;
 }
+
+/** A page of the voice side that tells it runs: its pairing port, or, by a relay, the one for the agent side. */
+export const voicePage = (v: Config["voice"]): string => `http://${v.bind}:${v.relay ? v.linkPort : v.pairPort}/`;
+export const voiceSays = (v: Config["voice"] | undefined): number => (v?.relay ? 426 : 404);
 
 const MARK: Record<Step["state"], string> = { ok: "ok", todo: "to do", owner: "yours", info: "note" };
 

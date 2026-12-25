@@ -39,6 +39,16 @@ test prints its path.
     bun scripts/fake-phone.ts --pair http://127.0.0.1:7890 --code "$(bun src/main.ts code)" \
       --text "What is two plus two?" --wait 30
 
+`--setup '{"voice":"kokoro"}'` changes a setting of the computer, as the app's "This computer" does, and
+`--protocol 2` stands in for an app from before those.
+
+By a relay, with `talkative pair` still showing its code in another terminal:
+
+    bun scripts/fake-phone.ts --relay "$(bun src/main.ts code)" --grant /tmp/phone.json --text "What is two plus two?"
+
+`--grant` keeps what the phone was given, keys included. With it alone the phone comes back, as an app does that was
+closed. `--setup '{"connection":"tailscale"}'` changes the way it comes, and `--setup '{"unpair":true}'` ends it.
+
 Each successful pair changes the code (the test reads the code file before every phone it
 starts). It prints one JSON line per event (`heard`, `firstAudio`, `sentence`, `speaking`, `status`,
 `narration`, `approval`, `decide`, `approvalDone`, ...), with `t` in seconds since the end of

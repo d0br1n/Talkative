@@ -5,7 +5,7 @@ import type { Mode } from "../shared/link";
 import type { Client, ClientEvents } from "../t3/connector";
 import { RpcLostError } from "../t3/rpc";
 import type { T3Item, T3Message, T3Project, T3Projection, T3Request, T3Run, T3Thread, ThreadItem } from "../t3/wire";
-import type { Batch, LiveCommand, LiveEvent, LiveSession, Step } from "./protocol";
+import { harnessIn, type Batch, type LiveCommand, type LiveEvent, type LiveSession, type Step } from "./protocol";
 
 /** A bridge polls all the time: one that has not for this long is gone. */
 const GONE_MS = 45_000;
@@ -87,6 +87,8 @@ const alive = (pid: number): boolean => {
 };
 
 export interface LiveClientOptions extends Pick<ClientEvents, "onUp" | "onConfig" | "onShell"> {
+  /** A session came or went, also one that is left out. */
+  onOpen?: () => void;
   settleMs?: number;
   pickupMs?: number;
   agentAskMs?: number;
@@ -101,7 +103,10 @@ export interface LiveClientOptions extends Pick<ClientEvents, "onUp" | "onConfig
 export class LiveClient implements Client {
   private readonly sessions = new Map<string, Live>();
   private readonly watches = new Map<string, Set<(item: ThreadItem) => void>>();
-  private readonly harnesses = new Set<string>();
+  /** those that have reported, by the name their sessions go by, and as in their ids */
+  private readonly harnesses = new Map<string, string>();
+  /** those whose sessions the connector does not hear of, as in their ids */
+  private off: ReadonlySet<string> = new Set();
   private ready = false;
   private settle: ReturnType<typeof setTimeout> | null = null;
   private sweep: ReturnType<typeof setInterval> | null = null;
@@ -112,7 +117,7 @@ export class LiveClient implements Client {
     this.settle = setTimeout(() => {
       this.ready = true;
       this.config();
-      const all = [...this.sessions.values()];
+      const all = [...this.sessions.values()].filter((s) => !this.leftOut(s.info.id));
       for (const s of all) s.told = JSON.stringify(this.thread(s));
       this.o.onShell({ kind: "snapshot", projects: all.map(projectItem), threads: all.map((s) => this.thread(s)) });
       this.o.onUp();
@@ -128,6 +133,48 @@ export class LiveClient implements Client {
       s.poll?.([]);
       for (const o of s.orders.splice(0)) o.fail(new RpcLostError("the agent side stopped"));
     }
+  }
+
+  // ---- which harnesses ----
+
+  /**
+   * Leave out the sessions of these. Their bridges are not told, and go on reporting: the sessions are back at once,
+   * as they are by then, when that is taken back.
+   */
+  leaveOut(harnesses: readonly string[]): void {
+    const changed = [...this.sessions.values()].filter((s) => this.leftOut(s.info.id) !== harnesses.includes(harnessIn(s.info.id)));
+    this.off = new Set(harnesses);
+    // before the sessions that are back: it holds the name of their harness
+    this.config();
+    for (const s of changed) {
+      s.told = "";
+      if (!this.leftOut(s.info.id)) {
+        this.tell(s);
+        continue;
+      }
+      // what waits for the phone is for the desk now
+      this.release(s, new RpcLostError("its harness was turned off"));
+      if (this.ready) this.o.onShell({ kind: "threadGone", id: s.info.id });
+    }
+  }
+
+  /** Nobody reports the sessions of this one any more. */
+  forget(harness: string): void {
+    for (const s of [...this.sessions.values()]) if (harnessIn(s.info.id) === harness) this.gone(s);
+  }
+
+  /** The harness of every open session. */
+  open(): { id: string; name: string }[] {
+    return [...this.sessions.values()].map((s) => ({ id: harnessIn(s.info.id), name: s.info.harness }));
+  }
+
+  private leftOut(id: string): boolean {
+    return this.off.has(harnessIn(id));
+  }
+
+  private release(s: Live, why: Error): void {
+    for (const o of s.orders.splice(0)) o.fail(why);
+    for (const d of s.direct.values()) d.end(null);
   }
 
   // ---- the bridges ----
@@ -149,13 +196,14 @@ export class LiveClient implements Client {
         lastError: "", orders: [], ordered: 0, stopped: "", poll: null, seenAt: 0, changedAt: this.now(), endedAt: 0, askedAt: 0, told: "", waiting: new Set(), direct: new Map(), quiet: false,
       };
       this.sessions.set(b.session.id, s);
+      this.o.onOpen?.();
     }
     if (s.info.cwd !== b.session.cwd) s.project = projectOf(b.session.cwd);
     s.info = b.session;
     s.n = b.n;
     s.seenAt = this.now();
     if (!this.harnesses.has(s.info.harness)) {
-      this.harnesses.add(s.info.harness);
+      this.harnesses.set(s.info.harness, harnessIn(s.info.id));
       this.config();
     }
     if (fresh && s.boot !== b.boot) this.reboot(s, b);
@@ -185,7 +233,7 @@ export class LiveClient implements Client {
   }
 
   knows(id: string): boolean {
-    return this.sessions.has(id);
+    return this.sessions.has(id) && !this.leftOut(id);
   }
 
   tellMode(id: string, mode: Mode): void {
@@ -209,7 +257,7 @@ export class LiveClient implements Client {
   async ask(id: string, e: Extract<LiveEvent, { t: "approval" | "question" | "desk" }>, signal: AbortSignal, { atDesk = true, again = false } = {}): Promise<Answer | null> {
     const s = this.sessions.get(id);
     // answered at the desk while nobody was here
-    if (!s || signal.aborted || (again && atDesk && s.quiet)) return null;
+    if (!s || this.leftOut(id) || signal.aborted || (again && atDesk && s.quiet)) return null;
     if (atDesk) s.quiet = false;
     const over = (a: Answer | null) => {
       s.direct.delete(e.id);
@@ -445,7 +493,7 @@ export class LiveClient implements Client {
 
   /** Tell the connector how the session is now. */
   private tell(s: Live): void {
-    if (!this.ready) return;
+    if (!this.ready || this.leftOut(s.info.id)) return;
     const thread = this.thread(s);
     const now = JSON.stringify({ ...thread, updatedAt: 0 });
     if (now === s.told) return;
@@ -458,7 +506,7 @@ export class LiveClient implements Client {
     if (!this.ready) return;
     this.o.onConfig({
       // not ready: none of them can be asked for a new session
-      providers: [...this.harnesses].map((h) => ({ instanceId: instanceId(h), driver: "live", name: h, ready: false, models: [], modes: [] })),
+      providers: [...this.harnesses].filter(([, id]) => !this.off.has(id)).map(([h]) => ({ instanceId: instanceId(h), driver: "live", name: h, ready: false, models: [], modes: [] })),
       defaultModel: null, holdsText: false,
     });
   }
@@ -466,9 +514,9 @@ export class LiveClient implements Client {
   private gone(s: Live): void {
     this.sessions.delete(s.info.id);
     s.poll?.([]);
-    for (const o of s.orders.splice(0)) o.fail(new Error("that session has ended"));
-    for (const d of s.direct.values()) d.end(null);
-    if (this.ready) this.o.onShell({ kind: "threadGone", id: s.info.id });
+    this.release(s, new Error("that session has ended"));
+    if (this.ready && !this.leftOut(s.info.id)) this.o.onShell({ kind: "threadGone", id: s.info.id });
+    this.o.onOpen?.();
   }
 
   private tick(): void {

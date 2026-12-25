@@ -57,6 +57,41 @@ export const FROM_PHONE_SAMPLES: FromPhone[] = [
   { t: "focus", id: "s1" },
 ];
 
+type Setup = Extract<ToPhone, { t: "setup" }>;
+const SETUP: Setup = {
+  t: "setup", voice: "piper-medium", voices: [{ id: "piper-medium", name: "Piper" }], speech: "moonshine-base", speeches: [{ id: "moonshine-base", name: "Moonshine" }],
+  harnesses: [], connection: "tailscale", version: "0.5.0", notes: [],
+};
+
+/**
+ * Protocol 3, on a list of their own: an app that says 2 is never sent these, and its codec does not know them.
+ * `connection` and what a note is about can get values that an app does not know: it must keep the rest.
+ */
+export const SETUP_TO_PHONE_SAMPLES: Setup[] = [
+  SETUP,
+  {
+    ...SETUP, id: "7", voices: [{ id: "kokoro", name: "Kokoro" }, ...SETUP.voices], terminals: true, newer: "0.6.0",
+    harnesses: [
+      { id: "claude", name: "Claude Code", on: true, sessions: 2 },
+      { id: "codex", name: "Codex", on: false, sessions: 0 },
+      { id: "copilot", name: "Copilot", on: true, sessions: 0, step: "Turn on its experimental mode on the computer: copilot config experimental true" },
+    ],
+    notes: [{ what: "terminals", text: "When these are off, the phone talks to a Claude of its own.", locked: false }, { what: "connection", text: "The connection is changed on the computer.", locked: true }],
+  },
+  { ...SETUP, id: "8", error: "Kokoro didn't start on this computer, so it stays with Piper. The computer's log says why.", terminals: false, connection: "relay" },
+  { ...SETUP, connection: "network", notes: [{ what: "voice", text: "x", locked: true }, { what: "speech", text: "x", locked: false }] },
+  { ...SETUP, connection: "local", notes: [{ what: "terminals", text: "The agent side isn't connected.", locked: true }, { what: "unpair", text: "x", locked: true }] },
+];
+
+export const SETUP_FROM_PHONE_SAMPLES: Extract<FromPhone, { t: "setup" }>[] = [
+  { t: "setup", id: "1" },
+  { t: "setup", id: "2", voice: "kokoro" },
+  { t: "setup", id: "3", speech: "moonshine-base", voice: "piper-medium" },
+  { t: "setup", id: "4", terminals: false },
+  { t: "setup", id: "5", harnesses: [{ id: "codex", on: false }, { id: "claude", on: true }] },
+  { t: "setup", id: "6", unpair: true },
+];
+
 /** A list of one session with some fields changed; `undefined` leaves one out. */
 const sessionWith = (over: Record<string, unknown>) =>
   JSON.stringify({ t: "sessions", sessions: [{ ...SESSIONS[4], ...over }], focus: null });
@@ -89,4 +124,19 @@ export const BAD_SAMPLES: { dir: "toPhone" | "fromPhone"; json: string }[] = [
   { dir: "toPhone", json: sessionWith({ state: 5 }) },
   { dir: "fromPhone", json: '{"t":"focus"}' },
   { dir: "fromPhone", json: '{"t":"focus","id":3}' },
+];
+
+const setupWith = (over: Record<string, unknown>) => JSON.stringify({ ...SETUP, ...over });
+
+export const SETUP_BAD_SAMPLES: { dir: "toPhone" | "fromPhone"; json: string }[] = [
+  { dir: "fromPhone", json: '{"t":"setup"}' },
+  { dir: "fromPhone", json: '{"t":"setup","id":1}' },
+  { dir: "toPhone", json: '{"t":"setup"}' },
+  { dir: "toPhone", json: setupWith({ voice: undefined }) },
+  { dir: "toPhone", json: setupWith({ voices: ["kokoro"] }) },
+  { dir: "toPhone", json: setupWith({ voices: [{ id: "kokoro" }] }) },
+  { dir: "toPhone", json: setupWith({ terminals: "on" }) },
+  { dir: "toPhone", json: setupWith({ harnesses: [{ id: "claude", name: "Claude Code", on: 1, sessions: 0 }] }) },
+  { dir: "toPhone", json: setupWith({ notes: [{ what: "voice", text: "x" }] }) },
+  { dir: "toPhone", json: setupWith({ version: null }) },
 ];

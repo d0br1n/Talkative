@@ -1,10 +1,11 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { flag, UsageError } from "../cli";
-import { homeDir, initConfig, LIVE_PORT, loadConfig, setBind, setLive, setPython } from "../config";
-import { writeLivekitConfig } from "../voice/livekit";
-import { doctor } from "./doctor";
-import { fetchLivekit, fetchModels, hasAddress, installSpeech, isVoiceSide, paths, speechWorks } from "./parts";
+import { homeDir, initConfig, loadConfig, setBind, setPython, setTerminals } from "../config";
+import { loadOrCreateKeys, writeLivekitConfig } from "../voice/livekit";
+import { loadRelay } from "../relay";
+import { doctor, voicePage, voiceSays } from "./doctor";
+import { fetchLivekit, fetchModels, hasAddress, installSpeech, isVoiceSide, paths, program, speechWorks } from "./parts";
 import { byHand, foreign, manager, SERVICES, unitFile, write, type Service } from "./services";
 import type { Sys } from "./system";
 import { tailscale } from "./tailscale";
@@ -17,25 +18,33 @@ type Say = (s: string) => void;
  */
 export async function setup(sys: Sys, args: string[], say: Say = console.log): Promise<number> {
   const exists = sys.exists(join(homeDir(), "config.json"));
+  // chosen here, or by typing its keys before
+  const relay = args.includes("--relay") || (!exists && loadRelay() !== null);
+  if (exists && relay && !loadConfig().voice.relay) {
+    console.error(`This computer is set up already. \`${program(sys)} relay\` changes it to a relay.`);
+    return 1;
+  }
   const net = await tailscale(sys);
-  const bind = flag(args, "bind") ?? (exists ? undefined : net.state === "up" ? net.ip : undefined);
+  // by a relay nobody has to reach this computer
+  const bind = flag(args, "bind") ?? (exists ? undefined : relay ? "127.0.0.1" : net.state === "up" ? net.ip : undefined);
   if (!exists && !bind) {
-    console.error("Tailscale is not up, so there is no address the phone could reach. Sign in to Tailscale first (`talkative doctor`), or give one with --bind.");
+    console.error(`Tailscale is not up, so there is no address the phone could reach. Sign in to Tailscale first (\`${program(sys)} doctor\`), or give one with --bind. Or do without it: \`${program(sys)} setup --relay\`.`);
     return 1;
   }
   if (bind && !hasAddress(sys, bind)) {
     console.error(`This computer does not have the address ${bind}. If it is its Tailscale address, turn Tailscale on first.`);
     return 1;
   }
-  if (!exists) initConfig({ bind: bind!, project: homedir(), live: true });
+  if (!exists) initConfig({ bind: bind!, project: homedir(), live: true, relay });
   else if (bind) setBind(bind);
   const { voice } = loadConfig();
   if (isVoiceSide(sys, voice.bind)) {
-    writeLivekitConfig(voice.bind);
+    if (voice.relay) loadOrCreateKeys(); // they also say that the voice side is on this computer
+    else writeLivekitConfig(voice.bind);
     // ours is brought up to date too, for a new version of the program; another one only has to work
     const speech = async () => (voice.python !== join(paths().venv, "bin", "python") && (await speechWorks(sys, voice.python)) ? null : installSpeech(sys, say));
     // one that fails does not cut the others short: what they get stays
-    const [python, models, livekit] = await Promise.allSettled([speech(), fetchModels(sys, say), fetchLivekit(sys, say)]);
+    const [python, models, livekit] = await Promise.allSettled([speech(), fetchModels(sys, say), voice.relay ? true : fetchLivekit(sys, say)]);
     if (python.status === "fulfilled" && python.value) setPython(python.value);
     for (const r of [python, models, livekit]) if (r.status === "rejected") throw r.reason;
     if (livekit.status === "fulfilled" && !livekit.value) say("LiveKit has no build for this computer that could be downloaded here: `brew install livekit`.");
@@ -50,7 +59,7 @@ export async function start(sys: Sys, args: string[], say: Say = console.log): P
   const config = loadConfig();
   const m = await manager(sys);
   if (!m) {
-    console.error(`There is no service manager for your user here. Run these, ${byHand(sys)}.`);
+    console.error(`There is no service manager for your user here. Run these, ${byHand(sys, config.voice.relay)}.`);
     return 1;
   }
   const here = isVoiceSide(sys, config.voice.bind);
@@ -58,10 +67,17 @@ export async function start(sys: Sys, args: string[], say: Say = console.log): P
     console.error(`This computer does not have the address ${config.voice.bind} now: Tailscale is off, or gave it another one. \`talkative doctor\` says which.`);
     return 1;
   }
+  const byRelay = config.voice.relay === true;
+  if (here && byRelay && !loadRelay()) {
+    console.error(`The relay has no address and keys yet. Run \`${program(sys)} relay\` in a terminal of your own first.`);
+    return 1;
+  }
   const own = args.includes("--force") ? [] : foreign(m, SERVICES);
   // one that runs otherwise, in Docker for example, has the port
-  const sound = (await sys.get(`http://${config.voice.bind}:7880/`))?.status === 200 && !(await m.running("livekit"));
-  const which: Service[] = SERVICES.filter((s) => (here || s === "agent") && !own.includes(s) && !(s === "livekit" && sound));
+  const sound = !byRelay && (await sys.get(`http://${config.voice.bind}:7880/`))?.status === 200 && !(await m.running("livekit"));
+  const which: Service[] = SERVICES.filter((s) => (here || s === "agent") && !own.includes(s) && !(s === "livekit" && (sound || byRelay)));
+  // from before the relay: nothing uses it now
+  if (byRelay && !own.includes("livekit") && sys.exists(m.file("livekit"))) await m.remove(["livekit"]);
   for (const s of which) write(m, s);
   if (which.length) await m.start(which);
   if (own.length) say(`Left alone, because you wrote them yourself: ${own.map((s) => m.file(s)).join(", ")}. Restart them to use this version, or replace them with --force.`);
@@ -69,7 +85,7 @@ export async function start(sys: Sys, args: string[], say: Say = console.log): P
   if (which.length) say(`Started: ${which.join(", ")}. They start again when you log in.`);
   if (!here) return 0;
   for (const until = Date.now() + 30_000; Date.now() < until; await Bun.sleep(500)) {
-    if ((await sys.get(`http://${config.voice.bind}:${config.voice.pairPort}/`))?.status === 404) return 0;
+    if ((await sys.get(voicePage(config.voice)))?.status === voiceSays(config.voice)) return 0;
   }
   console.error(`The voice side has not come up yet. What it says: ${m.logs("voice")}`);
   return 1;
@@ -97,7 +113,7 @@ export async function uninstall(sys: Sys, say: Say = console.log): Promise<numbe
 export function live(args: string[], say: Say = console.log): number {
   const on = args[0] === "on";
   if (!on && args[0] !== "off") throw new UsageError("usage: talkative live <on | off>");
-  setLive(on ? (loadConfig().agent.live ?? { port: LIVE_PORT }) : null);
+  setTerminals(on);
   say(`Sessions in terminals are ${on ? "on" : "off"}. Restart the agent side to use it (\`talkative start\`).`);
   return 0;
 }

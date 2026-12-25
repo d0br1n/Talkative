@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs";
-import { codePath, loadConfig, pairedPath } from "../config";
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { codePath, loadConfig, pairedPath, pairRequestPath, writeSecretFile } from "../config";
+import { loadRelay } from "../relay";
 import { DEFAULT_PAIR_PORT, pairLink } from "../shared/pair-link";
-import { terminalQr } from "./qr";
+import { beside, terminalQr } from "./qr";
 
 const read = (path: string): string => {
   try { return readFileSync(path, "utf8").trim(); } catch { return ""; }
@@ -16,10 +17,22 @@ export function pairScreen(o: { host: string; port: number; code: string }): str
   ].join("\n");
 }
 
+/** The screen for a relay. The words are beside the code: with it alone, a terminal of 24 lines is full. */
+export function relayScreen(link: string): string {
+  const code = terminalQr(link);
+  const high = code.split("\n").length;
+  // the name of the project is in it, and a long one makes it larger
+  const cut = high > 23 ? ["", "If it is cut off, make this", `window ${high + 1} lines high.`] : [];
+  return beside(code, ["Scan this with your", "iPhone's camera or with", "Talkative.", "", "It works once, for five", "minutes. Keep it to", "yourself until then.", ...cut]);
+}
+
+interface PairOptions { wait?: boolean; print?: (s: string) => void; everyMs?: number }
+
 /** Show the QR code. In a terminal of the owner's, stay until the phone has used it. */
-export async function pair(o: { wait?: boolean; print?: (s: string) => void; everyMs?: number } = {}): Promise<number> {
+export async function pair(o: PairOptions = {}): Promise<number> {
   const print = o.print ?? console.log;
-  const { bind, pairPort } = loadConfig().voice;
+  const { bind, pairPort, relay } = loadConfig().voice;
+  if (relay) return pairByRelay(o);
   const answers = await fetch(`http://${bind}:${pairPort}/`, { signal: AbortSignal.timeout(3_000) }).then(() => true, () => false);
   const code = read(codePath());
   if (!answers || !code) {
@@ -41,6 +54,46 @@ export async function pair(o: { wait?: boolean; print?: (s: string) => void; eve
     }
     if (changed) {
       print("The code has changed, because the voice side restarted. Run this again.");
+      return 1;
+    }
+  }
+}
+
+/** There is no code until somebody asks for one: the voice side then waits for the phone in a room at the relay. */
+async function pairByRelay(o: PairOptions & { limitMs?: number }): Promise<number> {
+  const print = o.print ?? console.log;
+  const every = o.everyMs ?? 200;
+  if (!loadRelay()) {
+    console.error("This computer has no relay yet. Run `talkative relay` in a terminal of your own.");
+    return 1;
+  }
+  const [old, before] = [read(codePath()), read(pairedPath())];
+  writeSecretFile(pairRequestPath(), "");
+  let code = "";
+  const until = Date.now() + 12_000;
+  while (Date.now() < until && !code) {
+    await Bun.sleep(every);
+    const now = read(codePath());
+    if (now !== old) code = now;
+  }
+  if (!code) {
+    const taken = !existsSync(pairRequestPath());
+    rmSync(pairRequestPath(), { force: true });
+    console.error(taken ? "The relay did not answer, so there is no code to pair with. `talkative doctor` says more." : "The voice side is not running, or was started before the relay was chosen. `talkative start` starts it.");
+    return 1;
+  }
+  print(relayScreen(code));
+  if (!(o.wait ?? process.stdout.isTTY)) return 0;
+  for (;;) {
+    await Bun.sleep(every);
+    // read first, written last: a code that was used is not taken for one that lapsed
+    const gone = read(codePath()) !== code;
+    if (read(pairedPath()) !== before) {
+      print("Paired. Say something to your phone.");
+      return 0;
+    }
+    if (gone) {
+      print("This code is no longer good: it was used, or five minutes are over. Run this again.");
       return 1;
     }
   }

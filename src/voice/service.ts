@@ -1,27 +1,40 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { AccessToken } from "livekit-server-sdk";
-import { clearCode, homeDir, writeCode, writePaired, type Config } from "../config";
+import { clearCode, homeDir, setSpeech, type Config } from "../config";
 import { runService } from "../lifecycle";
+import { hasAddress } from "../setup/parts";
+import { system } from "../setup/system";
+import { VERSION, waitingVersion } from "../setup/version";
+import { PhoneConnection, SAYS as CONNECTION_SAYS } from "./connection";
 import { LinkServer } from "./link-server";
 import { loadOrCreateKeys } from "./livekit";
-import { Pairing } from "./pairing";
 import { PhoneLog } from "./phone-log";
-import { Room } from "./room";
-import { SpeechWorker } from "./speech";
+import { connectionOf, SetupSettings } from "./setup-settings";
+import { SoundServer } from "./sound-server";
+import { SpeechSwap } from "./speech-swap";
 import { VoiceConversation } from "./conversation";
+import { DirectWay } from "./way";
 
 /** The exit code for "the room is gone"; systemd's Restart=on-failure brings the service back. */
 export const EXIT_ROOM_LOST = 75;
 
-/** Start everything the voice side needs and run until a signal or a lost room. Resolves to the exit code. */
-export function runVoice(config: Config): Promise<number> {
+/** By Tailscale only: a network in between could read the phone's token, and this computer alone has no phone. */
+function directBlocked(bind: string): string | null {
+  if (connectionOf(bind) !== "tailscale") return CONNECTION_SAYS.noTailscale;
+  return hasAddress(system, bind) ? null : CONNECTION_SAYS.tailscaleOff;
+}
+
+/**
+ * Start everything the voice side needs and run until a signal or a lost room. Resolves to the exit code.
+ * `blocked` is for a test on one computer, which has no Tailscale address of its own to use.
+ */
+export function runVoice(config: Config, blocked: (bind: string) => string | null = directBlocked): Promise<number> {
   return runService(async (cleanup, lost) => {
     const v = config.voice;
     clearCode(); // never leave a stale code readable while starting
     cleanup.add("code file", () => clearCode());
     const keys = loadOrCreateKeys();
-    const worker = new SpeechWorker({
+    const worker = new SpeechSwap({
       python: v.python, stt: v.stt, tts: v.tts, memoryMaxMb: v.memoryMaxMb, cwd: join(import.meta.dir, "..", ".."),
       // an installed one keeps its models beside the configuration, a checkout has its own
       env: existsSync(join(homeDir(), "models")) ? { TALKATIVE_MODELS: join(homeDir(), "models") } : {},
@@ -29,41 +42,59 @@ export function runVoice(config: Config): Promise<number> {
     cleanup.add("speech worker", () => worker.stop());
     const link = new LinkServer({ host: v.bind, port: v.linkPort, secret: config.linkSecret });
     cleanup.add("link server", () => link.stop());
-    const pairing = new Pairing({
-      bind: v.bind, port: v.pairPort, apiKey: keys.apiKey, apiSecret: keys.apiSecret, livekitUrl: v.livekitUrl, room: v.room,
-      onCode: writeCode, onPaired: () => writePaired(new Date()),
+    const connection = new PhoneConnection({
+      config, keys, sound: new SoundServer(system, v), directBlocked: () => blocked(v.bind),
+      events: {
+        frame: (f) => conversation.onFrame(f),
+        message: (m) => {
+          if (m.t === "setup") return setup.fromPhone(m);
+          conversation.onPhone(m);
+          // after the settings that end what is sent to a phone that joins
+          if (m.t === "hello") setup.hello(m.protocol);
+        },
+        joined: () => {
+          setup.joined();
+          conversation.onPhoneJoined();
+        },
+        gone: () => conversation.onPhoneGone(),
+        lost: () => {
+          console.error("voice: lost the livekit room; exiting for a restart");
+          lost(EXIT_ROOM_LOST);
+        },
+      },
     });
-    cleanup.add("pairing server", () => pairing.stop());
-    const mint = async () => {
-      const t = new AccessToken(keys.apiKey, keys.apiSecret, { identity: `voice-${Date.now().toString(36)}`, ttl: "1h" });
-      t.addGrant({ roomJoin: true, room: v.room, canPublish: true, canSubscribe: true, canPublishData: true });
-      return t.toJwt();
-    };
-    const room = new Room({ url: v.livekitUrl, token: mint });
-    cleanup.add("room", () => room.close());
+    cleanup.add("connection to the phone", () => connection.stop());
 
     const conversation = new VoiceConversation({
-      stt: worker, tts: worker, speaker: room.speaker, phone: room.phone, agent: link, verbosity: v.verbosity,
+      stt: worker, tts: worker, speaker: connection.speaker, phone: connection.phone, agent: link, verbosity: v.verbosity,
       model: config.agent.model, effort: config.agent.effort, turnPrefix: `o-${Date.now().toString(36)}`,
       phoneLog: new PhoneLog({ path: join(homeDir(), "phone.log") }),
       approvalTimeoutMs: /^\d+$/.test(process.env.TALKATIVE_APPROVAL_TIMEOUT_MS ?? "") ? Number(process.env.TALKATIVE_APPROVAL_TIMEOUT_MS) : undefined,
     });
-    link.onMessage((m) => conversation.onAgent(m));
-    link.onConnection((up) => conversation.onAgentConnection(up));
-    room.onFrame((f) => conversation.onFrame(f));
-    room.onPhone((m) => conversation.onPhone(m));
-    room.onPhoneJoined(() => conversation.onPhoneJoined());
-    room.onPhoneGone(() => conversation.onPhoneGone());
-    room.onLost(() => {
-      console.error("voice: lost the livekit room; exiting for a restart");
-      lost(EXIT_ROOM_LOST);
+    const setup = new SetupSettings({
+      phone: connection.phone, agent: link, speech: worker, saveSpeech: setSpeech, connection,
+      version: () => ({ version: VERSION, newer: waitingVersion() }),
+    });
+    link.onMessage((m) => (m.t === "setup" ? setup.fromAgent(m) : conversation.onAgent(m)));
+    link.onConnection((up) => {
+      const { restarting } = setup;
+      setup.agentLink(up);
+      conversation.onAgentConnection(up, restarting);
     });
 
     await link.start();
-    await pairing.start(); // writes the code file through onCode
+    await connection.open(); // writes the code file
     await worker.start();
-    await room.join();
-    console.log(`voice: ready. pairing code: ${pairing.code}`);
-    console.log(`voice: pair at http://${v.bind}:${pairing.port}/pair, link on ws://${v.bind}:${link.port}`);
+    await setup.look();
+    await connection.start();
+    const linked = `link on ws://${v.bind}:${link.port}`;
+    if (connection.way instanceof DirectWay) {
+      const { code, port } = connection.way.pairs;
+      console.log(`voice: ready. pairing code: ${code}`);
+      console.log(`voice: pair at http://${v.bind}:${port}/pair, ${linked}`);
+    } else {
+      console.log("voice: ready. The phone comes by a relay; `talkative pair` shows a code");
+      console.log(`voice: ${linked}`);
+    }
   });
 }

@@ -1,5 +1,6 @@
 """Speech-to-text engine adapters: faster-whisper and sherpa-onnx (Parakeet, Moonshine)."""
 
+import importlib.util
 import os
 from collections.abc import Callable
 from pathlib import Path
@@ -29,6 +30,8 @@ class ModelMissing(Exception):
 class SttEngine(Protocol):
     name: str
 
+    def installed(self) -> bool: ...
+
     def load(self) -> None: ...
 
     def transcribe(self, audio: np.ndarray, prompt: str | None) -> str: ...
@@ -46,6 +49,15 @@ class WhisperEngine:
         self.size = size
         self.device = "unloaded"
         self._model = None
+
+    def installed(self) -> bool:
+        """The package and the model are both here: `load()` would fetch a model that is not."""
+        if importlib.util.find_spec("faster_whisper") is None:
+            return False
+        from huggingface_hub import try_to_load_from_cache
+
+        found = try_to_load_from_cache(f"Systran/faster-whisper-{self.size}", "model.bin", cache_dir=str(WHISPER_ROOT))
+        return isinstance(found, str)
 
     def _build(self, device: str, compute_type: str, local_only: bool):
         from faster_whisper import WhisperModel
@@ -108,6 +120,9 @@ class SherpaEngine:
         self.device = "cpu"
         self._rec = None
 
+    def installed(self) -> bool:
+        return all((self.dir / filename).is_file() for filename in self.required)
+
     def load(self) -> None:
         if not self.dir.is_dir():
             raise ModelMissing(self.dir)
@@ -163,3 +178,8 @@ ENGINES: dict[str, Callable[[], SttEngine]] = {
         "moonshine-base", "sherpa-onnx-moonshine-base-en-int8", _moonshine(4),
         MOONSHINE_FILES),
 }
+
+
+def installed() -> list[str]:
+    """The engines that `load()` finds here without downloading anything."""
+    return [name for name, make in ENGINES.items() if make().installed()]

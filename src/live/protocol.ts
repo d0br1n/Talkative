@@ -12,6 +12,8 @@ export const MAX_BATCH_BYTES = 1_048_576;
 const PREFIX = "live-";
 /** Whether this session is one in a terminal, not T3 Code's. */
 export const isLive = (id: string): boolean => id.startsWith(PREFIX);
+/** The harness in a session's id: `codex`. */
+export const harnessIn = (id: string): string => id.slice(PREFIX.length).split("-")[0]!;
 
 export const STEPS = ["run", "edit", "read", "find", "search", "other"] as const;
 /** What a tool does, whatever its harness calls it. */

@@ -290,6 +290,11 @@ export class Codex {
     this.sessions.clear();
   }
 
+  /** There is a daemon that we do not understand. */
+  get unknown(): boolean {
+    return this.refused !== "" && this.refused === this.which;
+  }
+
   // ---- the daemon ----
 
   private async look(): Promise<void> {

@@ -39,6 +39,8 @@ def _handle(req: dict, stt, tts) -> dict:
         samples, rate = tts.synth(req["text"])
         pcm = np.clip(np.asarray(samples, dtype=np.float32) * 32767.0, -32768, 32767).astype("<i2")
         return {"pcm": base64.b64encode(pcm.tobytes()).decode(), "rate": int(rate)}
+    if op == "engines":  # what the owner can choose from
+        return {"stt": stt_mod.installed(), "tts": tts_mod.installed()}
     raise ValueError(f"unknown op {op!r}")
 
 

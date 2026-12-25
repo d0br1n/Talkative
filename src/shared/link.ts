@@ -27,6 +27,22 @@ export interface SessionInfo {
   followed: boolean;
 }
 
+/** A harness on the agent side's computer, and how its sessions in terminals are linked. */
+export interface HarnessInfo {
+  /** As in the ids of its sessions: `codex`. */
+  id: string;
+  name: string;
+  /** Off: its sessions are not listed. */
+  on: boolean;
+  /** How many of its sessions are open and linked now. */
+  sessions: number;
+  /** What is still missing before one can be, in words for the owner. */
+  step?: string;
+}
+
+/** One harness switched on or off. */
+export interface HarnessSwitch { id: string; on: boolean }
+
 export type AgentToVoice =
   | { t: "hello"; version: number; secret: string }
   /**
@@ -64,7 +80,14 @@ export type AgentToVoice =
   /** A followed session that is not focused ended its work. `text` is its last message, unfiltered. It is sent until the voice has it: `id` tells a repeat. */
   | { t: "sessionEvent"; id: string; session: string; kind: "finished" | "failed"; text: string }
   /** One line for the owner, spoken and shown. `refused`: the id of the `newSession` that cannot be made, and why. */
-  | { t: "notice"; text: string; refused?: string };
+  | { t: "notice"; text: string; refused?: string }
+  /**
+   * What the owner can set on this side, as it is in force. Sent on every welcome and on every change. An agent side
+   * from before it never sends it, and a voice from before it drops it.
+   * `id`: the last `setup` that was asked for, also after the restart it caused; `error`: why that was not done.
+   * `note`: what the owner should know about `terminals`; `fixed`: it cannot be switched now.
+   */
+  | { t: "setup"; terminals: boolean; harnesses: HarnessInfo[]; note?: string; fixed?: boolean; id?: string; error?: string };
 
 export type VoiceToAgent =
   | { t: "welcome"; version: number }
@@ -85,7 +108,9 @@ export type VoiceToAgent =
    */
   | { t: "newSession"; id: string; project?: string; harness?: string }
   /** The voice has it whole: `<turnId>/<block>` or `event/<id>`. What it does not have when the link drops is sent again. */
-  | { t: "got"; what: string };
+  | { t: "got"; what: string }
+  /** Set this on the agent side. It saves it in its own config, applies it, and answers with a `setup` of this id. */
+  | { t: "setup"; id: string; terminals?: boolean; harnesses?: HarnessSwitch[] };
 
 export class LinkError extends Error {
   constructor(message: string) {
@@ -101,6 +126,9 @@ const EFFORT = ["default", "low", "medium", "high"] as const;
 export const SESSION: FieldSpec = {
   id: "string", title: "string", project: "string", harness: "string", state: SESSION_STATES, followed: "boolean",
 };
+
+export const HARNESS: FieldSpec = { id: "string", name: "string", on: "boolean", sessions: "number", "step?": "string" };
+export const HARNESS_SWITCH: FieldSpec = { id: "string", on: "boolean" };
 
 const AGENT_TO_VOICE: Record<AgentToVoice["t"], FieldSpec> = {
   hello: { version: "number", secret: "string" },
@@ -123,6 +151,7 @@ const AGENT_TO_VOICE: Record<AgentToVoice["t"], FieldSpec> = {
   questionDone: { id: "string" },
   sessionEvent: { id: "string", session: "string", kind: ["finished", "failed"], text: "string" },
   notice: { text: "string", "refused?": "string" },
+  setup: { terminals: "boolean", harnesses: { each: HARNESS }, "note?": "string", "fixed?": "boolean", "id?": "string", "error?": "string" },
 };
 
 const VOICE_TO_AGENT: Record<VoiceToAgent["t"], FieldSpec> = {
@@ -135,6 +164,7 @@ const VOICE_TO_AGENT: Record<VoiceToAgent["t"], FieldSpec> = {
   focus: { id: "string" },
   newSession: { id: "string", "project?": "string", "harness?": "string" },
   got: { what: "string" },
+  setup: { id: "string", "terminals?": "boolean", "harnesses?": { each: HARNESS_SWITCH } },
 };
 
 const fail = (msg: string): never => {

@@ -5,6 +5,8 @@ import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { atDesk, Codex, modeOf } from "../../src/live/codex";
+import type { AgentToVoice } from "../../src/shared/link";
+import { openConnector, type LiveSide } from "../../src/t3/setup";
 import { agentSide, cleanUp, cleanups, scratch, until } from "./helpers";
 
 afterEach(cleanUp);
@@ -434,3 +436,39 @@ test("it leaves the list with its terminal, or when the daemon does not come bac
   d.stop();
   await until(() => a.last("sessions").sessions.length === 0);
 });
+
+test("Codex turned off is left alone, and joined again once it is on", async () => {
+  const home = scratch();
+  const d = daemon(home);
+  // a terminal is connected too: with nobody there, no session is open
+  const terminal = new WebSocket(`ws+unix://${join(home, "real.sock")}`);
+  cleanups.push(() => terminal.close());
+  const was = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = home;
+  cleanups.push(() => { if (was === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = was; });
+  const out: AgentToVoice[] = [];
+  let live!: LiveSide;
+  let opened = 0;
+  const c = openConnector({ live: { port: 0, off: ["codex"] } }, {
+    tokenPath: "", statePath: join(home, "state"), livePath: join(home, "live.json"), emit: (m) => out.push(m), onLive: (l) => (live = l), onOpen: () => opened++,
+  });
+  cleanups.push(() => c.stop());
+  c.start();
+  await Bun.sleep(100);
+  expect(d.got).toEqual([]);
+  const listed = () => out.findLast((m) => m.t === "sessions")?.sessions.map((s) => s.id);
+
+  live.leaveOut([]);
+  await until(() => listed()?.join() === ID, 8_000);
+  expect(live.open()).toEqual([{ id: "codex", name: "Codex" }]);
+  expect(opened).toBe(1);
+  live.leaveOut(["codex"]);
+  expect(listed()).toEqual([]);
+  expect(live.open()).toEqual([]);
+  const calls = d.got.length;
+  await Bun.sleep(2_200); // it would have looked again by now
+  expect(d.got).toHaveLength(calls);
+  live.leaveOut([]);
+  await until(() => listed()?.join() === ID, 8_000);
+  expect(live.unknown("codex")).toBe(false);
+}, 20_000);
