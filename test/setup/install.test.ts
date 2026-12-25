@@ -45,12 +45,21 @@ const older = () => {
 };
 const version = () => readFileSync(join(talkative, "app", ".version"), "utf8");
 
+/** What was fetched: a look at whether a release exists is not. */
+const downloads = () => readFileSync(join(home, "curl.log"), "utf8").trim().split("\n").filter((l) => !l.startsWith("-sIL"));
+
 test("installs into the one folder, and a second run downloads nothing", () => {
   expect(install()).toMatchObject({ code: 0, err: "" });
   expect(readdirSync(talkative).sort()).toEqual(["app", "bin"]);
   expect(existsSync(join(home, ".bun"))).toBe(false);
   expect(install().code).toBe(0);
-  expect(readFileSync(join(home, "curl.log"), "utf8").trim().split("\n").length).toBe(1);
+  expect(downloads()).toEqual([expect.stringContaining("/archive/refs/tags/v")]);
+});
+
+test("a version that has no release yet comes from the main branch", () => {
+  program(join(bin, "curl"), `echo "$@" >>"${home}/curl.log"\ncase "$1" in -sIL) printf 404; exit 0 ;; esac\nwhile [ "$1" != -o ]; do shift; done\ncat "${home}/app.tar.gz" >"$2"`);
+  expect(install().code).toBe(0);
+  expect(downloads()).toEqual([expect.stringContaining("/archive/refs/heads/main.tar.gz")]);
 });
 
 test("the launcher takes nothing from the folder it is run in", () => {

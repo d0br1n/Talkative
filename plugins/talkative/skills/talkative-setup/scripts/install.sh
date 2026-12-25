@@ -99,7 +99,10 @@ else
   app=$HOME_DIR/app
   if [ "$(cat "$app/.version" 2>/dev/null || true)" != "$VERSION" ]; then
     say "Getting Talkative $VERSION"
-    fetch "$REPO/archive/refs/tags/v$VERSION.tar.gz" - "$tmp/app.tar.gz"
+    # before its release, a version is what is on the main branch
+    ref=tags/v$VERSION
+    [ "$(curl -sIL -o /dev/null -w '%{http_code}' --proto =https --connect-timeout 20 "$REPO/archive/refs/$ref.tar.gz")" != 404 ] || ref=heads/main
+    fetch "$REPO/archive/refs/$ref.tar.gz" - "$tmp/app.tar.gz"
     mkdir "$tmp/app"
     tar -xzf "$tmp/app.tar.gz" -C "$tmp/app" --strip-components 1
     # it is finished before it takes the place of the old one
