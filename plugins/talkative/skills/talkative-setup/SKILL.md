@@ -21,7 +21,7 @@ Take the user from what they have now to talking with their agents. One program 
 
 Run `~/.talkative/bin/talkative doctor --json`. If that file does not exist, tell the user what is about to happen and ask:
 
-> Talkative goes into `~/.talkative`: about 680 MB, with the speech models. Your voice is processed on this computer and is not sent to a speech service. Nothing starts, and nothing outside that folder changes, until you say so.
+> Talkative goes into `~/.talkative`: about 800 MB, with the speech models. Your voice is processed on this computer and is not sent to a speech service. Nothing starts, and nothing outside that folder changes, until you say so.
 
 Then run `sh scripts/install.sh` by its full path, and `doctor --json` again. The same script updates an older version.
 

@@ -115,11 +115,13 @@ else
     mv "$tmp/app" "$app"
   fi
 fi
-[ -d "$app/node_modules" ] || (cd "$app" && "$BIN/bun" install --frozen-lockfile --silent)
+[ -d "$app/node_modules" ] || (cd "$app" && BUN_INSTALL_CACHE_DIR="$tmp/cache" "$BIN/bun" install --frozen-lockfile --silent)
 
 # it is run in the owner's projects: nothing in the folder it is run in may set it up, or add code to it
 cat >"$tmp/talkative" <<EOF
 #!/bin/sh
+# Bun would keep its cache in ~/.bun
+export BUN_RUNTIME_TRANSPILER_CACHE_PATH="$HOME_DIR/cache"
 exec "$BIN/bun" --no-env-file --config=/dev/null "$app/src/main.ts" "\$@"
 EOF
 chmod 755 "$tmp/talkative"

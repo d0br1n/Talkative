@@ -32,7 +32,7 @@ function command(sys: Sys, s: Service): string[] {
 
 /** A service does not see what the owner's shell sets: these say where things are. */
 const env = (sys: Sys): Record<string, string> => ({
-  PATH: path(sys), ...(process.env.TALKATIVE_HOME ? { TALKATIVE_HOME: homeDir() } : {}),
+  PATH: path(sys), BUN_RUNTIME_TRANSPILER_CACHE_PATH: join(homeDir(), "cache"), ...(process.env.TALKATIVE_HOME ? { TALKATIVE_HOME: homeDir() } : {}),
   ...Object.fromEntries(["CODEX_HOME", "TALKATIVE_CLAUDE"].flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : []))),
 });
 
