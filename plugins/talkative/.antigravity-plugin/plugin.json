@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "talkative",
   "displayName": "Talkative",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Hold spoken conversations with your coding agents from your iPhone, with speech that runs on your own machine",
   "author": { "name": "d0br1n" },
   "homepage": "https://github.com/d0br1n/Talkative",

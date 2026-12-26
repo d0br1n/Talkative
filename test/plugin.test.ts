@@ -21,6 +21,8 @@ test("every manifest gives the same name, version, description and licence, and 
   const all = MANIFESTS.map((f) => JSON.parse(readFileSync(f, "utf8")));
   for (const key of ["name", "version", "description", "license"]) expect(new Set(all.map((m) => m[key])).size).toBe(1);
   expect(text("plugins/talkative/skills/talkative-setup/scripts/install.sh")).toContain(`\nVERSION=${all[0].version}\n`);
+  // a release is made of the app's version, and the installer gets the one of the plugin's
+  expect(text("ios/project.yml")).toContain(`\n    MARKETING_VERSION: "${all[0].version}"\n`);
 });
 
 test("every marketplace points at the plugin", () => {
