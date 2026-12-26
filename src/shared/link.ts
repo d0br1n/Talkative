@@ -107,6 +107,8 @@ export type VoiceToAgent =
    * makes up its `id`, a UUID: only a focus on that id confirms it, and only a notice that names it refuses it.
    */
   | { t: "newSession"; id: string; project?: string; harness?: string }
+  /** Look which harnesses are ready now: the owner is about to choose one. When that changed, a `sessions` says so. */
+  | { t: "harnesses" }
   /** The voice has it whole: `<turnId>/<block>` or `event/<id>`. What it does not have when the link drops is sent again. */
   | { t: "got"; what: string }
   /** Set this on the agent side. It saves it in its own config, applies it, and answers with a `setup` of this id. */
@@ -163,6 +165,7 @@ const VOICE_TO_AGENT: Record<VoiceToAgent["t"], FieldSpec> = {
   decide: { id: "string", allow: "boolean" },
   focus: { id: "string" },
   newSession: { id: "string", "project?": "string", "harness?": "string" },
+  harnesses: {},
   got: { what: "string" },
   setup: { id: "string", "terminals?": "boolean", "harnesses?": { each: HARNESS_SWITCH } },
 };

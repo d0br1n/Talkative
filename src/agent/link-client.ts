@@ -12,6 +12,8 @@ export interface AgentHost {
   /** Only with sessions. */
   focus?(id: string): void;
   newSession?(id: string, project?: string, harness?: string): void;
+  /** Look which harnesses are ready. */
+  harnesses?(): void;
   /** The voice has this whole (see `got` on the link). */
   got?(what: string): void;
   /** The voice is gone: what is said now reaches nobody. `resend` ends it. */
@@ -178,6 +180,7 @@ export function connectAgent(host: AgentHost, client: LinkClient, onSetup: (m: E
       case "focus": return host.focus?.(m.id);
       case "got": return host.got?.(m.what);
       case "newSession": return host.newSession?.(m.id, m.project, m.harness);
+      case "harnesses": return host.harnesses?.();
       case "setup": return onSetup(m);
     }
   });

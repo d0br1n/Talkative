@@ -17,6 +17,9 @@ export const SWITCH_TIMEOUT_MS = 10_000;
 /** Sent to the phone when a session it picked cannot be focused. */
 export const FOCUS_NOT_SENT = "Not connected to the agent; the session wasn't changed.";
 
+/** Room for the names a new session can have, in characters: the whole list of sessions goes in one message with them. */
+const NAMES_CAP = 20_000;
+
 /** What the owner knew when they began to say something. */
 export interface Moment {
   /** the last question they had heard: their words can be its answer */
@@ -139,6 +142,12 @@ export class SessionMode {
     if (byPhone) this.moves++;
     const id = crypto.randomUUID();
     this.change({ t: "newSession", id, ...(project !== undefined && { project }), ...(harness !== undefined && { harness }) }, id, true);
+  }
+
+  /** The phone started one. */
+  started(place: Place): void {
+    if (!this.on) return this.o.phone({ t: "error", text: LINES.newSessionFailed });
+    this.newSession(place, true);
   }
 
   /** The phone picked a session. */
@@ -413,10 +422,17 @@ export class SessionMode {
 
   private tellPhone(force = false): void {
     if (!this.on || this.o.protocol() < 2) return;
-    const m: ToPhone = { t: "sessions", sessions: [...this.sessions.list], focus: this.sessions.focus };
+    const { list, focus, projects, harnesses } = this.sessions;
+    const m: ToPhone = { t: "sessions", sessions: [...list], focus, projects: within(NAMES_CAP, projects), harnesses: [...harnesses] };
     const same = JSON.stringify(m);
     if (!force && same === this.lastToPhone) return;
     this.lastToPhone = same;
     this.o.phone(m);
   }
+}
+
+/** As many of these, from the first, as fit in `cap` characters. */
+function within(cap: number, names: readonly string[]): string[] {
+  let left = cap;
+  return names.filter((n) => (left -= n.length) >= 0);
 }

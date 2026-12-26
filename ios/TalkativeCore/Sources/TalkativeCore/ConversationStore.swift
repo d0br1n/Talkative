@@ -209,6 +209,9 @@ public struct ConversationState: Equatable {
     public var expiredIds: [String] = []
     /// Every session, best first; empty in the single-Claude mode.
     public var sessions: [SessionInfo] = []
+    /// What a new session can be started in and with; empty when the computer did not say.
+    public internal(set) var projects: [String] = []
+    public internal(set) var harnesses: [String] = []
     /// The id of the session the owner is talking to.
     public var focus: String?
     /// The transcript has the heading of the session in `focus`.
@@ -311,13 +314,15 @@ public func reduce(_ state: inout ConversationState, _ action: StoreAction) {
             state.add(.error(ConversationState.notSent))
             state.unsent += 1
             state.wish = SettingsWish()
-        case .command, .said, .focus:
+        case .command, .said, .focus, .newSession:
             state.add(.error(ConversationState.notSent))
             state.unsent += 1
         case .setup(let id, _): state.computer.unsent(id: id)
         // the greeting of the next connect carries the microphone and the audio
         case .mic, .audio, .hello, .log:
             break
+        // the list stays as it is
+        case .harnesses: break
         }
     case .setupOver(let id): state.computer.over(id: id)
     case .expire(let now):
@@ -375,8 +380,10 @@ private func receive(_ state: inout ConversationState, _ m: ToPhone) {
         state.settings = settings
         state.wish.confirm(settings)
         replayed(&state)
-    case .sessions(let list, let focus):
+    case .sessions(let list, let focus, let projects, let harnesses):
         state.sessions = list
+        state.projects = projects ?? []
+        state.harnesses = harnesses ?? []
         state.listed = true
         renameHeadings(&state)
         if focus != state.focus {
@@ -460,6 +467,8 @@ private func replayed(_ state: inout ConversationState) {
     state.entries += gone.map { .gone(summary: $0.summary) }
     if unlisted {
         state.sessions = []
+        state.projects = []
+        state.harnesses = []
         state.focus = nil
         state.focusHeaded = false
     }

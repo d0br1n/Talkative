@@ -7,10 +7,13 @@ export class FakeT3 {
   answers: Record<string, (payload: any) => unknown> = { "server.getConfig": () => ({ providers: [], settings: {} }) };
   /** the first item of each stream, by method */
   first: Record<string, (payload: any) => unknown> = {
+    subscribeServerConfig: () => ({ version: 1, type: "snapshot", config: this.answers["server.getConfig"]!({}) }),
     "orchestration.subscribeShell": () => ({ kind: "snapshot", snapshot: { projects: [], threads: [] } }),
     "orchestration.subscribeThread": () => ({ kind: "snapshot", projection: {} }),
   };
   requests: { tag: string; payload: any }[] = [];
+  /** of the last request */
+  lastId = "";
   acks = 0;
   interrupts = 0;
   sockets = 0;
@@ -52,6 +55,7 @@ export class FakeT3 {
     if (m._tag === "Interrupt") { this.interrupts++; this.streams.delete(m.requestId); }
     if (m._tag !== "Request") return;
     this.requests.push({ tag: m.tag, payload: m.payload });
+    this.lastId = m.id;
     if (this.mute.has(m.tag)) return;
     const first = this.first[m.tag];
     try {

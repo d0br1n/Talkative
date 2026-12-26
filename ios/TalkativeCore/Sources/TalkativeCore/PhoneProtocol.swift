@@ -61,8 +61,9 @@ public enum ToPhone: Equatable {
     case approvalDone(id: String, allow: Bool, by: DecidedBy)
     /// Without `mode` there is none to choose. `nextMode` is the owner's choice, in force once the agent has finished.
     case settings(verbosity: Verbosity, model: String, effort: Effort, mode: AgentMode? = nil, nextMode: ModeChoice? = nil)
-    /// Every session and the id of the focused one.
-    case sessions([SessionInfo], focus: String?)
+    /// Every session and the id of the focused one. `projects` and `harnesses` are what a `newSession` can name; an
+    /// older voice side does not send them.
+    case sessions([SessionInfo], focus: String?, projects: [String]? = nil, harnesses: [String]? = nil)
     /// The computer's own settings, the ones in force. With an `id` it answers the phone's `setup` of that id, and
     /// `error` says why it was not done, or not all of it.
     case setup(ComputerSetup, id: String? = nil, error: String? = nil)
@@ -82,6 +83,10 @@ public enum FromPhone: Equatable {
     case command(PhoneCommand)
     case log(level: LogLevel, text: String)
     case focus(id: String)
+    /// Goes on in a new session, which starts with the owner's next words. Only by the names that came with the sessions.
+    case newSession(project: String?, harness: String?)
+    /// The owner is about to choose one: the computer looks which harnesses are ready now.
+    case harnesses
     /// Changes what is in it. With nothing in it, it asks how things are.
     case setup(id: String, SetupChange)
 }
@@ -115,7 +120,8 @@ public enum PhoneCodec {
         case "approvalDone":
             return .approvalDone(id: try r.string("id"), allow: try r.bool("allow"), by: try r.enumValue("by"))
         case "sessions":
-            return .sessions(try r.list("sessions").map(session), focus: try r.nullableString("focus"))
+            return .sessions(try r.list("sessions").map(session), focus: try r.nullableString("focus"),
+                             projects: try r.optional("projects", r.strings), harnesses: try r.optional("harnesses", r.strings))
         case "setup":
             return .setup(try setup(r), id: try r.optional("id", r.string), error: try r.optional("error", r.string))
         case "move":
@@ -163,6 +169,8 @@ public enum PhoneCodec {
         case "command": return .command(try r.enumValue("name"))
         case "log": return .log(level: try r.enumValue("level"), text: try r.string("text"))
         case "focus": return .focus(id: try r.string("id"))
+        case "newSession": return .newSession(project: try r.optional("project", r.string), harness: try r.optional("harness", r.string))
+        case "harnesses": return .harnesses
         case "setup":
             let access = try [r.optional("relayAddress", r.string), r.optional("relayKey", r.string), r.optional("relaySecret", r.string)].compactMap { $0 }
             return .setup(id: try r.string("id"), SetupChange(
@@ -192,6 +200,11 @@ public enum PhoneCodec {
         case .command(let c): o = ["t": "command", "name": c.rawValue]
         case .log(let l, let text): o = ["t": "log", "level": l.rawValue, "text": text]
         case .focus(let id): o = ["t": "focus", "id": id]
+        case .newSession(let project, let harness):
+            o = ["t": "newSession"]
+            if let project { o["project"] = project }
+            if let harness { o["harness"] = harness }
+        case .harnesses: o = ["t": "harnesses"]
         case .setup(let id, let c):
             o = ["t": "setup", "id": id]
             if let v = c.voice { o["voice"] = v }
@@ -228,12 +241,14 @@ public enum PhoneCodec {
             o = ["t": "settings", "verbosity": v.rawValue, "model": m, "effort": e.rawValue]
             if let mode { o["mode"] = mode.rawValue }
             if let nextMode { o["nextMode"] = nextMode.rawValue }
-        case .sessions(let list, let focus):
+        case .sessions(let list, let focus, let projects, let harnesses):
             let sessions: [[String: Any]] = list.map {
                 ["id": $0.id, "title": $0.title, "project": $0.project, "harness": $0.harness,
                  "state": $0.state.rawValue, "followed": $0.followed]
             }
             o = ["t": "sessions", "sessions": sessions, "focus": focus ?? NSNull()]
+            if let projects { o["projects"] = projects }
+            if let harnesses { o["harnesses"] = harnesses }
         case .setup(let s, let id, let error):
             func engines(_ list: [Engine]) -> [[String: Any]] { list.map { ["id": $0.id, "name": $0.name] } }
             o = ["t": "setup", "voice": s.voice, "voices": engines(s.voices), "speech": s.speech, "speeches": engines(s.speeches),
@@ -338,6 +353,14 @@ private struct Reader {
         return try items.map {
             guard let o = $0 as? [String: Any] else { throw PhoneProtocolError("\(type): bad field \(k)") }
             return Reader(type: type, obj: o)
+        }
+    }
+
+    func strings(_ k: String) throws -> [String] {
+        guard let items = try value(k) as? [Any] else { throw PhoneProtocolError("\(type): bad field \(k)") }
+        return try items.map {
+            guard let s = $0 as? String else { throw PhoneProtocolError("\(type): bad field \(k)") }
+            return s
         }
     }
 

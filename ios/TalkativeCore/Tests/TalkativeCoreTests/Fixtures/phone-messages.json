@@ -21,6 +21,8 @@
     "{\"t\":\"sessions\",\"sessions\":[{\"id\":\"s0\",\"title\":\"Fix the \\\"needsApproval\\\" café\",\"project\":\"talkative\",\"harness\":\"Codex\",\"state\":\"needsApproval\",\"followed\":true},{\"id\":\"s1\",\"title\":\"Fix the \\\"needsAnswer\\\" café\",\"project\":\"talkative\",\"harness\":\"Claude\",\"state\":\"needsAnswer\",\"followed\":false},{\"id\":\"s2\",\"title\":\"Fix the \\\"working\\\" café\",\"project\":\"talkative\",\"harness\":\"Claude\",\"state\":\"working\",\"followed\":true},{\"id\":\"s3\",\"title\":\"Fix the \\\"failed\\\" café\",\"project\":\"talkative\",\"harness\":\"Claude\",\"state\":\"failed\",\"followed\":false},{\"id\":\"s4\",\"title\":\"Fix the \\\"idle\\\" café\",\"project\":\"talkative\",\"harness\":\"Claude\",\"state\":\"idle\",\"followed\":true}],\"focus\":\"s0\"}",
     "{\"t\":\"sessions\",\"sessions\":[{\"id\":\"s1\",\"title\":\"Fix the \\\"needsAnswer\\\" café\",\"project\":\"talkative\",\"harness\":\"Claude\",\"state\":\"needsAnswer\",\"followed\":false}],\"focus\":null}",
     "{\"t\":\"sessions\",\"sessions\":[],\"focus\":null}",
+    "{\"t\":\"sessions\",\"sessions\":[{\"id\":\"s0\",\"title\":\"Fix the \\\"needsApproval\\\" café\",\"project\":\"talkative\",\"harness\":\"Codex\",\"state\":\"needsApproval\",\"followed\":true}],\"focus\":\"s0\",\"projects\":[\"talkative\",\"café\"],\"harnesses\":[\"Claude\",\"Codex\"]}",
+    "{\"t\":\"sessions\",\"sessions\":[],\"focus\":null,\"projects\":[],\"harnesses\":[]}",
     "{\"t\":\"approval\",\"id\":\"p\",\"tool\":\"Run\",\"summary\":\"Run: git commit -m \\\"�\",\"detail\":\"�\",\"session\":\"�\"}",
     "{\"t\":\"sessions\",\"sessions\":[{\"id\":\"s4\",\"title\":\"Ship it �\",\"project\":\"talkative\",\"harness\":\"Claude\",\"state\":\"idle\",\"followed\":true}],\"focus\":null}"
   ],
@@ -40,7 +42,11 @@
     "{\"t\":\"command\",\"name\":\"quiet\"}",
     "{\"t\":\"log\",\"level\":\"info\",\"text\":\"connected\"}",
     "{\"t\":\"log\",\"level\":\"error\",\"text\":\"mic failed\"}",
-    "{\"t\":\"focus\",\"id\":\"s1\"}"
+    "{\"t\":\"focus\",\"id\":\"s1\"}",
+    "{\"t\":\"newSession\"}",
+    "{\"t\":\"newSession\",\"project\":\"café\",\"harness\":\"Codex\"}",
+    "{\"t\":\"newSession\",\"harness\":\"Claude\"}",
+    "{\"t\":\"harnesses\"}"
   ],
   "bad": [
     {
@@ -138,6 +144,26 @@
     {
       "dir": "toPhone",
       "json": "{\"t\":\"sessions\",\"sessions\":[{\"id\":\"s4\",\"title\":\"Fix the \\\"idle\\\" café\",\"project\":\"talkative\",\"harness\":\"Claude\",\"state\":5,\"followed\":true}],\"focus\":null}"
+    },
+    {
+      "dir": "toPhone",
+      "json": "{\"t\":\"sessions\",\"sessions\":[],\"focus\":null,\"projects\":\"shop\"}"
+    },
+    {
+      "dir": "toPhone",
+      "json": "{\"t\":\"sessions\",\"sessions\":[],\"focus\":null,\"harnesses\":[\"Claude\",5]}"
+    },
+    {
+      "dir": "toPhone",
+      "json": "{\"t\":\"sessions\",\"sessions\":[],\"focus\":null,\"harnesses\":null}"
+    },
+    {
+      "dir": "fromPhone",
+      "json": "{\"t\":\"newSession\",\"project\":5}"
+    },
+    {
+      "dir": "fromPhone",
+      "json": "{\"t\":\"newSession\",\"harness\":null}"
     },
     {
       "dir": "fromPhone",

@@ -1,19 +1,19 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { checkUrl, T3Client, type T3Down } from "../../src/t3/client";
-import type { ShellItem, ThreadItem } from "../../src/t3/wire";
+import type { ShellItem, T3Config, ThreadItem } from "../../src/t3/wire";
 import { until } from "../agent/helpers";
 import { FakeT3 } from "./fake-t3";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const c of cleanups.splice(0)) c(); });
 
-function make(o: { token?: string; before?: (t3: FakeT3) => void; times?: object } = {}) {
+function make(o: { token?: string; before?: (t3: FakeT3) => void; times?: object; onConfig?: (c: T3Config) => void } = {}) {
   const t3 = new FakeT3();
   o.before?.(t3);
   const log = { ups: 0, downs: [] as T3Down[], shell: [] as ShellItem[] };
   const client = new T3Client({
     url: t3.url, token: () => o.token ?? "good", backoff: () => 5, times: o.times,
-    onUp: () => log.ups++, onDown: (why) => log.downs.push(why), onConfig: () => {}, onShell: (i) => log.shell.push(i),
+    onUp: () => log.ups++, onDown: (why) => log.downs.push(why), onConfig: o.onConfig ?? (() => {}), onShell: (i) => log.shell.push(i),
   });
   cleanups.push(() => { client.stop(); t3.stop(); });
   client.start();
@@ -25,7 +25,8 @@ test("comes up after the config and a shell snapshot, and acknowledges every chu
   await until(() => log.ups === 1);
   expect(log.shell[0]).toEqual({ kind: "snapshot", projects: [], threads: [] });
   t3.push("orchestration.subscribeShell", { kind: "project.removed", projectId: "p" });
-  await until(() => t3.acks === 2);
+  // the third is the config's
+  await until(() => t3.acks === 3 && log.shell.length === 2);
   expect(log.shell[1]).toEqual({ kind: "projectGone", id: "p" });
 });
 
@@ -122,4 +123,94 @@ test("a proxy in the environment never sees the token", async () => {
   });
   expect((await new Response(p.stdout).text()).trim()).toBe("connected");
   expect(seen).toEqual([]);
+});
+
+test("what changes in T3 Code's agents and settings is told as it happens, and the rest is kept", async () => {
+  const configs: T3Config[] = [];
+  const provider = (instanceId: string, status: string) => ({ instanceId, driver: instanceId, displayName: instanceId, enabled: true, status, models: [{ slug: `${instanceId}-1`, aliases: [] }] });
+  const { t3, log } = make({
+    before: (t) => (t.answers["server.getConfig"] = () => ({ providers: [provider("claude", "ready"), provider("codex", "error")], settings: { responseStreamingMode: "turn" } })),
+    onConfig: (c) => configs.push(c),
+  });
+  await until(() => log.ups === 1);
+  const ready = () => configs.at(-1)!.providers.filter((p) => p.ready).map((p) => p.name);
+  expect(ready()).toEqual(["claude"]);
+  t3.push("subscribeServerConfig", { version: 1, type: "providerStatuses", payload: { providers: [provider("claude", "ready"), provider("codex", "ready")] } });
+  await until(() => ready().length === 2);
+  expect(configs.at(-1)!.holdsText).toBe(true);
+  t3.push("subscribeServerConfig", { version: 1, type: "settingsUpdated", payload: { settings: { responseStreamingMode: "token" } } });
+  await until(() => !configs.at(-1)!.holdsText);
+  expect(ready()).toEqual(["claude", "codex"]);
+  // of another kind, or not as we know it
+  const before = configs.length;
+  t3.push("subscribeServerConfig", { version: 1, type: "keybindingsUpdated", payload: { keybindings: [] } });
+  t3.push("subscribeServerConfig", { version: 1, type: "providerStatuses", payload: {} });
+  t3.push("subscribeServerConfig", null);
+  t3.push("orchestration.subscribeShell", { kind: "project.removed", projectId: "p" });
+  await until(() => log.shell.length === 2);
+  expect(configs).toHaveLength(before);
+  expect(log.downs).toEqual([]);
+});
+
+test("a T3 Code that does not tell of changes is used as before", async () => {
+  const errors = spyOn(console, "error").mockImplementation(() => {});
+  cleanups.push(() => errors.mockRestore());
+  const { t3, client, log } = make({ before: (t) => (t.first.subscribeServerConfig = () => { throw new Error("no such method"); }) });
+  await until(() => log.ups === 1);
+  await until(() => errors.mock.calls.length === 1);
+  expect(errors.mock.calls[0]![0]).toContain("won't tell when its agents change");
+  await client.refreshConfig();
+  expect(t3.sent("server.getConfig")).toHaveLength(2);
+  expect(log.downs).toEqual([]);
+});
+
+test("it looks for agents one time at a time, and a T3 Code that cannot is left as it is", async () => {
+  const configs: T3Config[] = [];
+  const { t3, client, log } = make({ onConfig: (c) => configs.push(c) });
+  await until(() => log.ups === 1);
+  t3.mute.add("server.refreshProviders");
+  void client.recheck();
+  void client.recheck();
+  await until(() => t3.sent("server.refreshProviders").length > 0);
+  await Bun.sleep(20);
+  expect(t3.sent("server.refreshProviders")).toHaveLength(1);
+  t3.mute.clear();
+  t3.answers["server.refreshProviders"] = () => { throw new Error("no such method"); };
+  t3.drop();
+  await until(() => log.ups === 2);
+  const before = configs.length;
+  await client.recheck();
+  expect(t3.sent("server.refreshProviders")).toHaveLength(2);
+  expect(configs).toHaveLength(before);
+  t3.answers["server.refreshProviders"] = () => ({ providers: [{ instanceId: "codex", driver: "codex", displayName: "Codex", enabled: true, status: "ready", models: [] }] });
+  await client.recheck();
+  expect(configs.at(-1)!.providers.map((p) => [p.name, p.ready])).toEqual([["Codex", true]]);
+});
+
+test("the config is the newest one told: by the first message of the stream, not by a late answer, and again after a drop", async () => {
+  const configs: T3Config[] = [];
+  const answer = (codex: string) => ({ providers: [{ instanceId: "codex", driver: "codex", displayName: "Codex", enabled: true, status: codex, models: [] }], settings: {} });
+  const { t3, client, log } = make({
+    before: (t) => {
+      t.answers["server.getConfig"] = () => answer("error");
+      t.first.subscribeServerConfig = () => ({ version: 1, type: "snapshot", config: answer("ready") });
+    },
+    onConfig: (c) => configs.push(c),
+  });
+  const ready = () => configs.at(-1)?.providers[0]?.ready;
+  await until(() => log.ups === 1 && ready() === true);
+  // an answer that was put together before the change
+  t3.mute.add("server.getConfig");
+  const refreshed = client.refreshConfig();
+  await until(() => t3.sent("server.getConfig").length === 2);
+  t3.push("subscribeServerConfig", { version: 1, type: "providerStatuses", payload: answer("ready") });
+  await until(() => configs.length === 3);
+  t3.raw({ _tag: "Exit", requestId: t3.lastId, exit: { _tag: "Success", value: answer("error") } });
+  await refreshed;
+  expect(ready()).toBe(true);
+  t3.mute.clear();
+  t3.drop();
+  await until(() => log.ups === 2 && ready() === true);
+  t3.push("subscribeServerConfig", { version: 1, type: "providerStatuses", payload: answer("error") });
+  await until(() => ready() === false);
 });

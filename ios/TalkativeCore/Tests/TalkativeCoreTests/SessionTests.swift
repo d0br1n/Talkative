@@ -90,4 +90,86 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(try PhoneCodec.decodeToPhone(Data(json.utf8)),
                        .settings(verbosity: .normal, model: "opus", effort: .high, mode: .other("read-only"), nextMode: nil))
     }
+
+    // MARK: - A new session
+
+    private func choosing(_ projects: [String]?, _ harnesses: [String]?, at project: String = "shop", with harness: String = "Claude", focus: String? = "a") -> ConversationState {
+        var s = ConversationState(connection: .connected)
+        reduce(&s, .received(.sessions([SessionInfo(id: "a", title: "A", project: project, harness: harness, state: .idle, followed: true)],
+                                       focus: focus, projects: projects, harnesses: harnesses)))
+        return s
+    }
+
+    func testANewSessionStartsOutLikeTheOneTheOwnerIsTalkingTo() {
+        let s = choosing(["blog", "shop"], ["Codex", "Claude"])
+        XCTAssertEqual(NewSession(s)?.message, .newSession(project: "shop", harness: "Claude"))
+        XCTAssertEqual(NewSession(s, project: "blog")?.message, .newSession(project: "blog", harness: "Claude"))
+        XCTAssertEqual(NewSession(s, project: "blog", harness: "Codex")?.message, .newSession(project: "blog", harness: "Codex"))
+        XCTAssertEqual(NewSession(s)?.projects, ["blog", "shop"])
+        XCTAssertEqual(NewSession(s)?.harnesses, ["Codex", "Claude"])
+    }
+
+    func testAPickThatIsGoneIsNotReplacedByAnother() {
+        let s = choosing(["shop"], ["Claude"])
+        let noAgent = NewSession(s, project: "shop", harness: "Codex")
+        XCTAssertNil(noAgent?.message)
+        XCTAssertNil(noAgent?.harness)
+        XCTAssertEqual(noAgent?.missing, "Choose an agent")
+        let noProject = NewSession(s, project: "blog", harness: "Claude")
+        XCTAssertNil(noProject?.message)
+        XCTAssertEqual(noProject?.missing, "Choose a project")
+        XCTAssertNil(NewSession(s, project: "shop", harness: "Claude")?.missing)
+        // and it is chosen again once it is back
+        XCTAssertEqual(NewSession(choosing(["shop"], ["Claude", "Codex"]), project: "shop", harness: "Codex")?.message, .newSession(project: "shop", harness: "Codex"))
+    }
+
+    func testWhatIsPickedDoesNotFollowTheFocus() {
+        let s = choosing(["blog", "shop"], ["Claude", "Codex"], at: "shop", with: "Codex")
+        let open = NewSession(s)
+        var after = s
+        reduce(&after, .received(.sessions([], focus: nil, projects: ["blog", "shop"], harnesses: ["Claude", "Codex"])))
+        XCTAssertEqual(NewSession(after, project: open?.project, harness: open?.harness)?.message, .newSession(project: "shop", harness: "Codex"))
+    }
+
+    func testAProjectIsNotGuessedButTheOnlyOneIsTaken() {
+        let several = choosing(["blog", "shop"], ["Codex", "Claude"], focus: nil)
+        XCTAssertNil(NewSession(several)?.project)
+        XCTAssertNil(NewSession(several)?.message)
+        XCTAssertEqual(NewSession(several)?.harness, "Codex")
+        XCTAssertEqual(NewSession(several, project: "blog")?.message, .newSession(project: "blog", harness: "Codex"))
+        XCTAssertEqual(NewSession(choosing(["blog"], ["Codex"], focus: nil))?.message, .newSession(project: "blog", harness: "Codex"))
+    }
+
+    func testFromASessionInATerminal() {
+        // its folder is no project of T3 Code's, and its harness has its full name
+        let s = choosing(["blog", "shop"], ["Codex", "Claude"], at: "scripts", with: "Claude Code")
+        XCTAssertNil(NewSession(s)?.project)
+        XCTAssertEqual(NewSession(s)?.harness, "Claude")
+        XCTAssertEqual(NewSession(choosing(["blog"], ["Codex", "Claude"], at: "blog", with: "Qwen Code"))?.message, .newSession(project: "blog", harness: "Codex"))
+        XCTAssertEqual(NewSession(choosing(["blog"], ["Codex", "Pi"], at: "blog", with: "Pilot"))?.harness, "Codex", "only whole words")
+    }
+
+    func testNothingToChooseFromAnOlderComputerOrWithoutAgents() {
+        XCTAssertNil(NewSession(choosing(nil, nil)))
+        XCTAssertNil(NewSession(choosing(["shop"], [])))
+        XCTAssertNil(NewSession(choosing([], ["Claude"])))
+        XCTAssertNil(NewSession(ConversationState()))
+    }
+
+    func testAnOlderVoiceSideThatTakesOverLeavesNothingToChoose() {
+        var s = choosing(["shop"], ["Claude"])
+        XCTAssertNotNil(NewSession(s))
+        reduce(&s, .received(.sessions([], focus: nil)))
+        XCTAssertNil(NewSession(s))
+    }
+
+    func testAStartThatDidNotLeaveThePhoneSaysSoAndALookDoesNot() {
+        var s = choosing(["shop"], ["Claude"])
+        let before = s
+        reduce(&s, .unsent(.harnesses))
+        XCTAssertEqual(s, before)
+        reduce(&s, .unsent(.newSession(project: "shop", harness: "Claude")))
+        XCTAssertEqual(s.entries.last, .error(ConversationState.notSent))
+        XCTAssertEqual(s.unsent, before.unsent + 1)
+    }
 }

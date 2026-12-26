@@ -1,5 +1,5 @@
 import { openRpc, RpcError, RpcLostError, type Rpc, type RpcTimes } from "./rpc";
-import { toConfig, toProjection, toShellItem, toThreadItem, type ModelSelection, type ShellItem, type T3Config, type T3Projection, type ThreadItem } from "./wire";
+import { configChange, toConfig, toProjection, toShellItem, toThreadItem, type ModelSelection, type ShellItem, type T3Config, type T3Projection, type ThreadItem } from "./wire";
 
 export const T3_PROTOCOL = 2;
 /** The releases the live check passed on. Others are used with one warning. */
@@ -100,6 +100,11 @@ export class T3Client {
   private readonly watches = new Set<Watch>();
   private readonly waiting = new Set<() => void>();
   private warned = false;
+  private rechecking = false;
+  /** the config as T3 Code sent it: what it sends on a change is only a part of it */
+  private config: { providers?: unknown; settings?: unknown } = {};
+  /** how often it changed */
+  private told = 0;
 
   constructor(private readonly o: T3ClientOptions) {}
 
@@ -137,9 +142,36 @@ export class T3Client {
     return toProjection(await this.rpc.request("orchestration.getThreadProjection", { threadId }));
   }
 
-  /** Read the providers again: one may have been installed or signed in since the connection. */
+  /** Read the providers again, for a T3 Code that does not tell of a change. */
   async refreshConfig(): Promise<void> {
-    if (this.rpc) this.o.onConfig(toConfig(await this.rpc.request("server.getConfig", {})));
+    if (!this.rpc) return;
+    const { told } = this;
+    const config = await this.rpc.request("server.getConfig", {});
+    // T3 Code can take seconds for the answer, and what it told meanwhile is newer
+    if (told === this.told) this.configured(config);
+  }
+
+  /**
+   * Have T3 Code look which of its agents are ready. By itself it does so only now and then, so one that was just
+   * installed could stay unknown. It starts each of them for that, which takes seconds: what it finds is told as a change.
+   */
+  async recheck(): Promise<void> {
+    if (!this.rpc || this.rechecking) return;
+    this.rechecking = true;
+    try {
+      const change = configChange({ type: "providerStatuses", payload: await this.rpc.request("server.refreshProviders", {}) });
+      if (change) this.configured(change);
+    } catch {
+      // it takes longer than an answer may, or does not know how: the list stays as it is until T3 Code tells
+    } finally {
+      this.rechecking = false;
+    }
+  }
+
+  private configured(c: { providers?: unknown; settings?: unknown } | undefined): void {
+    this.told++;
+    this.config = { providers: c?.providers ?? this.config.providers, settings: c?.settings ?? this.config.settings };
+    this.o.onConfig(toConfig(this.config));
   }
 
   /**
@@ -205,12 +237,22 @@ export class T3Client {
     this.rpc = rpc;
     rpc.onClose(() => this.lost(rpc, "unreachable", "the connection to T3 Code closed"));
     try {
-      this.o.onConfig(toConfig(await rpc.request("server.getConfig", {})));
+      this.configured(await rpc.request("server.getConfig", {}));
     } catch (e) {
       if (e instanceof RpcError) this.lost(rpc, "refused", `T3 Code: ${e.message}`);
       return rpc.close();
     }
     if (this.rpc !== rpc) return;
+    // an agent that is installed, signed in or switched on later can be chosen at once
+    rpc.stream("subscribeServerConfig", {}, {
+      value: (v) => {
+        const change = this.rpc === rpc ? configChange(v) : null;
+        if (change) this.configured(change);
+      },
+      end: (e) => {
+        if (e instanceof RpcError) console.error(`agent: T3 Code won't tell when its agents change: ${e.message}`);
+      },
+    });
     rpc.stream("orchestration.subscribeShell", {}, {
       value: (v) => {
         const item = this.rpc === rpc ? toShellItem(v) : null;

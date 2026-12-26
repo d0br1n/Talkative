@@ -39,6 +39,32 @@ struct SwitchRow: View {
     }
 }
 
+/// One of several, all in sight: the chosen one has the tick.
+struct ChoiceRow: View {
+    let title: String
+    let chosen: Bool
+    let choose: () -> Void
+    @Environment(\.tokens) private var tokens
+
+    var body: some View {
+        Button(action: choose) {
+            HStack(spacing: 12) {
+                Text(verbatim: title)
+                    .foregroundStyle(tokens.text)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                RowMark(kind: chosen ? .chosen : .none)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(minHeight: 52)
+        }
+        .buttonStyle(RowStyle())
+        .accessibilityLabel(Text(verbatim: title))
+        .accessibilityAddTraits(chosen ? [.isSelected] : [])
+    }
+}
+
 /// The words of a row that does something.
 struct RowLabel: View {
     let title: String
@@ -95,8 +121,10 @@ struct MenuRow: View {
     let choose: (String) -> Void
     @Environment(\.tokens) private var tokens
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
+        let isLarge = textSize.isAccessibilitySize
         let name = options.first { $0.id == selection }?.name ?? selection
         Menu {
             Picker(title, selection: Binding(get: { selection }, set: { if $0 != selection { choose($0) } })) {
@@ -104,15 +132,24 @@ struct MenuRow: View {
             }
         } label: {
             HStack(spacing: 8) {
-                Text(verbatim: title)
-                    .foregroundStyle(tokens.text)
-                Spacer(minLength: 4)
-                Text(verbatim: name)
-                    .foregroundStyle(tokens.muted)
-                    .lineLimit(1)
+                // the largest text has no room for both on one line
+                let words = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 8))
+                words {
+                    Text(verbatim: title)
+                        .foregroundStyle(tokens.text)
+                    if !isLarge { Spacer(minLength: 4) }
+                    // names can differ only at their end
+                    Text(verbatim: name)
+                        .foregroundStyle(tokens.muted)
+                        .lineLimit(isLarge ? 2 : 1)
+                        .truncationMode(.middle)
+                        .multilineTextAlignment(.leading)
+                }
+                if isLarge { Spacer(minLength: 0) }
                 if saving { Spinner(label: "Saving") } else if options.count > 1 { RowIcon("chevron.up.chevron.down") }
             }
             .padding(.horizontal, 16)
+            .padding(.vertical, isLarge ? 10 : 0)
             .frame(minHeight: 52)
             .contentShape(Rectangle())
             .opacity(isEnabled || options.count < 2 ? 1 : 0.5)

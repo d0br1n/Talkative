@@ -29,7 +29,7 @@ print(max(found)[1])' "$1"
 }
 
 shoot() { # <label> <device type> <appearance> <situations...>
-  local label="$1" type="$2" look="$3" id
+  local label="$1" type="$2" look="$3" id size
   shift 3
   id="$(xcrun simctl create "talkative-$label-$look" "$type" "$runtime")"
   xcrun simctl boot "$id"
@@ -37,8 +37,11 @@ shoot() { # <label> <device type> <appearance> <situations...>
   xcrun simctl ui "$id" appearance "$look"
   xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100
   xcrun simctl install "$id" "$app"
-  for s in "$@"; do
-    xcrun simctl launch --terminate-running-process "$id" "$app_id" -demo "$s" >/dev/null
+  for s in "$@"; do # "new@largest": in the largest text size
+    size=large
+    case "$s" in *@largest) size=accessibility-extra-extra-extra-large ;; esac
+    xcrun simctl ui "$id" content_size "$size"
+    xcrun simctl launch --terminate-running-process "$id" "$app_id" -demo "${s%@*}" >/dev/null
     sleep 4
     xcrun simctl io "$id" screenshot "$out/$label-$look-$s.png" >/dev/null
   done
@@ -47,9 +50,9 @@ shoot() { # <label> <device type> <appearance> <situations...>
 
 take() { # <set>
   case "$1" in
-    big-dark) shoot big "$(device ' Pro$')" dark empty working speaking approval two approving muted stopping typing code down settings sessions pair computer relay offer ;;
-    small-dark) shoot small "$(device 'SE .3rd')" dark approval two typing asked settings sessions pair working computer relay offer ;;
-    big-light) shoot big "$(device ' Pro$')" light working approval muted settings sessions pair code computer relay offer ;;
+    big-dark) shoot big "$(device ' Pro$')" dark empty working speaking approval two approving muted stopping typing code down settings sessions pair computer relay offer new alone started ;;
+    small-dark) shoot small "$(device 'SE .3rd')" dark approval two typing asked settings sessions pair working computer relay offer new unsure new@largest ;;
+    big-light) shoot big "$(device ' Pro$')" light working approval muted settings sessions pair code computer relay offer new ;;
   esac
 }
 if [ -n "$only" ]; then take "$only"; else for set in big-dark small-dark big-light; do take "$set"; done; fi

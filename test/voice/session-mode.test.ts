@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type { AgentToVoice } from "../../src/shared/link.js";
+import { encodePhone } from "../../src/shared/phone.js";
 import { ASK_NOT_SENT, MUTED, SETTINGS_NOT_SENT } from "../../src/voice/conversation.js";
 import { LINES } from "../../src/voice/lines.js";
 import { FOCUS_NOT_SENT } from "../../src/voice/session-mode.js";
@@ -40,7 +41,7 @@ describe("the mode", () => {
     r.conv.onPhone({ t: "said", text: "what's running" });
     expect(r.agent.of("turn")).toHaveLength(2);
     // the phone is left with no session, not with a stale one
-    expect(r.phone.last("sessions")).toEqual({ t: "sessions", sessions: [], focus: null });
+    expect(r.phone.last("sessions")).toEqual({ t: "sessions", sessions: [], focus: null, projects: [], harnesses: [] });
   });
 
   test("an ordinary utterance goes to the focused session", async () => {
@@ -317,6 +318,70 @@ describe("a new session", () => {
     r.conv.onPhone({ t: "command", name: "new conversation" });
     expect(r.agent.sent).toEqual([{ t: "newSession", id: expect.any(String) }, { t: "newSession", id: expect.any(String) }]);
     expect(new Set(r.agent.of("newSession").map((m) => m.id)).size).toBe(2);
+  });
+  test("the phone is told what a new one can name, and again when that changes", async () => {
+    const r = await on();
+    r.sessions("login", [LOGIN]);
+    expect(r.phone.last("sessions")).toEqual({ t: "sessions", sessions: [LOGIN], focus: "login", projects: ["shop", "docs"], harnesses: ["Claude", "Codex"] });
+    r.phone.got = [];
+    r.sessions("login", [LOGIN]);
+    expect(r.phone.of("sessions")).toEqual([]);
+    r.agentSays({ t: "sessions", sessions: [LOGIN], focus: "login", projects: ["shop", "docs"], harnesses: ["Claude", "Codex", "OpenCode"] });
+    expect(r.phone.of("sessions").map((m) => m.harnesses)).toEqual([["Claude", "Codex", "OpenCode"]]);
+  });
+  test("more projects than one message holds are left out, and the sessions still arrive", async () => {
+    const r = await on();
+    const projects = Array.from({ length: 2000 }, (_, i) => `project number ${i} with quite a long name`);
+    r.agentSays({ t: "sessions", sessions: LIST, focus: "login", projects, harnesses: ["Claude"] });
+    const m = r.phone.last("sessions")!;
+    expect(m.sessions).toHaveLength(3);
+    expect(m.projects!.length).toBeGreaterThan(300);
+    expect(m.projects).toEqual(projects.slice(0, m.projects!.length));
+    expect(() => encodePhone(m)).not.toThrow();
+  });
+  test("the phone chooses where: it goes to the agent side as it was named", async () => {
+    const r = await on();
+    r.conv.onPhone({ t: "newSession", project: "docs", harness: "Codex" });
+    expect(r.agent.sent).toEqual([{ t: "newSession", id: expect.stringMatching(/^[0-9a-f-]{36}$/), project: "docs", harness: "Codex" }]);
+    r.said("write a changelog");
+    r.sessions(asked(r), [draft(asked(r), { project: "docs", harness: "Codex" }), ...LIST]);
+    expect(await r.news()).toEqual(["You're talking to a new session, on Codex, in docs."]);
+    expect(r.agent.of("turn").map((m) => [m.session, m.text])).toEqual([[asked(r), "write a changelog"]]);
+  });
+  test("the phone's choice is refused by name: the owner stays where they were, and hears why", async () => {
+    const r = await on();
+    r.conv.onPhone({ t: "newSession", project: "docs", harness: "Codex" });
+    r.agentSays({ t: "notice", text: "Codex isn't ready in T3 Code.", refused: asked(r) });
+    expect(await r.news()).toEqual(["Codex isn't ready in T3 Code.", ON_LOGIN]);
+    expect(r.phone.last("sessions")!.focus).toBe("login");
+  });
+  test("with reading aloud off, the phone shows why it was refused", async () => {
+    const r = await on();
+    r.conv.onPhone({ t: "audio", on: false });
+    r.phone.got = [];
+    r.conv.onPhone({ t: "newSession", harness: "Codex" });
+    r.agentSays({ t: "notice", text: "Codex isn't ready in T3 Code.", refused: asked(r) });
+    await settle();
+    expect(r.phone.of("narration").map((m) => m.text).join(" ")).toContain("Codex isn't ready in T3 Code.");
+  });
+  test("a choice made while the agent side is away is refused aloud, and nothing is sent later", async () => {
+    const r = await on();
+    r.conv.onAgentConnection(false);
+    await r.news();
+    r.agent.sent = [];
+    r.conv.onPhone({ t: "harnesses" });
+    r.conv.onPhone({ t: "newSession", project: "docs", harness: "Codex" });
+    expect(await r.news()).toEqual([LINES.notConnected]);
+    expect(r.agent.sent).toEqual([]);
+  });
+  test("a choice that comes when there are no sessions any more starts nothing over", async () => {
+    const r = await on();
+    r.agentSays({ t: "agent", state: "ready", backend: "claude" });
+    r.agent.sent = [];
+    r.phone.got = [];
+    r.conv.onPhone({ t: "newSession", project: "docs", harness: "Codex" });
+    expect(r.agent.sent).toEqual([]);
+    expect(r.phone.of("error")).toEqual([{ t: "error", text: LINES.newSessionFailed }]);
   });
   test("a project or harness it does not know, or cannot tell", async () => {
     const r = await on();
@@ -614,7 +679,7 @@ describe("the phone", () => {
     r.sessions("login");
     expect(r.phone.of("sessions")).toEqual([]);
     r.sessions("notes");
-    expect(r.phone.of("sessions")).toEqual([{ t: "sessions", sessions: LIST, focus: "notes" }]);
+    expect(r.phone.of("sessions")).toEqual([{ t: "sessions", sessions: LIST, focus: "notes", projects: ["shop", "docs"], harnesses: ["Claude", "Codex"] }]);
     r.phone.got = [];
     r.conv.onPhoneJoined();
     expect(r.phone.got.map((m) => m.t)).toEqual(["status", "sessions", "settings"]);
