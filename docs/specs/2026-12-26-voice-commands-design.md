@@ -36,7 +36,7 @@ A `say` goes the way the owner's words go, with every guard they have: it can an
 held while the focus moves, and it is refused, aloud, when the focus moved meanwhile, when a question was not heard
 yet or when the agent is away. A typed message is treated like a spoken one, as everywhere.
 
-A project or agent that is gone is asked for, as when it is spoken; a session that is gone gets "I can't find that
+For a project or agent that is gone the voice says so, by its name, and asks for another; a session that is gone gets "I can't find that
 session". Nothing is guessed. Without sessions (the single Claude), `new` and `switch` say that they could not.
 
 ### 3.1 The same words
@@ -90,8 +90,9 @@ It stays 3. A voice that has this sends `phrases`; an app that never gets one sh
 The phone makes up the id of a new one, so a save that is sent twice does not make two. Every save and drop is
 answered, also when it is refused: with its `request`, and `error` in words for the owner.
 
-`listen` with a phrase: the next utterance that **begins** after it goes back as `listened` and nowhere else: not to
-the agent, not into the transcript. It ends with that utterance, with a `listen` without a phrase, after 20 seconds, or
+`listen` with a phrase: the next utterance goes back as `listened` and nowhere else: not to the agent, not into the
+transcript. A recording that is open when it comes ends there, or right after the word it is in, and is for the agent.
+What is said again before the answer is there is for nobody. It ends with that utterance, with a `listen` without a phrase, after 20 seconds, or
 when the phone leaves. "Stop" still stops.
 
 ## 6. The app
@@ -105,7 +106,10 @@ The editor: **When you say**, with **Say it once** below it; **Talkative should*
 session, or switch to a session, each only when it can be chosen; then the text, the project and agent, or the session.
 Save says what is missing, waits for the computer, and stays open with the reason when it says no. Delete asks first.
 
-In the transcript, the text that was sent stands under the words that were said.
+A muted microphone goes on for "Say it once" and off again after it. A project, agent or session that is not in the
+list just now can be kept: it may be back tomorrow.
+
+In the transcript, the text stands under the words that were said, also when it was then refused aloud.
 
 ## 7. Security
 

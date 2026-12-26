@@ -12,6 +12,8 @@ struct CommandEditor: View {
     /// The last request to save or delete it.
     @State private var request: String?
     @State private var deleting = false
+    /// The keyboard is closing, before the request goes out.
+    @State private var closing = false
     /// The number of its last try-out: another's is none of its business.
     @State private var number: Int?
     @State private var confirmingDelete = false
@@ -116,7 +118,7 @@ struct CommandEditor: View {
     private var words: some View {
         let note = draft.note(model.state, tryOut)
         return SettingsSection("When you say", problem: note.isProblem ? note.text : nil, help: note.isProblem ? nil : note.text) {
-            TextField("", text: $draft.phrase, prompt: hint("Ship it"))
+            TextField("", text: $draft.phrase, prompt: hint("For example, ship it"))
                 .focused($field, equals: .phrase)
                 // it would put other words in place of the owner's
                 .autocorrectionDisabled()
@@ -127,7 +129,7 @@ struct CommandEditor: View {
                 .contentShape(Rectangle())
                 .onTapGesture { field = .phrase }
             RowLine()
-            SayOnceRow(isListening: tryOut?.isListening == true, tap: sayOnce)
+            SayOnceRow(isListening: tryOut?.isListening == true, isMuted: !model.state.mic, tap: sayOnce)
                 .disabled(!draft.hasWords || model.state.cannotTry != nil)
             ForEach(draft.heard, id: \.self) { words in
                 RowLine()
@@ -183,7 +185,7 @@ struct CommandEditor: View {
 
     private var text: some View {
         SettingsSection("Text for the agent", help: draft.lengthNote ?? "The agent you're talking to gets this instead of your words.") {
-            TextField("", text: $draft.text, prompt: hint("Run the tests, then commit and push."), axis: .vertical)
+            TextField("", text: $draft.text, prompt: hint("For example, run the tests, then commit and push."), axis: .vertical)
                 // more of it scrolls inside, so that the keyboard of a small phone leaves it in sight
                 .lineLimit(textSize.isAccessibilitySize ? 2...3 : 3...7)
                 .focused($field, equals: .text)
@@ -212,8 +214,8 @@ struct CommandEditor: View {
         return SettingsSection("Session", help: all.isEmpty ? "There are no sessions now." : nil) {
             ForEach(all) { s in
                 if s.id != all.first?.id { RowLine() }
-                ChoiceRow(title: s.title, detail: s.detail, chosen: s.id == draft.session && !s.isGone) { draft.choose(session: s) }
-                    .disabled(s.isGone)
+                ChoiceRow(title: s.title, detail: s.detail, chosen: s.id == draft.session && s.canChoose) { draft.choose(session: s) }
+                    .disabled(!s.canChoose)
             }
         }
         .sensoryFeedback(.selection, trigger: draft.session)
@@ -246,14 +248,21 @@ struct CommandEditor: View {
 
     // MARK: - Saving and leaving
 
-    private func send(deleting: Bool, _ message: (String) -> FromPhone?) {
-        let id = UUID().uuidString
-        guard !isBusy, let m = message(id) else { return }
+    private func send(deleting: Bool, _ message: @escaping (String) -> FromPhone?) {
+        guard !isBusy, !closing else { return }
+        closing = true
         model.endTryOut()
         field = nil
-        self.deleting = deleting
-        request = id
-        model.changeCommand(m, request: id)
+        // the keyboard puts its correction of the last word in as it closes: that belongs to what is saved
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        Task { @MainActor in
+            closing = false
+            let id = UUID().uuidString
+            guard let m = message(id) else { return }
+            self.deleting = deleting
+            request = id
+            model.changeCommand(m, request: id)
+        }
     }
 
     private func settle(_ now: VoiceCommands.Outcome?) {
@@ -284,6 +293,8 @@ struct CommandEditor: View {
 /// Starts to listen for the phrase, and stops it.
 private struct SayOnceRow: View {
     let isListening: Bool
+    /// The microphone goes on for it, and off again.
+    let isMuted: Bool
     let tap: () -> Void
     @Environment(\.tokens) private var tokens
     @Environment(\.isEnabled) private var isEnabled
@@ -291,7 +302,7 @@ private struct SayOnceRow: View {
     var body: some View {
         Button(action: tap) {
             HStack(spacing: 12) {
-                Text(verbatim: isListening ? "Listening…" : "Say it once")
+                Text(verbatim: isListening ? "Listening…" : title)
                     .foregroundStyle(tokens.accentText)
                     .contentTransition(.opacity)
                 Spacer(minLength: 0)
@@ -306,9 +317,11 @@ private struct SayOnceRow: View {
         }
         .buttonStyle(RowStyle())
         .animation(.easeOut(duration: 0.2), value: isListening)
-        .accessibilityLabel(isListening ? "Listening" : "Say it once")
+        .accessibilityLabel(Text(verbatim: isListening ? "Listening" : title))
         .accessibilityHint(isListening ? "Stops listening" : "Listens to what you say next")
     }
+
+    private var title: String { isMuted ? "Unmute and say it once" : "Say it once" }
 }
 
 /// Other words that count as the phrase, because the computer hears it so.
@@ -321,7 +334,7 @@ private struct HeardRow: View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: "“\(words)”")
-                Text(verbatim: "It was heard like this, so it works too")
+                Text(verbatim: "Also works")
                     .font(.footnote)
                     .foregroundStyle(tokens.muted)
             }

@@ -46,9 +46,12 @@ export class TryOuts {
     return this.under !== null;
   }
 
-  /** An utterance begins. */
+  /**
+   * An utterance begins. Until the phone has its answer no agent gets what is said, so one said again before that is
+   * for a copy: it answers nothing, and its end does not end the real one.
+   */
   begins(): void {
-    this.under = this.current?.open ? this.current : null;
+    this.under = this.current && (this.current.open ? this.current : { ...this.current });
   }
 
   /** The utterance under way is whole. Gives the try-out it is for; `answer` is owed once its words are known. */

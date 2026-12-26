@@ -67,6 +67,20 @@ describe("without sessions", () => {
     expect(r.agent.sent).toEqual([]);
     expect(r.phone.of("meant")).toEqual([]);
   });
+  test("with the agent away that is the reason, not the session", async () => {
+    for (const away of [[{ t: "agent", state: "unreachable", backend: "t3" }], [{ t: "agent", state: "crashed" }]] as AgentToVoice[][]) {
+      const r = alone();
+      r.agentSays(...away);
+      await settle();
+      const before = r.spoken().length;
+      for (const text of ["work mode", "back to the notes", "ship it"]) typed(r, text);
+      await settle();
+      const said = r.spoken().slice(before);
+      expect(said).toHaveLength(3);
+      expect(new Set(said).size).toBe(1);
+      expect(r.agent.sent).toEqual([]);
+    }
+  });
   test("its text is no command of the voice's, nor another of the owner's", () => {
     own.save(say("Wrap up", "stop"));
     own.save(say("Good night", "Ship it"));
@@ -140,11 +154,11 @@ describe("with sessions", () => {
     const r = await among();
     r.agentSays({ t: "sessions", sessions: LIST, focus: "login", projects: ["docs", "doc site"], harnesses: ["Codex", "Claude Code"] });
     r.said("work mode");
-    expect(await r.news()).toEqual(["I don't know that project. I know docs, and doc site."]);
+    expect(await r.news()).toEqual(["doc isn't available now. I know docs, and doc site."]);
     expect(r.agent.sent).toEqual([]);
     // the answer settles the project, and the agent is asked for next: "Code" fits "Claude Code", but is not it
     r.said("docs");
-    expect(await r.news()).toEqual(["I don't know that harness. I know Codex, and Claude Code."]);
+    expect(await r.news()).toEqual(["Code isn't available now. I know Codex, and Claude Code."]);
     expect(r.agent.sent).toEqual([]);
     r.said("Codex");
     expect(r.agent.sent).toEqual([{ t: "newSession", id: expect.any(String), project: "docs", harness: "Codex" }]);
@@ -377,6 +391,68 @@ describe("trying one out", () => {
     await r.utter("ship it");
     expect(r.phone.of("listened")).toEqual([{ t: "listened", phrase: "Ship it", text: "ship it", fits: false, problem: SAYS.taken("ship it", "Ship it") }]);
     expect(r.agent.of("turn")).toHaveLength(1);
+  });
+  test("a sound from just before does not take the phrase to the agent", async () => {
+    // the pause of the real one: a recording stays open that long after any sound
+    const ear = { endOfTurnPauseMs: 1500 };
+    const phrase = async (r: ReturnType<typeof rig>) => {
+      r.talk(600);
+      r.feed(silence, 1600);
+      await settle();
+    };
+    for (const make of [() => Promise.resolve(alone({ ear })), () => among({ ear })]) {
+      const soft = await make();
+      soft.feed(() => tone(0.015), 80);
+      soft.feed(silence, 100);
+      listen(soft, "Ship it", SHIP.id);
+      soft.stt.texts.push("Ship it.");
+      await phrase(soft);
+      only(soft, { text: "Ship it.", fits: true });
+
+      for (const quiet of [0, 60, 400]) {
+        const r = await make();
+        r.stt.texts.push("OK, let's see.", "Ship it.");
+        r.talk(400);
+        if (quiet) r.feed(silence, quiet);
+        listen(r, "Ship it", SHIP.id);
+        r.feed(silence, 300);
+        await phrase(r);
+        expect(texts(r)).toEqual(["OK, let's see."]);
+        expect(r.phone.of("listened")).toEqual([{ t: "listened", phrase: "Ship it", text: "Ship it.", fits: true }]);
+      }
+
+      const again = await make();
+      again.stt.texts.push("Shi", "Ship it.");
+      listen(again, "Ship it", SHIP.id);
+      again.talk(300);
+      again.conv.onPhone({ t: "listen" });
+      listen(again, "Ship it", SHIP.id);
+      again.feed(silence, 300);
+      await phrase(again);
+      only(again, { text: "Ship it.", fits: true });
+    }
+  });
+  test("said again before the answer is there: nobody gets it", async () => {
+    const r = await among();
+    const waiting: ((text: string) => void)[] = [];
+    r.stt.transcribe = () => new Promise((resolve) => waiting.push(resolve));
+    listen(r, "Ship it", SHIP.id);
+    r.talk(600);
+    r.pause();
+    await settle();
+    r.talk(600);
+    waiting[0]!("Ship it.");
+    await settle();
+    r.pause();
+    await settle();
+    waiting[1]!("Ship it.");
+    await settle();
+    only(r, { text: "Ship it.", fits: true });
+    r.stt.transcribe = () => Promise.resolve("run the tests");
+    r.talk(600);
+    r.pause();
+    await settle();
+    expect(texts(r)).toEqual(["run the tests"]);
   });
   test("stop still stops, and is reported; what only sounds like it does not", async () => {
     const r = await among();

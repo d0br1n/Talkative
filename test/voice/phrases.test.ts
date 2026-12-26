@@ -125,8 +125,7 @@ describe("what cannot be a phrase", () => {
   const refused = (text: string, why: string) => {
     const p = having();
     expect([text, p.save(say(text, "x"))]).toEqual([text, why]);
-    // what is heard is learnt once, so the reason may name it once
-    expect([text, p.save({ ...SHIP, heard: ["chip it", text] })]).toEqual([text, expect.stringContaining(why.replace(/^“.*?”/, ""))]);
+    expect([text, p.save({ ...SHIP, heard: ["chip it", text] })]).toEqual([text, why]);
     expect(p.own).toEqual([]);
   };
   test("no words, or too many", () => {
@@ -157,18 +156,19 @@ describe("what cannot be a phrase", () => {
     }
   });
   test("only ordinary answers and numbers", () => {
-    const all = ["yes", "Ok, do it.", "number two", "approve", "No, don't.", "the second one", "42", "go ahead", "yes yes yes", "Let's do that", "deny it"];
+    const all = ["yes", "Ok, do it.", "number two", "approve", "No, don't.", "the second one", "42", "go ahead", "yes yes yes", "Let's do that", "deny it",
+      "Alright", "All right.", "Nevermind", "Goodbye", "Of course", "Sounds good", "Got it", "Absolutely", "Hold on"];
     for (const text of all) {
       refused(text, SAYS.ordinary(text));
     }
     const p = having();
-    for (const text of ["Do the review", "Good morning", "Go deeper", "Plan two"]) expect([text, p.save(say(text, "x"))]).toEqual([text, undefined]);
+    for (const text of ["Do the review", "Good morning", "Go deeper", "Plan two", "Next", "Done", "Skip"]) expect([text, p.save(say(text, "x"))]).toEqual([text, undefined]);
   });
   test("the same words as another one, and what is heard for it", () => {
     const p = having({ ...SHIP, heard: ["chip it"] });
     for (const text of ["ship it", "Shipit!", "Ship it ship it", "chip it", "Chip it, chip"]) {
       expect([text, p.save(say(text, "x", { id: "other" }))]).toEqual([text, SAYS.taken(text, "Ship it")]);
-      expect(p.save(say("Work mode", "x", { heard: [text] }))).toContain("“Ship it”");
+      expect(p.save(say("Work mode", "x", { heard: [text] }))).toBe(SAYS.taken(text, "Ship it"));
     }
     expect(p.save(say("Go go", "x", { id: "go go" }))).toBe(SAYS.ordinary("Go go"));
     expect(p.save(say("Deploy deploy", "x"))).toBeUndefined();
@@ -322,9 +322,32 @@ describe("trying one out", () => {
     expect(tried("chip it", "Chip it", undefined, p).problem).toBe(SAYS.taken("chip it", "Ship it"));
   });
   test("what was heard more than once also runs when it is heard once", () => {
-    const p = having({ ...SHIP, heard: ["Chip it chip it chip"] });
+    const p = having();
+    const { text } = p.tryOut("Chip it chip it chip", "Ship it");
+    expect(p.save({ ...SHIP, heard: [text] })).toBeUndefined();
     expect(p.own[0]!.heard).toEqual(["chip it"]);
     for (const text of ["Chip it.", "chip it chip it"]) expect(p.match(text)?.id).toBe(SHIP.id);
+  });
+  test("a repetition is told from words that begin and end alike", () => {
+    for (const [heard, phrase, learnt] of [
+      ["Check the check.", "Check the checks", "Check the check."], ["Stab by stab.", "Step by step", "Stab by stab."],
+      ["Text the text. Text the text.", "Test the test", "text the text"], ["Chip it chip", "Ship it", "chip it"],
+    ] as const) {
+      const p = having();
+      expect(p.tryOut(heard, phrase)).toMatchObject({ text: learnt, fits: false });
+      expect(p.save(say(phrase, "x", { heard: [learnt] }))).toBeUndefined();
+      expect(p.match(heard)?.phrase).toBe(phrase);
+    }
+  });
+  test("a phrase that cannot be kept says so, whatever is heard", () => {
+    expect(tried("Guess.", "Yes")).toEqual({ text: "Guess.", fits: false, problem: SAYS.ordinary("Yes") });
+    expect(tried("Audio of.", "Audio off")).toEqual({ text: "Audio of.", fits: false, problem: SAYS.builtIn("Audio off") });
+    expect(tried("Work load.", "Work mode")).toEqual({ text: "Work load.", fits: false, problem: SAYS.taken("Work mode", "Work mode") });
+  });
+  test("a slash command of the harness is typed as it is", () => {
+    const p = having(say("Review", "x"));
+    expect(p.match("review")?.phrase).toBe("Review");
+    for (const text of ["/review", " /Review"]) expect(p.match(text)).toBeUndefined();
   });
   test("what is said to fit does run once it is kept", () => {
     const p = having();

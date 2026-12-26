@@ -325,8 +325,7 @@ export class VoiceConversation {
   /** Without sessions the owner's words are for the one agent, and none of their own commands can go to another. */
   private alone(text: string): void {
     const own = this.o.phrases?.match(text);
-    if (own?.does === "new") return this.say(LINES.newSessionFailed);
-    if (own?.does === "switch") return this.say(LINES.unknownSession);
+    if (own && own.does !== "say") return this.say(this.down() ?? (own.does === "new" ? LINES.newSessionFailed : LINES.unknownSession));
     if (own) this.o.phone.send({ t: "meant", text: own.text! });
     this.sendTurn(own?.text ?? text);
   }
@@ -746,7 +745,11 @@ export class VoiceConversation {
         return;
       case "listen":
         if (m.phrase === undefined) this.tryOuts.forget();
-        else if (this.o.phrases) this.tryOuts.listen(m.phrase, m.id);
+        else if (this.o.phrases) {
+          // a recording stays open for a while after any sound: the phrase must not become the end of it
+          this.ear.part();
+          this.tryOuts.listen(m.phrase, m.id);
+        }
         return;
     }
   }

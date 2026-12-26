@@ -60,14 +60,19 @@ public struct CommandDraft: Equatable, Identifiable {
     public mutating func forget(_ words: String) {
         learnt = heard.filter { $0 != words }
         learntFor = bare(phrase)
+        // it does not work any more
+        switch tried {
+        case .fits(let said)?, .learnt(let said)?: if bare(said) == bare(words) { tried = nil }
+        case .problem?, .nothing?, nil: break
+        }
     }
 
     /// Learns from what was heard when the owner said the phrase.
     public mutating func take(_ l: Listened) { tried = learn(l) }
 
     private mutating func learn(_ l: Listened) -> Tried {
-        if let problem = l.problem { return .problem(problem) }
         let said = l.text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)), key = bare(said)
+        if let problem = l.problem { return .problem(said, problem) }
         if key.isEmpty { return .nothing }
         func holds(_ list: [String]) -> Bool { list.contains { bare($0) == key } }
         // the computer goes by what is saved, and the owner may just have removed it here
@@ -82,7 +87,8 @@ public struct CommandDraft: Equatable, Identifiable {
     public func note(_ s: ConversationState, _ tryOut: TryOut?) -> (text: String, isProblem: Bool) {
         if let why = s.cannotTry { return (why, false) }
         if let line = tryOut?.line { return (line, false) }
-        return tried.map { ($0.line, $0.isProblem) } ?? ("Say it once, and your computer learns how it hears you.", false)
+        return tried.map { ($0.line, $0.isProblem) } ?? (s.mic ? "Say it once, and your computer learns how it hears you."
+            : "Your microphone is muted. It's only on while you say it.", false)
     }
 
     // MARK: - What it does
@@ -103,30 +109,35 @@ public struct CommandDraft: Equatable, Identifiable {
     /// The id of the first option in both menus.
     public static let same = ""
 
-    public func projects(_ s: ConversationState) -> [Engine] { CommandDraft.options(s.projects, project) }
-    public func harnesses(_ s: ConversationState) -> [Engine] { CommandDraft.options(s.harnesses, harness) }
+    public func projects(_ s: ConversationState) -> [Engine] { CommandDraft.options(s.projects, project, saved?.project) }
+    public func harnesses(_ s: ConversationState) -> [Engine] { CommandDraft.options(s.harnesses, harness, saved?.harness) }
 
-    private static func options(_ all: [String], _ chosen: String?) -> [Engine] {
+    /// One that is not listed may only be away for now: the one that is kept already can stay.
+    private static func options(_ all: [String], _ chosen: String?, _ saved: String?) -> [Engine] {
         var o = [Engine(id: same, name: "Same as the current session")] + all.map { Engine(id: $0, name: $0) }
-        if let chosen, !all.contains(chosen) { o.append(Engine(id: chosen, name: "\(chosen) (not available)")) }
+        for name in [chosen, saved] {
+            guard let name, !all.contains(name), !o.contains(where: { $0.id == name }) else { continue }
+            o.append(Engine(id: name, name: "\(name) (not in the list now)"))
+        }
         return o
     }
 
     public mutating func choose(project id: String) { project = id == CommandDraft.same ? nil : id }
     public mutating func choose(harness id: String) { harness = id == CommandDraft.same ? nil : id }
 
-    /// A session to choose, or one that was chosen and is gone.
+    /// A session to choose, or one that was chosen and is not listed now.
     public struct SessionChoice: Equatable, Identifiable {
         public let id, title, detail: String
-        public let isGone: Bool
+        /// The one that is kept already can stay, also while it is not listed: it may only be snoozed.
+        public let canChoose: Bool
     }
 
-    /// One that is gone comes first, and stays while the owner chooses another.
+    /// One that is not listed comes first, and stays while the owner chooses another.
     public func sessions(_ s: ConversationState) -> [SessionChoice] {
-        var all = s.sessions.map { SessionChoice(id: $0.id, title: $0.title, detail: $0.whereabouts, isGone: false) }
+        var all = s.sessions.map { SessionChoice(id: $0.id, title: $0.title, detail: $0.whereabouts, canChoose: true) }
         for (id, title) in [(session, title), (saved?.session, saved?.title)] {
             guard let id, !all.contains(where: { $0.id == id }) else { continue }
-            all.insert(SessionChoice(id: id, title: title ?? "A session", detail: "Not available any more", isGone: true), at: 0)
+            all.insert(SessionChoice(id: id, title: title ?? "A session", detail: "Not in the list now", canChoose: id == saved?.session), at: 0)
         }
         return all
     }
@@ -156,10 +167,10 @@ public struct CommandDraft: Equatable, Identifiable {
             if trimmed.isEmpty { return "Type what the agent should get" }
             return length > CommandDraft.maxText ? "The text is too long" : nil
         case .new:
-            if let project, !s.projects.contains(project) { return "Choose a project" }
-            if let harness, !s.harnesses.contains(harness) { return "Choose an agent" }
+            if let project, project != saved?.project, !s.projects.contains(project) { return "Choose a project" }
+            if let harness, harness != saved?.harness, !s.harnesses.contains(harness) { return "Choose an agent" }
             return nil
-        case .switch: return s.sessions.contains { $0.id == session } ? nil : "Choose a session"
+        case .switch: return sessions(s).contains { $0.id == session && $0.canChoose } ? nil : "Choose a session"
         case .other: return "Update the app to change it"
         }
     }
@@ -167,7 +178,7 @@ public struct CommandDraft: Equatable, Identifiable {
     /// What to send to keep it; nil while something is missing.
     public func message(_ s: ConversationState, request: String) -> FromPhone? {
         guard missing(s) == nil else { return nil }
-        let there = does == .switch ? s.sessions.first { $0.id == session } : nil
+        let there = does == .switch ? sessions(s).first { $0.id == session } : nil
         return .savePhrase(request: request, Phrase(
             id: id, phrase: words, heard: heard, does: does, text: does == .say ? trimmed : nil,
             project: does == .new ? project : nil, harness: does == .new ? harness : nil, session: there?.id, title: there?.title))
@@ -179,16 +190,19 @@ public enum Tried: Equatable {
     case fits(String)
     /// Heard as something else, which counts from now on.
     case learnt(String)
-    /// Why it cannot be a command, in the computer's words.
-    case problem(String)
+    /// What was heard, and why it cannot be a command, in the computer's words.
+    case problem(String, String)
     /// No words, or nothing was said in time.
     case nothing
 
     public var line: String {
         switch self {
         case .fits(let said): return "Heard “\(said)”. That works."
-        case .learnt(let said): return "Heard “\(said)”. That works now too."
-        case .problem(let why): return why
+        case .learnt(let said): return "Heard “\(said)”. That will work too once it's saved."
+        // someone may have gone on talking
+        case .problem(let said, let why):
+            let short = said.count > 60 ? String(said.prefix(60)) + "…" : said
+            return "Heard “\(short)”. \(why)"
         case .nothing: return "No words were heard. Try again."
         }
     }

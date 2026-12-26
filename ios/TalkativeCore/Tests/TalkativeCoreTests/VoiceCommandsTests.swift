@@ -150,9 +150,18 @@ final class VoiceCommandsTests: XCTestCase {
         XCTAssertEqual(after.tryOut?.phase, .interrupted)
     }
 
-    func testNothingCanBeTriedOutMutedOrAlone() {
+    /// A call, Siri, or a microphone that fails: the owner is told, also once it is on again.
+    func testATryOutEndsWhenTheMicrophoneGoesOff() {
+        let s = run([.sent(.listen(phrase: "Ship it")), .sent(.mic(on: false))], from: there)
+        XCTAssertEqual(s.tryOut?.phase, .interrupted)
+        XCTAssertEqual(CommandDraft().note(s, s.tryOut).text, "That was interrupted. Try again.")
+        XCTAssertEqual(run([.received(.listened(chip)), .sent(.mic(on: true))], from: s).tryOut?.phase, .interrupted)
+        let over = run([.sent(.listen(phrase: "Ship it")), .received(.listened(chip)), .sent(.mic(on: false))], from: there)
+        XCTAssertEqual(over.tryOut?.phase, .heard(chip), "it was muted for the time after")
+    }
+
+    func testNothingCanBeTriedOutAlone() {
         XCTAssertNil(there.cannotTry)
-        XCTAssertTrue(run([.sent(.mic(on: false))], from: there).cannotTry?.contains("muted") == true)
         XCTAssertTrue(run([.sent(.mic(on: false)), .connection(.left)], from: there).cannotTry?.contains("Not connected") == true)
     }
 }

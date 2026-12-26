@@ -108,6 +108,8 @@ private struct EntryRow: View, Equatable {
                         .font(.footnote)
                         .foregroundStyle(tokens.muted)
                         .lineLimit(3)
+                        // else it gives way first when the transcript just fits
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(.horizontal, 14)
@@ -117,7 +119,7 @@ private struct EntryRow: View, Equatable {
             .frame(maxWidth: .infinity, alignment: .trailing)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: "You: \(text)"))
-            .accessibilityValue(Text(verbatim: meant.map { "The agent got: \($0)" } ?? ""))
+            .accessibilityValue(Text(verbatim: meant.map { "It stands for: \($0)" } ?? ""))
         case .agent(let reply):
             AgentReply(segments: ReplyLayout.layout(reply))
         case .narration(let text):

@@ -103,10 +103,13 @@ function series(names: readonly string[], word: "and" | "or"): string {
   return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")}, ${word} ${names.at(-1)}`;
 }
 
-/** The project or harness of a new session: the ones the name fits, or, when it fits none, the ones there are. */
-export function whichLine(kind: "project" | "harness", fits: readonly string[], all: readonly string[]): string {
+/**
+ * The project or harness of a new session: the ones the name fits, or, when it fits none, the ones there are. `gone`:
+ * the owner did not say its name, a command of theirs has it.
+ */
+export function whichLine(kind: "project" | "harness", fits: readonly string[], all: readonly string[], gone = ""): string {
   const said = (names: readonly string[]) => names.slice(0, MAX_LISTED).map(sayable).filter(Boolean);
   if (fits.length) return `Which ${kind}: ${series(said(fits), "or")}?`;
   const known = said(all);
-  return `I don't know that ${kind}.${known.length ? ` I know ${series(known, "and")}.` : ""}`;
+  return `${sayable(gone) ? `${sayable(gone)} isn't available now.` : `I don't know that ${kind}.`}${known.length ? ` I know ${series(known, "and")}.` : ""}`;
 }

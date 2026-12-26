@@ -71,6 +71,8 @@ export class Ear {
   private bargeMs = 0;
   private bargeQuietMs = 0;
   private barged = false;
+  /** the open recording ends at its next short gap */
+  private parting = false;
   private carry = new Int16Array(0);
   private isSpeaking = false;
 
@@ -100,6 +102,13 @@ export class Ear {
     return this.recordingOpen && this.peak >= this.o.minSpeechPeak && this.quietMs >= this.o.bargeInGapMs;
   }
 
+  /** What is said next is an utterance of its own: an open recording ends now, or, in the middle of a word, right after it. */
+  part(): void {
+    if (!this.recordingOpen) return;
+    if (this.quietMs >= this.o.bargeInGapMs || this.peak < this.o.minSpeechPeak) return this.finish();
+    this.parting = true;
+  }
+
   /** One frame of 48 kHz mono Int16 from the phone. */
   push(frame48k: Int16Array): void {
     const joined = new Int16Array(this.carry.length + frame48k.length);
@@ -125,6 +134,7 @@ export class Ear {
     this.bargeMs = 0;
     this.bargeQuietMs = 0;
     this.barged = false;
+    this.parting = false;
     this.carry = new Int16Array(0);
   }
 
@@ -176,7 +186,7 @@ export class Ear {
     this.peak = Math.max(this.peak, heard);
     this.recordedMs += ms;
     this.quietMs = loud ? 0 : this.quietMs + ms;
-    if (this.quietMs < o.endOfTurnPauseMs && this.recordedMs < o.maxUtteranceMs) return;
+    if (this.quietMs < (this.parting ? o.bargeInGapMs : o.endOfTurnPauseMs) && this.recordedMs < o.maxUtteranceMs) return;
     this.finish();
   }
 
@@ -190,6 +200,7 @@ export class Ear {
     this.peak = 0;
     this.recordedMs = 0;
     this.barged = false;
+    this.parting = false;
     this.bargeMs = 0;
     this.bargeQuietMs = 0;
     // under the minimum peak this was noise, not a person

@@ -138,7 +138,7 @@ export class SessionMode {
       case "which": {
         const all = c.kind === "project" ? this.sessions.projects : this.sessions.harnesses;
         this.choice = { kind: c.kind, names: c.names.length ? c.names : all, place: c.place };
-        return this.astray(whichLine(c.kind, c.names, all));
+        return this.astray(whichLine(c.kind, c.names, all, c.place.exact ? c.place[c.kind] : undefined));
       }
     }
   }

@@ -73,30 +73,36 @@ final class CommandDraftTests: XCTestCase {
         XCTAssertEqual(d.kinds(ConversationState()), [.say, .new, .switch], "it was there when it was chosen")
     }
 
-    func testAProjectOrAgentThatIsGoneIsShownAndNotReplaced() {
+    func testAProjectOrAgentThatIsNotListedStaysAndIsNotReplaced() {
         var d = CommandDraft(Phrase(id: "a", phrase: "Work mode", does: .new, project: "Shop", harness: "Pi"))
         XCTAssertEqual(d.projects(state()).map(\.id), [CommandDraft.same, "Website", "Notes", "Shop"])
-        XCTAssertEqual(d.projects(state()).last?.name, "Shop (not available)")
-        XCTAssertEqual(d.missing(state()), "Choose a project")
+        XCTAssertEqual(d.projects(state()).last?.name, "Shop (not in the list now)")
+        d.phrase = "Work time"
+        XCTAssertEqual(sent(d), Phrase(id: "a", phrase: "Work time", does: .new, project: "Shop", harness: "Pi"), "it may only be away for now")
+        d.phrase = "Work mode"
         d.choose(project: "Notes")
-        XCTAssertEqual(d.projects(state()).map(\.name), ["Same as the current session", "Website", "Notes"])
-        XCTAssertEqual(d.missing(state()), "Choose an agent")
-        XCTAssertNil(sent(d))
+        XCTAssertEqual(d.projects(state()).last?.id, "Shop", "the way back")
+        XCTAssertEqual(d.missing(state(projects: ["Website"])), "Choose a project", "chosen here, and gone since")
+        d.choose(harness: "Codex")
+        XCTAssertEqual(d.missing(state(harnesses: ["Claude"])), "Choose an agent")
+        XCTAssertNil(sent(d, state(harnesses: ["Claude"])))
         d.choose(harness: CommandDraft.same)
         XCTAssertEqual(sent(d), Phrase(id: "a", phrase: "Work mode", does: .new, project: "Notes"))
-        XCTAssertEqual(d.projects(state(projects: [])).count, 2, "there is always another to choose")
+        XCTAssertEqual(d.projects(state(projects: [])).count, 3, "there is always another to choose")
     }
 
-    func testASessionThatIsGoneIsShownAndNotReplaced() {
+    func testASessionThatIsNotListedStaysAndIsNotReplaced() {
         var d = CommandDraft(Phrase(id: "a", phrase: "Back", does: .switch, session: "s9", title: "Fix the ear"))
         XCTAssertEqual(d.sessions(state()).map(\.title), ["Fix the ear", "Title s1", "Title s2"])
-        XCTAssertEqual(d.sessions(state()).map(\.isGone), [true, false, false])
-        XCTAssertEqual(d.missing(state()), "Choose a session")
+        XCTAssertEqual(d.sessions(state()).first?.detail, "Not in the list now")
+        d.phrase = "Go back"
+        XCTAssertEqual(sent(d), Phrase(id: "a", phrase: "Go back", does: .switch, session: "s9", title: "Fix the ear"), "it may only be snoozed")
         d.choose(session: d.sessions(state())[1])
         XCTAssertEqual(d.sessions(state()).map(\.id), ["s9", "s1", "s2"], "nothing moves under the finger")
         XCTAssertEqual(sent(d)?.session, "s1")
         XCTAssertEqual(d.missing(state(sessions: ["s2"])), "Choose a session")
         XCTAssertEqual(d.sessions(state(sessions: ["s2"])).map(\.title), ["Fix the ear", "Title s1", "Title s2"])
+        XCTAssertEqual(d.sessions(state(sessions: ["s2"])).map(\.canChoose), [true, false, true])
     }
 
     func testOneThisAppDoesNotKnowCannotBeSaved() {
@@ -167,14 +173,14 @@ final class CommandDraftTests: XCTestCase {
         var d = CommandDraft(id: "n")
         d.phrase = "Ship it"
         XCTAssertEqual(take(&d, "Ship it.", fits: true), .fits("Ship it"))
-        XCTAssertEqual(take(&d, "Stop.", problem: "“Stop” is built in."), .problem("“Stop” is built in."))
+        XCTAssertEqual(take(&d, "Stop.", problem: "“Stop” is built in."), .problem("Stop", "“Stop” is built in."))
         XCTAssertEqual(take(&d, ""), .nothing)
         XCTAssertEqual(take(&d, " . "), .nothing)
         XCTAssertEqual(d.heard, [])
         XCTAssertEqual(take(&d, "Chip it."), .learnt("Chip it"))
         XCTAssertEqual(take(&d, "chip it"), .learnt("chip it"), "it is not saved yet, so the computer doesn't know")
         XCTAssertEqual(d.heard, ["chip it"])
-        XCTAssertEqual(Tried.learnt("Chip it").line, "Heard “Chip it”. That works now too.")
+        XCTAssertEqual(Tried.learnt("Chip it").line, "Heard “Chip it”. That will work too once it's saved.")
     }
 
     func testTheLineUnderThePhrase() {
@@ -185,16 +191,19 @@ final class CommandDraftTests: XCTestCase {
         XCTAssertEqual(line(t), "Say “Ship it” now. No agent gets it.")
         t.phase = .heard(Listened(phrase: "Ship it", text: "Skip it", fits: false))
         XCTAssertEqual(take(&d, "Skip it"), .learnt("Skip it"))
-        XCTAssertEqual(line(t), "Heard “Skip it”. That works now too.")
+        XCTAssertEqual(line(t), "Heard “Skip it”. That will work too once it's saved.")
         XCTAssertFalse(d.note(s, t).isProblem)
         t.phase = .timeOver
         XCTAssertEqual(line(t), "No words were heard. Try again.", "the newest counts")
-        XCTAssertEqual(take(&d, "Stop", problem: "“Stop” is built in."), .problem("“Stop” is built in."))
+        XCTAssertEqual(take(&d, "Stop", problem: "“Stop” is built in."), .problem("Stop", "“Stop” is built in."))
+        XCTAssertEqual(line(), "Heard “Stop”. “Stop” is built in.")
+        XCTAssertEqual(Tried.problem(String(repeating: "a", count: 90), "Too long.").line, "Heard “\(String(repeating: "a", count: 60))…”. Too long.")
         XCTAssertTrue(d.note(s, nil).isProblem)
         d.phrase = "Ship it all"
         XCTAssertEqual(line(), idle, "what was said was said for other words")
         reduce(&s, .sent(.mic(on: false)))
-        XCTAssertEqual(line(), s.cannotTry)
+        XCTAssertTrue(line().contains("muted"), line())
+        XCTAssertNil(s.cannotTry, "it goes on for that")
     }
 
     func testTheOldestOfFiveGoes() {
@@ -209,6 +218,7 @@ final class CommandDraftTests: XCTestCase {
         XCTAssertEqual(take(&d, "Chip it.", fits: true), .fits("Chip it"))
         d.forget("chip it")
         XCTAssertEqual(d.heard, [])
+        XCTAssertNil(d.tried, "it does not work any more")
         // the computer goes by what is saved
         XCTAssertEqual(take(&d, "Chip it.", fits: true), .learnt("Chip it"))
         XCTAssertEqual(sent(d)?.heard, ["Chip it"])

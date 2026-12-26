@@ -85,6 +85,7 @@ struct PhraseRow: View {
     /// It leads to a screen of its own.
     var opens = false
     @Environment(\.tokens) private var tokens
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         HStack(spacing: 12) {
@@ -94,7 +95,8 @@ struct PhraseRow: View {
                 Text(verbatim: does)
                     .font(.footnote)
                     .foregroundStyle(tokens.muted)
-                    .lineLimit(lines)
+                    // the largest text has only a few words on a line
+                    .lineLimit(textSize.isAccessibilitySize ? lines.map { $0 * 2 } : lines)
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)

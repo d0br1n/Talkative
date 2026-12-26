@@ -19,7 +19,7 @@ public struct Reply: Equatable {
 }
 
 public enum Entry: Equatable {
-    /// `meant`: the words are a command of the owner's own, and the agent got this instead.
+    /// `meant`: the words are a command of the owner's own, and stand for this.
     case you(String, meant: String? = nil)
     case agent(Reply)
     case narration(String)
@@ -324,7 +324,10 @@ public func reduce(_ state: inout ConversationState, _ action: StoreAction) {
             if let i = state.approvals.firstIndex(where: { $0.id == id }) { state.approvals[i].answer = allow }
         case .settings(let v, let model, let e, let mode):
             state.wish(for: SettingsWish(verbosity: v, model: model, effort: e, mode: mode))
-        case .mic(let on): state.mic = on
+        case .mic(let on):
+            state.mic = on
+            // nobody can say the phrase now
+            if !on { state.endTrying(.interrupted) }
         case .audio(let on): state.audio = on
         case .setup(let id, let change): state.computer.sent(id: id, change)
         case .savePhrase(let request, let phrase): state.commands?.save(phrase, request: request)

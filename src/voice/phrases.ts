@@ -44,7 +44,8 @@ const ORDINARY = new Set((
   "yes yeah yep yup no nope nah ok okay k sure fine right correct exactly true false good great perfect nice cool thanks thank you please " +
   "do dont it that this these those the a an one ones i im id ill we lets its is go ahead on continue proceed approve approved allow accept " +
   "confirm agree agreed deny denied reject decline refuse cancel never mind not now later wait maybe always once first second third last both " +
-  "all none neither either number option um uh hm hmm well oh hello hi hey bye"
+  "all none neither either number option um uh hm hmm well oh hello hi hey bye alright nevermind goodbye thankyou of course sounds got " +
+  "absolutely definitely sorry hold"
 ).split(" "));
 
 const WITH_BOTH: BuiltInPhrase[] = [
@@ -58,7 +59,7 @@ const WITH_SESSIONS: BuiltInPhrase[] = [
   { phrase: "What's running", does: "Reads out your sessions, and what each one is doing." },
   { phrase: "Who am I talking to", does: "Says which session you are in." },
   { phrase: "Switch to …", does: "Goes to the session with that name, or “number two” of the last list." },
-  { phrase: "Tell … to …", does: "Goes to the session with that name, and tells it the rest." },
+  { phrase: "Tell … to …", does: "Goes to that session and tells it the rest. Needs its title, or two words of it." },
   { phrase: "New session", does: "Starts a new session. You can add “in” and a project, and “with” and an agent." },
   ...WITH_BOTH,
 ];
@@ -81,11 +82,17 @@ export function says(said: readonly string[], phrase: readonly string[]): boolea
   return broken === 0;
 }
 
-/** What was heard, once: a short clip that came back repeated would else be learnt as the repetition. */
-function once(text: string): string {
+/**
+ * What was heard, once: a short clip that came back repeated would else be learnt as the repetition. Of all that it can
+ * be a repetition of, the one about as long as the phrase: "test the test" is not "test the" said again.
+ */
+function once(text: string, phrase: string): string {
   const said = words(text);
-  const n = said.findIndex((_, i) => says(said, said.slice(0, i + 1))) + 1;
-  return n && n < said.length ? said.slice(0, n).join(" ") : text;
+  const length = words(phrase).join("").length;
+  const off = (part: readonly string[]) => Math.abs(part.join("").length - length);
+  const parts = said.map((_, i) => said.slice(0, i + 1)).filter((part) => says(said, part));
+  const best = parts.reduce((a, b) => (off(b) < off(a) ? b : a), said);
+  return best.length < said.length ? best.join(" ") : text;
 }
 
 /** Why these words are the voice's or the agent's, whoever wants them. Never undefined for what a built-in command takes. */
@@ -108,7 +115,7 @@ const line = (s: string): string => tidy(s).replace(/\s+/g, " ");
 function clean(p: Phrase): Phrase {
   const phrase = line(p.phrase);
   const heard: string[] = [];
-  for (const h of p.heard.map(line).map(once)) if (![phrase, ...heard].some((f) => says(words(h), words(f)))) heard.push(h);
+  for (const h of p.heard.map(line)) if (![phrase, ...heard].some((f) => says(words(h), words(f)))) heard.push(h);
   const [text, project, harness, session, title] = [p.text, p.project, p.harness, p.session, p.title].map(tidy);
   return {
     id: tidy(p.id), phrase, heard, does: p.does,
@@ -136,22 +143,22 @@ export class Phrases {
 
   /** The command that this is, when it is all that was said. */
   match(text: string): Phrase | undefined {
-    // without the spaces a phrase can be the same as words that are not the owner's to give
-    return reserved(text) ? undefined : this.saidIn(words(text));
+    // without the spaces a phrase can be the same as words that are not the owner's to give; "/review" is the harness's
+    return /^\s*\//.test(text) || reserved(text) ? undefined : this.saidIn(words(text));
   }
 
   /** What to tell the owner who tries out a phrase, for the command `id` when there is one already. */
   tryOut(heard: string, phrase: string, id?: string): Extract<ToPhone, { t: "listened" }> {
     if (!words(heard).length) return { t: "listened", phrase, text: "", fits: false };
-    // "bye bye" may be the phrase itself
-    const text = says(words(heard), words(phrase)) ? heard : once(heard);
+    const text = says(words(heard), words(phrase)) ? heard : once(heard, phrase);
     const said = words(text);
     const saved = this.list.find((p) => p.id === id);
     // what was learnt of another phrase does not count for this one
     const learnt = saved && says(words(phrase), words(saved.phrase)) ? saved.heard : [];
     const kept = reserved(text) ?? this.taken(text, id);
     if (!kept && !this.problem(line(phrase), id) && [phrase, ...learnt].some((f) => says(said, words(f)))) return { t: "listened", phrase, text, fits: true };
-    const problem = kept ?? tooLong(text);
+    // or what is wrong with the phrase itself: it is not kept, whatever is heard
+    const problem = kept ?? tooLong(text) ?? this.problem(line(phrase), id);
     return { t: "listened", phrase, text, fits: false, ...(problem !== undefined && { problem }) };
   }
 

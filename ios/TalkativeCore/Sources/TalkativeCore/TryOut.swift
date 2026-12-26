@@ -48,8 +48,7 @@ public struct TryOut: Equatable {
 extension ConversationState {
     /// Why nothing can be tried out now.
     public var cannotTry: String? {
-        if connection != .connected { return "Not connected, so you can't try it out now." }
-        return mic ? nil : "Your microphone is muted. Unmute it to try this out."
+        connection == .connected ? nil : "Not connected, so you can't try it out now."
     }
 
     mutating func startTrying(_ phrase: String) {
