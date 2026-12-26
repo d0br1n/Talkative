@@ -428,7 +428,7 @@ test("with T3 Code: one list and one focus, and T3 Code going away leaves the te
     wrap: (e, live) => new Sources(e, { live, t3: (x) => ((t3 = x), {
       start() {}, stop() {}, watch: (_id, on) => (queueMicrotask(() => on({ kind: "snapshot", projection: { runs: [], messages: [], items: [], requests: [] } })), () => {}),
       projection: async () => ({ runs: [], messages: [], items: [], requests: [] }), command: async (c) => void calls.push(c), launch: async (l) => void calls.push(l),
-      send: async (...s) => void calls.push(s), refreshConfig: async () => {},
+      send: async (...s) => void calls.push(s), refreshConfig: async () => {}, recheck: async () => {},
     }) }),
   });
   const h = harness(a.path);
@@ -470,7 +470,7 @@ test("with T3 Code away, its requests are not read over and over", async () => {
   const pending = { runs: [], messages: [], items: [{ id: "i1", runId: "", type: "", status: "completed", providerTurnId: null, raw: { type: "approval_request", requestId: "r1", prompt: "ls" } }], requests: [{ id: "r1", kind: "command", status: "pending", decision: null }] };
   const a = agentSide(scratch(), {
     wrap: (e, live) => new Sources(e, { live, t3: (x) => ((t3 = x), {
-      start() {}, stop() {}, watch: () => () => {}, launch: async () => {}, send: async () => {}, refreshConfig: async () => {},
+      start() {}, stop() {}, watch: () => () => {}, launch: async () => {}, send: async () => {}, refreshConfig: async () => {}, recheck: async () => {},
       projection: async () => { reads++; if (away) throw new Error("closed"); return pending; }, command: async () => { throw new Error("closed"); },
     }) }),
   });

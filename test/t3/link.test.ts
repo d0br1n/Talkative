@@ -4,14 +4,17 @@ import { connectAgent, LinkClient } from "../../src/agent/link-client";
 import type { AgentToVoice } from "../../src/shared/link";
 import { T3Client } from "../../src/t3/client";
 import { Connector } from "../../src/t3/connector";
+import { decodeFromPhone, decodeToPhone, encodePhone, type FromPhone } from "../../src/shared/phone";
 import { LinkServer } from "../../src/voice/link-server";
 import { until } from "../agent/helpers";
+import { rig, settle } from "../voice/harness";
 import { FakeT3 } from "./fake-t3";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const c of cleanups.splice(0).reverse()) c(); });
 
-async function make() {
+/** `on`: every message as it comes to the voice. */
+async function make(o: { on?: (m: AgentToVoice) => void; before?: (t3: FakeT3) => void } = {}) {
   const t3 = new FakeT3();
   const thread = {
     id: "billing", projectId: "p", title: "Billing", modelSelection: { instanceId: "claudeAgent", model: "m" }, status: "running",
@@ -21,9 +24,10 @@ async function make() {
   t3.answers["server.getConfig"] = () => ({ providers: [{ instanceId: "claudeAgent", driver: "claudeAgent", displayName: "Claude", status: "ready" }] });
   t3.first["orchestration.subscribeShell"] = () => ({ kind: "snapshot", snapshot: { projects: [{ id: "p", title: "shop" }], threads: [thread] } });
   t3.first["orchestration.subscribeThread"] = () => ({ kind: "snapshot", projection });
+  o.before?.(t3);
   const got: AgentToVoice[] = [];
   let voice = new LinkServer({ host: "127.0.0.1", port: 0, secret: "s" });
-  const listen = async () => { voice.onMessage((m) => got.push(m)); await voice.start(); };
+  const listen = async () => { voice.onMessage((m) => { got.push(m); o.on?.(m); }); await voice.start(); };
   await listen();
   const { port } = voice;
   let link!: LinkClient;
@@ -117,3 +121,51 @@ test("T3 Code restarting is told, and the session goes on", async () => {
   await until(() => x.t3.sent("orchestration.subscribeThread").length > 1);
   expect(x.got.filter((m) => m.t === "sessions").at(-1)).toMatchObject({ focus: "billing" });
 });
+
+test("a project and an agent chosen on the phone are the ones T3 Code starts, also one that got ready since", async () => {
+  const agent = (instanceId: string, displayName: string, status = "ready") => ({ instanceId, driver: instanceId, displayName, enabled: true, status, models: [{ slug: `${instanceId}-1`, aliases: [] }] });
+  let x!: Awaited<ReturnType<typeof make>>;
+  const r = rig({ connected: false, agent: { send: (m) => x.send(m) } });
+  r.conv.onPhone({ t: "hello", protocol: 3 });
+  r.conv.onAgentConnection(true);
+  x = await make({
+    on: (m) => r.conv.onAgent(m),
+    before: (t3) => {
+      t3.answers["server.getConfig"] = () => ({ providers: [agent("claudeAgent", "Claude"), agent("codex", "Codex"), agent("opencode", "OpenCode", "error")] });
+      const first = t3.first["orchestration.subscribeShell"]!({}) as any;
+      first.snapshot.projects.push({ id: "p2", title: "blog" });
+      t3.first["orchestration.subscribeShell"] = () => first;
+    },
+  });
+  const shown = () => decodeToPhone(encodePhone(r.phone.last("sessions")!)) as Extract<ReturnType<typeof decodeToPhone>, { t: "sessions" }>;
+  const tap = (m: FromPhone) => r.conv.onPhone(decodeFromPhone(encodePhone(m)));
+  await until(() => r.phone.last("sessions")?.focus === "billing");
+  expect(shown()).toMatchObject({ projects: ["shop", "blog"], harnesses: ["Claude", "Codex"] });
+
+  tap({ t: "newSession", project: "blog", harness: "Codex" });
+  await until(() => shown().focus !== "billing");
+  expect(shown().sessions.find((s) => s.id === shown().focus)).toMatchObject({ title: "New session", project: "blog", harness: "Codex" });
+  tap({ t: "said", text: "write a post" });
+  await until(() => x.t3.sent("orchestration.launchThread").length === 1);
+  expect(x.t3.sent("orchestration.launchThread")[0]).toMatchObject({ projectId: "p2", modelSelection: { instanceId: "codex", model: "codex-1" }, initialMessage: { text: expect.stringMatching(/^write a post/) } });
+
+  // installed since: T3 Code finds it when the owner is about to choose
+  x.t3.answers["server.getConfig"] = x.t3.answers["server.refreshProviders"] =
+    () => ({ providers: [agent("claudeAgent", "Claude"), agent("codex", "Codex"), agent("opencode", "OpenCode")] });
+  tap({ t: "harnesses" });
+  await until(() => shown().harnesses!.length === 3);
+  const was = shown().focus;
+  tap({ t: "newSession", project: "shop", harness: "OpenCode" });
+  await until(() => shown().focus !== was);
+  tap({ t: "said", text: "add a test" });
+  await until(() => x.t3.sent("orchestration.launchThread").length === 2);
+  expect(x.t3.sent("orchestration.launchThread")[1]).toMatchObject({ projectId: "p", modelSelection: { instanceId: "opencode", model: "opencode-1" } });
+
+  // one that went away meanwhile
+  x.t3.answers["server.getConfig"] = () => ({ providers: [agent("claudeAgent", "Claude")] });
+  const now = shown().focus;
+  tap({ t: "newSession", project: "shop", harness: "Codex" });
+  await until(() => r.spoken().includes("Codex isn't ready in T3 Code."));
+  await settle();
+  expect(shown().focus).toBe(now);
+}, 10_000);

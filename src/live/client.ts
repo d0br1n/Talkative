@@ -604,6 +604,8 @@ export class LiveClient implements Client {
 
   async refreshConfig(): Promise<void> {}
 
+  async recheck(): Promise<void> {}
+
   private now(): number {
     return (this.o.now ?? Date.now)();
   }
@@ -612,7 +614,7 @@ export class LiveClient implements Client {
 const instanceId = (harness: string): string => `live:${harness}`;
 const projectId = (s: Live): string => `live:${s.project}`;
 /** Archived, so that it names its sessions and is never offered for a new one. */
-const projectItem = (s: Live): T3Project => ({ id: projectId(s), title: s.project, model: null, archived: true });
+const projectItem = (s: Live): T3Project => ({ id: projectId(s), title: s.project, root: "", model: null, archived: true });
 
 const projection = (s: Live): T3Projection => ({
   runs: s.runs.map((r) => ({ ...r })), messages: s.messages.map((m) => ({ ...m })), items: s.items.map((i) => ({ ...i })), requests: s.requests.map((r) => ({ ...r })),

@@ -38,7 +38,7 @@ function make(o: { threads?: any[]; projects?: any[]; saved?: Saved } = {}) {
     if (fail && (!failOnly.size || failOnly.has(what))) throw fail instanceof Error ? fail : new Error(fail);
   };
   const client: Client = {
-    start() {}, stop() {}, refreshConfig: async () => {},
+    start() {}, stop() {}, refreshConfig: async () => {}, recheck: async () => {},
     watch: (id, on) => { watches.set(id, on); return () => { watches.delete(id); }; },
     projection: async (id) => {
       const p = projections.get(id);
@@ -325,6 +325,60 @@ test("a new session is not guessed: several projects are asked about, a harness 
   await x.c.newSession("n3", "blog", "Codex");
   expect(x.last("sessions").focus).toBe("n3");
   expect(x.last("sessions").sessions[0]).toMatchObject({ project: "blog", harness: "Codex" });
+});
+
+test("two projects of one title are named by the folders they are in, and each can be chosen", async () => {
+  const x = make({ projects: [
+    { id: "p1", title: "shop", workspaceRoot: "/home/owner/work/shop" }, { id: "p2", title: "shop", workspaceRoot: "/home/owner/old/shop" },
+    { id: "p3", title: "blog", workspaceRoot: "/home/owner/blog" }, { id: "p4", title: "blog", workspaceRoot: "/srv/blog", archivedAt: "2026-12-01T00:00:00Z" },
+  ] });
+  expect(x.last("sessions").projects).toEqual(["shop in work", "shop in old", "blog"]);
+  expect(x.last("sessions").sessions[0]!.project).toBe("shop in work");
+  await x.c.newSession("n1", "shop in old", "Claude");
+  expect(x.last("sessions").sessions[0]).toMatchObject({ id: "n1", project: "shop in old" });
+  x.c.turn("o-1", "hello", "normal", "n1");
+  expect(x.did("launch")[0].projectId).toBe("p2");
+});
+
+test("a new session with another harness and project than the focused one gets a model that harness has", async () => {
+  const x = make({ projects: [{ id: "p1", title: "shop" }, { id: "p2", title: "blog" }] });
+  x.c.focus("billing");
+  await x.c.newSession("n1", "blog", "Codex");
+  x.c.turn("o-1", "hello", "normal", "n1");
+  expect(x.did("launch")[0]).toMatchObject({ projectId: "p2", model: { instanceId: "codex", model: "gpt-6" } });
+});
+
+test("another harness gets the model the owner last used it with, else T3 Code's default for it, else its first", async () => {
+  const codex = (...models: any[]) => ({ ...CONFIG, providers: toConfig({ providers: [
+    { instanceId: "claudeAgent", driver: "claudeAgent", displayName: "Claude", status: "ready", models: [{ slug: "claude-opus-5-6" }] },
+    { instanceId: "codex", driver: "codex", displayName: "Codex", status: "ready", models },
+  ] }).providers });
+  const started = async (threads: any[], ...models: any[]) => {
+    const x = make({ threads: [shell("billing"), ...threads] });
+    x.cb.onConfig(codex(...models));
+    x.c.focus("billing");
+    await x.c.newSession("n1", "shop", "Codex");
+    x.c.turn("o-1", "hello", "normal", "n1");
+    return x.did("launch")[0].model;
+  };
+  const used = (id: string, model: string, at: string, o: any = {}) => shell(id, { modelSelection: { instanceId: "codex", model, options: [{ id: "effort", value: "high" }] }, updatedAt: at, ...o });
+  const models = [{ slug: "free" }, { slug: "best", isDefault: true }, { slug: "mine" }, { slug: "old" }];
+  expect(await started([], { slug: "free" }, { slug: "other" })).toEqual({ instanceId: "codex", model: "free" });
+  expect(await started([], ...models)).toEqual({ instanceId: "codex", model: "best" });
+  // the latest is one that is gone, and an agent's own does not count
+  const threads = [
+    used("a", "old", "2026-12-20T10:00:00Z"), used("b", "mine", "2026-12-22T10:00:00Z", { settledOverride: "settled" }), used("c", "gone", "2026-12-24T10:00:00Z"),
+    used("d", "free", "2026-12-25T10:00:00Z", { lineage: { relationshipToParent: "subagent" } }),
+  ];
+  expect(await started(threads, ...models)).toEqual({ instanceId: "codex", model: "mine", options: [{ id: "effort", value: "high" }] });
+});
+
+test("a harness that gets ready later is told, and can be chosen", async () => {
+  const x = make();
+  x.cb.onConfig({ ...CONFIG, providers: CONFIG.providers.map((p) => (p.instanceId === "pi" ? { ...p, ready: true, models: [{ slug: "pi-1", aliases: [], isDefault: false }] } : p)) });
+  expect(x.last("sessions").harnesses).toEqual(["Claude", "Codex", "Pi"]);
+  await x.c.newSession("n1", "shop", "Pi");
+  expect(x.last("sessions").sessions[0]).toMatchObject({ id: "n1", harness: "Pi" });
 });
 
 test("stop cancels the owner's queued words, then interrupts and holds the queue", async () => {

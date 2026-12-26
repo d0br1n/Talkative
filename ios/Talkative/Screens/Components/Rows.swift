@@ -39,6 +39,32 @@ struct SwitchRow: View {
     }
 }
 
+/// One of several, all in sight: the chosen one has the tick.
+struct ChoiceRow: View {
+    let title: String
+    let chosen: Bool
+    let choose: () -> Void
+    @Environment(\.tokens) private var tokens
+
+    var body: some View {
+        Button(action: choose) {
+            HStack(spacing: 12) {
+                Text(verbatim: title)
+                    .foregroundStyle(tokens.text)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                RowMark(kind: chosen ? .chosen : .none)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(minHeight: 52)
+        }
+        .buttonStyle(RowStyle())
+        .accessibilityLabel(Text(verbatim: title))
+        .accessibilityAddTraits(chosen ? [.isSelected] : [])
+    }
+}
+
 /// The words of a row that does something.
 struct RowLabel: View {
     let title: String

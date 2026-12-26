@@ -6,6 +6,8 @@ import TalkativeCore
 enum Demo: String, CaseIterable {
     case empty, working, speaking, approval, two, approving, asked, muted, stopping, typing, code, down, settings, sessions, pair
     case computer, relay, offer
+    /// A new session: with several agents, with one, with no session to go by, and just started.
+    case new, alone, unsure, started
 
     #if targetEnvironment(simulator)
     static let current = UserDefaults.standard.string(forKey: "demo").flatMap(Demo.init(rawValue:))
@@ -14,6 +16,7 @@ enum Demo: String, CaseIterable {
     #endif
 
     static var opensSettings: Bool { current == .settings || current == .computer || current == .relay }
+    var opensNewSession: Bool { self == .new || self == .alone || self == .unsure || self == .started }
     /// The code that was just scanned.
     static var scanned: PairingCode? { current == .offer ? PairingCode("talkative://pair?v=1&a=100.101.102.103&c=amber-wire-lantern") : nil }
 
@@ -44,7 +47,8 @@ extension Demo {
         ]
         var a: [StoreAction] = [.connection(self == .down ? .reconnecting : .connected),
                                 .received(.status(agent: .ready, thinking: at == .working, jobs: self == .working ? 1 : 0, audio: true)),
-                                .received(.sessions(list, focus: "a"))]
+                                .received(.sessions(list, focus: self == .unsure ? nil : "a", projects: ["Talkative", "Website", "Notes"],
+                                                    harnesses: self == .alone ? ["Claude Code"] : ["Claude Code", "Codex", "OpenCode"]))]
         let mode: AgentMode = self == .working || self == .settings ? .auto : .ask
         a.append(.received(.settings(verbosity: .normal, model: "opus", effort: .default, mode: mode, nextMode: self == .settings ? .ask : nil)))
         a.append(.received(.setup(Demo.setup, id: nil, error: nil)))

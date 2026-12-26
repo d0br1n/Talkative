@@ -1,7 +1,8 @@
 // T3 Code's JSON (orchestration protocol 2) to our own types. T3 Code adds fields often and
 // leaves some out, so every reader tolerates what is missing and ignores what it does not know.
 
-export interface T3Project { id: string; title: string; model: ModelSelection | null; archived: boolean }
+/** `root`: its folder. */
+export interface T3Project { id: string; title: string; root: string; model: ModelSelection | null; archived: boolean }
 
 export interface ModelSelection { instanceId: string; model: string; options?: { id: string; value: unknown }[] }
 
@@ -41,7 +42,8 @@ export interface T3Provider {
   driver: string;
   name: string;
   ready: boolean;
-  models: { slug: string; aliases: string[] }[];
+  /** `isDefault`: T3 Code's own choice among them. Not every provider has one. */
+  models: { slug: string; aliases: string[]; isDefault: boolean }[];
   /** The runtime modes it has; null when T3 Code does not limit them. */
   modes: string[] | null;
 }
@@ -88,7 +90,7 @@ function toModel(w: any): ModelSelection | null {
 }
 
 function toProject(w: any): T3Project {
-  return { id: str(w?.id), title: str(w?.title), model: toModel(w?.defaultModelSelection), archived: w?.archivedAt != null };
+  return { id: str(w?.id), title: str(w?.title), root: str(w?.workspaceRoot), model: toModel(w?.defaultModelSelection), archived: w?.archivedAt != null };
 }
 
 function toThread(w: any, archived: boolean): T3Thread {
@@ -125,12 +127,19 @@ export function toConfig(w: any): T3Config {
       driver: str(p?.driver),
       name: str(p?.displayName) || str(p?.instanceId),
       ready: p?.enabled !== false && p?.status === "ready",
-      models: list(p?.models).map((m) => ({ slug: str(m?.slug), aliases: list(m?.aliases).filter((a) => typeof a === "string") })),
+      models: list(p?.models).map((m) => ({ slug: str(m?.slug), aliases: list(m?.aliases).filter((a) => typeof a === "string"), isDefault: m?.isDefault === true })),
       modes: Array.isArray(p?.supportedRuntimeModes) ? p.supportedRuntimeModes : null,
     })),
     defaultModel: toModel(w?.settings?.defaultModelSelection),
     holdsText: w?.settings?.responseStreamingMode === "turn",
   };
+}
+
+/** What a message of `subscribeServerConfig` changes in the answer to `server.getConfig`; null for what we do not use. */
+export function configChange(w: any): { providers?: unknown[]; settings?: unknown } | null {
+  if (w?.type === "providerStatuses" && Array.isArray(w.payload?.providers)) return { providers: w.payload.providers };
+  if (w?.type === "settingsUpdated" && w.payload?.settings) return { settings: w.payload.settings };
+  return null;
 }
 
 /** Null for what we do not use. */

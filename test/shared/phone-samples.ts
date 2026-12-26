@@ -33,6 +33,8 @@ export const TO_PHONE_SAMPLES: ToPhone[] = [
   { t: "sessions", sessions: SESSIONS, focus: "s0" },
   { t: "sessions", sessions: SESSIONS.slice(1, 2), focus: null },
   { t: "sessions", sessions: [], focus: null },
+  { t: "sessions", sessions: SESSIONS.slice(0, 1), focus: "s0", projects: ["talkative", "café"], harnesses: ["Claude", "Codex"] },
+  { t: "sessions", sessions: [], focus: null, projects: [], harnesses: [] },
   // cut through an emoji, as a cap that counts UTF-16 units does
   { t: "approval", id: "p", tool: "Run", summary: `Run: git commit -m "${HALF_EMOJI}`, detail: HALF_EMOJI, session: HALF_EMOJI },
   { t: "sessions", sessions: [{ ...SESSIONS[4]!, title: `Ship it ${HALF_EMOJI}` }], focus: null },
@@ -55,6 +57,10 @@ export const FROM_PHONE_SAMPLES: FromPhone[] = [
   { t: "log", level: "info", text: "connected" },
   { t: "log", level: "error", text: "mic failed" },
   { t: "focus", id: "s1" },
+  { t: "newSession" },
+  { t: "newSession", project: "café", harness: "Codex" },
+  { t: "newSession", harness: "Claude" },
+  { t: "harnesses" },
 ];
 
 type Setup = Extract<ToPhone, { t: "setup" }>;
@@ -122,6 +128,11 @@ export const BAD_SAMPLES: { dir: "toPhone" | "fromPhone"; json: string }[] = [
   { dir: "toPhone", json: sessionWith({ followed: 1 }) },
   { dir: "toPhone", json: sessionWith({ title: null }) },
   { dir: "toPhone", json: sessionWith({ state: 5 }) },
+  { dir: "toPhone", json: '{"t":"sessions","sessions":[],"focus":null,"projects":"shop"}' },
+  { dir: "toPhone", json: '{"t":"sessions","sessions":[],"focus":null,"harnesses":["Claude",5]}' },
+  { dir: "toPhone", json: '{"t":"sessions","sessions":[],"focus":null,"harnesses":null}' },
+  { dir: "fromPhone", json: '{"t":"newSession","project":5}' },
+  { dir: "fromPhone", json: '{"t":"newSession","harness":null}' },
   { dir: "fromPhone", json: '{"t":"focus"}' },
   { dir: "fromPhone", json: '{"t":"focus","id":3}' },
 ];

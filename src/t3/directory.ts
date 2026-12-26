@@ -1,5 +1,6 @@
+import { basename, dirname } from "node:path";
 import type { SessionInfo, SessionState } from "../shared/link";
-import type { ShellItem, T3Config, T3Project, T3Provider, T3Thread } from "./wire";
+import type { ModelSelection, ShellItem, T3Config, T3Project, T3Provider, T3Thread } from "./wire";
 
 export const MAX_SESSIONS = 30;
 
@@ -55,7 +56,7 @@ export class Directory {
 
   info(t: T3Thread, followed: boolean): SessionInfo {
     return {
-      id: t.id, title: t.title || "Untitled", project: this.projects.get(t.projectId)?.title ?? "",
+      id: t.id, title: t.title || "Untitled", project: this.project(t.projectId),
       harness: this.harness(t.model.instanceId), state: stateOf(t), followed,
     };
   }
@@ -73,8 +74,23 @@ export class Directory {
     return shared ? `${p.name} ${p.instanceId.replace(/[-_]+/g, " ")}` : p.name;
   }
 
+  /** How the owner names it. Two folders of one name make two projects of one title: then the folders they are in tell them apart. */
+  project(id: string): string {
+    const p = this.projects.get(id);
+    if (!p) return "";
+    const shared = !p.archived && [...this.projects.values()].some((x) => x !== p && !x.archived && x.title === p.title);
+    const folder = shared ? basename(dirname(p.root)) : "";
+    return folder ? `${p.title} in ${folder}` : p.title;
+  }
+
   projectNames(): string[] {
-    return [...new Set([...this.projects.values()].filter((p) => !p.archived && p.title).map((p) => p.title))];
+    return [...new Set([...this.projects.values()].filter((p) => !p.archived && p.title).map((p) => this.project(p.id)))];
+  }
+
+  /** The model, with its options, of the owner's latest session with this provider that it still has. */
+  lastModel(p: T3Provider): ModelSelection | null {
+    const own = [...this.threads.values()].filter((t) => t.topLevel && t.model.instanceId === p.instanceId && p.models.some((m) => m.slug === t.model.model));
+    return own.sort((a, b) => b.updatedAt - a.updatedAt)[0]?.model ?? null;
   }
 
   harnessNames(): string[] {

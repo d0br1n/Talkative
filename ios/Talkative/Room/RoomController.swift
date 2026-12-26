@@ -518,6 +518,8 @@ final class RoomController {
         case .command: return "command"
         case .log: return "log"
         case .focus: return "focus"
+        case .newSession: return "newSession"
+        case .harnesses: return "harnesses"
         case .setup: return "setup"
         }
     }

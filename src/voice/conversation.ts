@@ -697,6 +697,12 @@ export class VoiceConversation {
       case "focus":
         this.sessions.picked(m.id);
         return;
+      case "newSession":
+        this.sessions.started(m);
+        return;
+      case "harnesses":
+        if (this.linkUp) this.o.agent.send({ t: "harnesses" });
+        return;
     }
   }
 

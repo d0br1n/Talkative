@@ -162,8 +162,8 @@ Result:
 ### 12. The settings work
 
 Do: Open Settings (the button at the top right). Change the reply length, model and effort, and turn
-"Read replies aloud" and "Microphone" off and on. Start a new session from the list of sessions, or a
-new conversation in Settings when there are no sessions. Then tap Disconnect and Connect.
+"Read replies aloud" and "Microphone" off and on. When there are no sessions, start a new conversation
+there too. Then tap Disconnect and Connect.
 
 Expect: Each change says "Saving" and then "Saved", and takes effect: replies get shorter or longer,
 silence follows the switch, and nothing is heard from you while the microphone is off. Disconnecting
@@ -294,3 +294,19 @@ Result:
 For each check that fails, write it up as a follow-up: the check number, what you did, what
 happened, and the matching lines from `~/.talkative/phone.log` if there are any, with device names
 replaced as in check 13.
+
+### 22. A new session with another agent
+
+Do: With two projects and two agents ready in T3 Code (Claude and Codex, say), talk to a Claude session.
+Tap the session at the top, then New session. Look at what is chosen, pick the other agent and another
+project, and tap Start. Say what it should do. Then uninstall or switch off one of the agents in T3 Code,
+switch it on again, and open New session once more. Repeat once with VoiceOver on, and once with the
+largest text size.
+
+Expect: The agent and project of the session you were in are chosen at first. After Start both sheets
+close, the voice says that you are talking to a new session, with its agent and project, and the top of
+the screen shows them too. The session appears in T3 Code once you have said something. An agent that got
+ready meanwhile is in the list within about 15 seconds, without closing anything. With VoiceOver the
+chosen agent is announced as selected.
+
+Result:

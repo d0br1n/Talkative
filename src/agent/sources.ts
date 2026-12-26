@@ -98,6 +98,10 @@ export class Sources implements Client {
     return this.t3.refreshConfig();
   }
 
+  recheck(): Promise<void> {
+    return this.t3.recheck();
+  }
+
   private of(id: string): Client {
     return isLive(id) ? this.live : this.t3;
   }

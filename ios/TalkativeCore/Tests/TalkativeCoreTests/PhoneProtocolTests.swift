@@ -99,8 +99,18 @@ final class PhoneProtocolTests: XCTestCase {
         }
     }
 
+    func testNoListOfHarnessesIsNotAnEmptyOne() throws {
+        func harnesses(_ rest: String) throws -> [String]? {
+            guard case .sessions(_, _, _, let h) = try PhoneCodec.decodeToPhone(Data((#"{"t":"sessions","sessions":[],"focus":null"# + rest + "}").utf8)) else { return ["?"] }
+            return h
+        }
+        XCTAssertNil(try harnesses(""))
+        XCTAssertEqual(try harnesses(#","harnesses":[]"#), [])
+        XCTAssertEqual(try harnesses(#","projects":["shop"],"harnesses":["Claude","Codex"]"#), ["Claude", "Codex"])
+    }
+
     func testFocusMayBeNullButNotMissing() throws {
-        guard case .sessions(_, let focus) = try PhoneCodec.decodeToPhone(sessions(state: "idle")) else { return XCTFail() }
+        guard case .sessions(_, let focus, _, _) = try PhoneCodec.decodeToPhone(sessions(state: "idle")) else { return XCTFail() }
         XCTAssertNil(focus)
         XCTAssertThrowsError(try PhoneCodec.decodeToPhone(Data(#"{"t":"sessions","sessions":[]}"#.utf8)))
     }

@@ -149,6 +149,9 @@ Voice to agent:
 - `focus { id }`.
 - `got { what }`: the voice has `<turnId>/<block>` or `event/<id>` whole.
 - `newSession { id, project?, harness? }`: the voice makes up the id, and only a focus on it confirms the new session. Missing values come from the focused session. Nothing is created until the next turn, whose words become the first message.
+- `harnesses`: the owner is about to choose one, so look which are ready now. T3 Code itself looks only now and then, and one that was just installed would stay unknown. What it finds arrives as a new `sessions`, like every other change of T3 Code's agents (`subscribeServerConfig`).
+
+Two projects of one title are named with the folder they are in ("shop in work", "shop in old"), everywhere.
 
 ## 8. The voice side
 
@@ -171,7 +174,7 @@ A whole utterance, matched after normalising. Anything else goes to the focused 
 
 Phone protocol 2 adds `sessions` and, from the phone, `focus { id }`. `approval.expiresAt` becomes optional. The voice remembers the protocol the phone said in `hello`: an app on protocol 1 gets no `sessions`, and gets approvals with a deadline 24 hours away, so an installed app keeps working by voice.
 
-The app shows the focused session's title at the top. Tapping it opens the list, and tapping a session switches to it. An approval card names its session when that is not the one on screen. A card without a deadline says that it waits for an answer here or in T3 Code.
+The app shows the focused session's title at the top. Tapping it opens the list, and tapping a session switches to it. A new session is started from that list. The app then asks for the agent and the project, and starts out with those of the focused session. For that, `sessions` to the phone has carried `projects` and `harnesses` since December 26, 2026, and the phone answers with `newSession { project?, harness? }`, by exactly those names. It sends `harnesses` when the choice opens. The version stays 3: an app that gets no such lists sends the command "new conversation" as before, and an older app takes no notice of them. An approval card names its session when that is not the one on screen. A card without a deadline says that it waits for an answer here or in T3 Code.
 
 Model and effort in the settings act on the focused session, and only when its harness is Claude. Otherwise the phone is told why nothing changed.
 

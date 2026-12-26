@@ -57,8 +57,12 @@ export type ToPhone =
   /** `expiresAt` is epoch milliseconds; without it the approval waits until it is answered. `session` is its session's title. */
   | { t: "approval"; id: string; tool: string; summary: string; detail: string; expiresAt?: number; session?: string }
   | { t: "approvalDone"; id: string; allow: boolean; by: "owner" | "timeout" }
-  /** Protocol 2: every session and the focused one. Never sent in the single-Claude mode. */
-  | { t: "sessions"; sessions: SessionInfo[]; focus: string | null }
+  /**
+   * Protocol 2: every session and the focused one. Never sent in the single-Claude mode.
+   * `projects` and `harnesses`: what a `newSession` can name, now. A voice from before it does not send them, and
+   * an app from before it takes no notice.
+   */
+  | { t: "sessions"; sessions: SessionInfo[]; focus: string | null; projects?: string[]; harnesses?: string[] }
   /**
    * Protocol 3: the computer's own settings, always the ones in force. Sent after `hello`, when one changes, and as
    * the answer to a `setup` from the phone: then `id` is that one's, and `error` says why it was not done, or not all.
@@ -92,6 +96,13 @@ export type FromPhone =
   | { t: "command"; name: (typeof COMMANDS)[number] }
   | { t: "log"; level: "info" | "error"; text: string }
   | { t: "focus"; id: string }
+  /**
+   * Go on in a new session: it starts with the owner's next words. Only for a voice whose `sessions` said what it can
+   * name, and by exactly those names. What is missing comes from the focused session.
+   */
+  | { t: "newSession"; project?: string; harness?: string }
+  /** The owner is about to choose one: look which harnesses are ready now. When that changed, a `sessions` says so. */
+  | { t: "harnesses" }
   /**
    * Protocol 3: change what is named, and answer with a `setup` of this `id`, also when nothing is. The answer comes
    * once it is in force, which can take a minute. Whatever else it holds, and is not in `SETUP_CHANGE`, refuses all of it.
@@ -141,7 +152,7 @@ const TO_PHONE: Record<string, FieldSpec> = {
   settings: { verbosity: VERBOSITY, model: "string", effort: EFFORT, "mode?": MODES, "nextMode?": MODE_CHOICES },
   approval: { id: "string", tool: "string", summary: "string", detail: "string", "expiresAt?": "number", "session?": "string" },
   approvalDone: { id: "string", allow: "boolean", by: ["owner", "timeout"] },
-  sessions: { sessions: { each: SESSION }, focus: "string?" },
+  sessions: { sessions: { each: SESSION }, focus: "string?", "projects?": "string[]", "harnesses?": "string[]" },
   setup: {
     "id?": "string", "error?": "string", voice: "string", voices: { each: ENGINE }, speech: "string", speeches: { each: ENGINE },
     "terminals?": "boolean", harnesses: { each: HARNESS }, connection: CONNECTIONS, "ways?": { each: { id: WAYS, ready: "boolean", "text?": "string" } }, version: "string", "newer?": "string",
@@ -161,6 +172,8 @@ const FROM_PHONE: Record<FromPhone["t"], FieldSpec> = {
   command: { name: COMMANDS },
   log: { level: ["info", "error"], text: "string" },
   focus: { id: "string" },
+  newSession: { "project?": "string", "harness?": "string" },
+  harnesses: {},
   // the rest is checked where it is done, which can say no: a message dropped here is never answered
   setup: { id: "string" },
 };

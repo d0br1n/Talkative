@@ -60,7 +60,7 @@ export type ClientEvents = Pick<T3ClientOptions, "onUp" | "onDown" | "onConfig" 
   onNotice?(text: string): void;
 };
 /** Where the sessions are: T3 Code, the terminals (`live/client.ts`), or both (`agent/sources.ts`). */
-export type Client = Pick<T3Client, "start" | "stop" | "watch" | "projection" | "command" | "launch" | "send" | "refreshConfig"> & {
+export type Client = Pick<T3Client, "start" | "stop" | "watch" | "projection" | "command" | "launch" | "send" | "refreshConfig" | "recheck"> & {
   /** Why this session, or with no id a new one, is out of reach although others are not. */
   away?(id?: string): string | null;
 };
@@ -318,7 +318,7 @@ export class Connector implements AgentHost {
     if (wish !== this.wish) return;
     const from = this.current();
     const projects = [...this.dir.projects.values()].filter((p) => !p.archived);
-    const named = project ? projects.filter((p) => p.title === project) : projects;
+    const named = project ? projects.filter((p) => this.dir.project(p.id) === project) : projects;
     const here = from && this.dir.projects.get(from.projectId);
     // a terminal's project may be one of T3 Code's by the same name
     const same = here?.archived ? projects.filter((x) => x.title === here.title) : [];
@@ -334,6 +334,10 @@ export class Connector implements AgentHost {
     this.focusId = this.draft.id;
     this.agent();
     this.sessions();
+  }
+
+  harnesses(): void {
+    void this.client.recheck();
   }
 
   settings(model?: string, effort?: Effort, mode?: ModeChoice): void {
@@ -686,7 +690,10 @@ export class Connector implements AgentHost {
     const preferred = [from, project, this.dir.config.defaultModel].find((m) => m && ready.some((p) => p.instanceId === m.instanceId));
     if (preferred) return preferred;
     const first = ready.find((p) => p.models.length > 0);
-    return first ? { instanceId: first.instanceId, model: first.models[0]!.slug } : null;
+    if (!first) return null;
+    // some have dozens, and the first may be one the owner never uses: rather what they last used it with
+    const last = this.dir.lastModel(first);
+    return last ?? { instanceId: first.instanceId, model: (first.models.find((m) => m.isDefault) ?? first.models[0]!).slug };
   }
 
   // ---- what changed in T3 Code ----
@@ -727,8 +734,7 @@ export class Connector implements AgentHost {
     });
     const d = this.placeholder;
     if (d) {
-      const project = this.dir.projects.get(d.projectId)?.title ?? "";
-      out.unshift({ id: d.id, title: "New session", project, harness: this.dir.harness(d.model.instanceId), state: "idle", followed: false });
+      out.unshift({ id: d.id, title: "New session", project: this.dir.project(d.projectId), harness: this.dir.harness(d.model.instanceId), state: "idle", followed: false });
     }
     return out;
   }

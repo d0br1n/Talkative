@@ -47,9 +47,9 @@ shoot() { # <label> <device type> <appearance> <situations...>
 
 take() { # <set>
   case "$1" in
-    big-dark) shoot big "$(device ' Pro$')" dark empty working speaking approval two approving muted stopping typing code down settings sessions pair computer relay offer ;;
-    small-dark) shoot small "$(device 'SE .3rd')" dark approval two typing asked settings sessions pair working computer relay offer ;;
-    big-light) shoot big "$(device ' Pro$')" light working approval muted settings sessions pair code computer relay offer ;;
+    big-dark) shoot big "$(device ' Pro$')" dark empty working speaking approval two approving muted stopping typing code down settings sessions pair computer relay offer new alone started ;;
+    small-dark) shoot small "$(device 'SE .3rd')" dark approval two typing asked settings sessions pair working computer relay offer new unsure ;;
+    big-light) shoot big "$(device ' Pro$')" light working approval muted settings sessions pair code computer relay offer new ;;
   esac
 }
 if [ -n "$only" ]; then take "$only"; else for set in big-dark small-dark big-light; do take "$set"; done; fi

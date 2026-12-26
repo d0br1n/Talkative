@@ -2,13 +2,15 @@ import SwiftUI
 import TalkativeCore
 
 /// Every session with its state, the focused one ticked. Tapping one switches to it, and the sheet
-/// closes once the voice has.
+/// closes once the voice has. A new one is started from here too.
 struct SessionsView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.tokens) private var tokens
     @Environment(\.dismiss) private var dismiss
     /// The session being switched to.
     @State private var coming: String?
+    /// The owner is choosing where a new one starts.
+    @State private var choosing = false
 
     /// How long to wait for the switch before the list can be used again.
     private static let patience: UInt64 = 5_000_000_000
@@ -32,6 +34,8 @@ struct SessionsView: View {
                         }
                     }
                     ActionButton(title: "New session", isPrimary: false, systemImage: "plus") {
+                        if NewSession(model.state) != nil { return choosing = true }
+                        // it says what is missing
                         model.send(.command(.newConversation))
                         dismiss()
                     }
@@ -46,6 +50,16 @@ struct SessionsView: View {
         .presentationBackground(tokens.background)
         .presentationCornerRadius(30)
         .presentationDetents([.fraction(0.66), .large])
+        .sheet(isPresented: $choosing) {
+            NewSessionView { dismiss() }
+                .environmentObject(model)
+        }
+        .task {
+            guard Demo.current?.opensNewSession == true else { return }
+            // once this sheet has come up
+            try? await Task.sleep(for: .seconds(1))
+            choosing = true
+        }
         .onChange(of: model.state.focus) { _, now in
             guard let coming, now == coming else { return }
             self.coming = nil

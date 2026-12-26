@@ -105,6 +105,14 @@ describe("taps while the owner talks", () => {
     expect(turns(r)).toEqual([]);
     expect(await r.news()).toContain(LINES.notSent);
   });
+  test("a new session where they chose: what they were saying was not for it", async () => {
+    const r = await on();
+    await during(r, "delete the branch we made", () => r.conv.onPhone({ t: "newSession", project: "docs", harness: "Codex" }));
+    const id = asked(r);
+    r.sessions(id, [draft(id), ...LIST]);
+    expect(turns(r)).toEqual([]);
+    expect(await r.news()).toContain(LINES.notSent);
+  });
   test("the session that has the focus already: nothing changes", async () => {
     const r = await on();
     await during(r, "run the tests", () => r.conv.onPhone({ t: "focus", id: "login" }));

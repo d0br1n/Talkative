@@ -7,6 +7,7 @@ export class FakeT3 {
   answers: Record<string, (payload: any) => unknown> = { "server.getConfig": () => ({ providers: [], settings: {} }) };
   /** the first item of each stream, by method */
   first: Record<string, (payload: any) => unknown> = {
+    subscribeServerConfig: () => ({ version: 1, type: "snapshot", config: this.answers["server.getConfig"]!({}) }),
     "orchestration.subscribeShell": () => ({ kind: "snapshot", snapshot: { projects: [], threads: [] } }),
     "orchestration.subscribeThread": () => ({ kind: "snapshot", projection: {} }),
   };

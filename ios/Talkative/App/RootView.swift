@@ -5,7 +5,7 @@ import TalkativeCore
 struct RootView: View {
     @StateObject private var model = AppModel()
     @State private var showingSettings = Demo.opensSettings
-    @State private var showingSessions = Demo.current == .sessions
+    @State private var showingSessions = Demo.current == .sessions || Demo.current?.opensNewSession == true
     @Environment(\.tokens) private var tokens
     @Environment(\.scenePhase) private var scenePhase
 
