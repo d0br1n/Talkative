@@ -97,17 +97,29 @@ private struct EntryRow: View, Equatable {
 
     var body: some View {
         switch entry {
-        case .you(let text):
-            Text(verbatim: text)
-                .font(.callout)
-                .foregroundStyle(tokens.text)
-                .textSelection(.enabled)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(tokens.control, in: .squircle(18))
-                .padding(.leading, 60)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .accessibilityLabel(Text(verbatim: "You: \(text)"))
+        case .you(let text, let meant):
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: text)
+                    .font(.callout)
+                    .foregroundStyle(tokens.text)
+                    .textSelection(.enabled)
+                if let meant {
+                    Text(verbatim: meant)
+                        .font(.footnote)
+                        .foregroundStyle(tokens.muted)
+                        .lineLimit(3)
+                        // else it gives way first when the transcript just fits
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(tokens.control, in: .squircle(18))
+            .padding(.leading, 60)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: "You: \(text)"))
+            .accessibilityValue(Text(verbatim: meant.map { "It stands for: \($0)" } ?? ""))
         case .agent(let reply):
             AgentReply(segments: ReplyLayout.layout(reply))
         case .narration(let text):

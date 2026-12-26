@@ -32,6 +32,26 @@ final class ConversationStoreTests: XCTestCase {
         XCTAssertEqual(run([rx(.heard(text: "hi"))]).entries, [.you("hi")])
     }
 
+    func testWhatWordsStandForIsWithTheWords() {
+        let s = run([rx(.heard(text: "go on")), rx(.heard(text: "ship it")), rx(.narration(text: "a")), rx(.meant(text: "Run the tests."))])
+        XCTAssertEqual(s.entries, [.you("go on"), .you("ship it", meant: "Run the tests."), .narration("a")])
+        // a typed phrase is taken in as it was typed: that closes the type bar
+        XCTAssertEqual(s.lastHeard, "ship it")
+        XCTAssertEqual(s.heard, 2)
+    }
+
+    func testWhatWordsStandForIsNotGivenToOlderWords() {
+        let said = [rx(.heard(text: "go on"))]
+        for away in [[StoreAction.connection(.reconnecting), .connection(.connected)], [.voiceJoined]] {
+            XCTAssertEqual(run(said + away + replay() + [rx(.meant(text: "Run."))]).entries, [.you("go on")])
+            let after = run(said + away + replay() + [rx(.heard(text: "ship it")), rx(.meant(text: "Run."))])
+            XCTAssertEqual(after.entries, [.you("go on"), .you("ship it", meant: "Run.")])
+            XCTAssertEqual(run(away + replay(), from: after).entries, after.entries)
+        }
+        XCTAssertEqual(run(said + [rx(.meant(text: "a")), rx(.meant(text: "b"))]).entries, [.you("go on", meant: "a")], "one explains one")
+        XCTAssertEqual(run([rx(.meant(text: "a"))]).entries, [])
+    }
+
     func testNarrationAppendsThenReplacesLast() {
         let s = run([rx(.heard(text: "hi")), rx(.narration(text: "a")), rx(.narration(text: "b"))])
         XCTAssertEqual(s.entries, [.you("hi"), .narration("b")])

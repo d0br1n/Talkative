@@ -4,10 +4,10 @@
 // through the ports.
 import { plainChoice } from "../shared/choice.js";
 import type { AgentToVoice, SessionInfo, VoiceToAgent } from "../shared/link.js";
-import type { ToPhone } from "../shared/phone.js";
+import type { Phrase, ToPhone } from "../shared/phone.js";
 import { LINES } from "./lines.js";
 import { Questions, type Question, type QuestionPorts } from "./questions.js";
-import { choose, matchSessionCommand, type Choice, type Place, type SessionCommand } from "./session-commands.js";
+import { choose, matchSessionCommand, standsFor, type Choice, type Place, type SessionCommand } from "./session-commands.js";
 import { goneLine, listLines, questionLine, talkingTo, whichLine } from "./session-lines.js";
 import { Sessions } from "./sessions.js";
 
@@ -38,6 +38,8 @@ export interface SessionPorts extends QuestionPorts {
   say(text: string): void;
   /** Say that their words were not sent: a line they must hear. */
   refuse(line: string): void;
+  /** The owner's own command that these words are. */
+  own(text: string): Phrase | undefined;
   /** Tell of this question in another session, once the owner is not talking. */
   announce(q: Question, line: string): void;
   /** Send words to the focused session. `question`: the id of the one they answer. */
@@ -103,7 +105,13 @@ export class SessionMode {
     // words begun before the voice asked are no answer to it
     const choice = knew.moves === this.moves ? this.choice : null;
     this.choice = null;
-    const c = (choice && choose(text, choice, this.sessions)) ?? matchSessionCommand(text, this.sessions);
+    let c = (choice && choose(text, choice, this.sessions)) ?? matchSessionCommand(text, this.sessions);
+    const own = c ? undefined : this.o.own(text);
+    if (own?.does === "say") {
+      this.o.phone({ t: "meant", text: own.text! });
+      return this.words(own.text!, knew);
+    }
+    if (own) c = standsFor(own, this.sessions);
     if (!c) return this.words(text, knew);
     const down = this.o.down();
     if (down) return c.do === "list" || c.do === "who" ? this.o.say(down) : this.astray(down);
@@ -130,7 +138,7 @@ export class SessionMode {
       case "which": {
         const all = c.kind === "project" ? this.sessions.projects : this.sessions.harnesses;
         this.choice = { kind: c.kind, names: c.names.length ? c.names : all, place: c.place };
-        return this.astray(whichLine(c.kind, c.names, all));
+        return this.astray(whichLine(c.kind, c.names, all, c.place.exact ? c.place[c.kind] : undefined));
       }
     }
   }

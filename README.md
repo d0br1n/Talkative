@@ -54,6 +54,10 @@ To talk to all your T3 Code sessions instead of a single Claude, see
 
 The app is built unsigned in CI and installed with SideStore on a free Apple ID.
 
+Settings > Voice commands lists what you can say to the voice itself, such as "switch to" and the name of a
+session. You add your own there: "ship it" can stand for a longer instruction to the agent, for a new session in a
+certain project, or for going to a certain session. One of your own runs only when it is all you say.
+
 - [docs/ios/install.md](docs/ios/install.md): installing it and pairing with the voice side.
 - [docs/ios/device-checklist.md](docs/ios/device-checklist.md): what to check on a real iPhone.
 

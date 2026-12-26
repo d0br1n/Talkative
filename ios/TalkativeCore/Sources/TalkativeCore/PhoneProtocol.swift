@@ -48,6 +48,8 @@ public struct PhoneProtocolError: Error, Equatable {
 
 public enum ToPhone: Equatable {
     case heard(text: String)
+    /// The words last heard are a command of the owner's own: the agent gets this instead of them.
+    case meant(text: String)
     case blockStart(turnId: String, block: Int)
     case blockEnd(turnId: String, block: Int)
     case delta(turnId: String, block: Int, text: String)
@@ -71,6 +73,11 @@ public enum ToPhone: Equatable {
     case move(Move)
     /// By a relay only: the room token to use from now on.
     case token(String)
+    /// Every voice command there is now. With a `request` it answers the phone's `savePhrase` or `dropPhrase` of that
+    /// one, and `error` says why nothing was changed. An older voice side never sends it.
+    case phrases(own: [Phrase], builtIn: [BuiltInPhrase], request: String? = nil, error: String? = nil)
+    /// What was heard after a `listen`.
+    case listened(Listened)
 }
 
 public enum FromPhone: Equatable {
@@ -89,6 +96,12 @@ public enum FromPhone: Equatable {
     case harnesses
     /// Changes what is in it. With nothing in it, it asks how things are.
     case setup(id: String, SetupChange)
+    /// Keeps a voice command, new or changed. Like the two below only for a computer that sent `phrases`.
+    case savePhrase(request: String, Phrase)
+    case dropPhrase(request: String, id: String)
+    /// What the owner says next comes back as `listened` and goes to no agent. Without a phrase that is over.
+    /// `id` is the command being changed.
+    case listen(phrase: String? = nil, id: String? = nil)
 }
 
 public enum PhoneCodec {
@@ -96,6 +109,7 @@ public enum PhoneCodec {
         let r = try Reader(data)
         switch r.type {
         case "heard": return .heard(text: try r.string("text"))
+        case "meant": return .meant(text: try r.string("text"))
         case "blockStart": return .blockStart(turnId: try r.string("turnId"), block: try r.int("block"))
         case "blockEnd": return .blockEnd(turnId: try r.string("turnId"), block: try r.int("block"))
         case "delta":
@@ -128,6 +142,13 @@ public enum PhoneCodec {
             return .move(Move(id: try r.string("id"), to: try r.enumValue("to"), address: try r.string("address"), room: try r.string("room"),
                               token: try r.string("token"), key: try r.optional("key", r.base64)))
         case "token": return .token(try r.string("token"))
+        case "phrases":
+            return .phrases(own: try r.list("own").map(phrase),
+                            builtIn: try r.list("builtIn").map { BuiltInPhrase(phrase: try $0.string("phrase"), does: try $0.string("does")) },
+                            request: try r.optional("request", r.string), error: try r.optional("error", r.string))
+        case "listened":
+            return .listened(Listened(phrase: try r.string("phrase"), text: try r.string("text"), fits: try r.bool("fits"),
+                                      problem: try r.optional("problem", r.string)))
         default: throw PhoneProtocolError("unknown message type: \(r.type)")
         }
     }
@@ -137,6 +158,23 @@ public enum PhoneCodec {
         SessionInfo(id: try r.string("id"), title: try r.string("title"), project: try r.string("project"),
                     harness: try r.string("harness"), state: SessionState(rawValue: try r.string("state")),
                     followed: try r.bool("followed"))
+    }
+
+    /// Strict on every field but `does`, like a session on its state.
+    private static func phrase(_ r: Reader) throws -> Phrase {
+        Phrase(id: try r.string("id"), phrase: try r.string("phrase"), heard: try r.strings("heard"), does: PhraseKind(rawValue: try r.string("does")),
+               text: try r.optional("text", r.string), project: try r.optional("project", r.string), harness: try r.optional("harness", r.string),
+               session: try r.optional("session", r.string), title: try r.optional("title", r.string))
+    }
+
+    private static func object(_ p: Phrase) -> [String: Any] {
+        var o: [String: Any] = ["id": p.id, "phrase": p.phrase, "heard": p.heard, "does": p.does.rawValue]
+        if let text = p.text { o["text"] = text }
+        if let project = p.project { o["project"] = project }
+        if let harness = p.harness { o["harness"] = harness }
+        if let session = p.session { o["session"] = session }
+        if let title = p.title { o["title"] = title }
+        return o
     }
 
     /// Lenient on words only: a connection or a note this app does not know is shown as it came.
@@ -179,6 +217,9 @@ public enum PhoneCodec {
                 connection: try r.optionalEnum("connection"),
                 relay: access.count == 3 ? RelayAccess(sent: access[0], key: access[1], secret: access[2]) : nil,
                 unpair: try r.optional("unpair", r.bool) ?? false))
+        case "savePhrase": return .savePhrase(request: try r.string("request"), try phrase(r))
+        case "dropPhrase": return .dropPhrase(request: try r.string("request"), id: try r.string("id"))
+        case "listen": return .listen(phrase: try r.optional("phrase", r.string), id: try r.optional("id", r.string))
         default: throw PhoneProtocolError("unknown message type: \(r.type)")
         }
     }
@@ -214,6 +255,15 @@ public enum PhoneCodec {
             if let way = c.connection { o["connection"] = way.rawValue }
             if let r = c.relay { o["relayAddress"] = r.address; o["relayKey"] = r.key; o["relaySecret"] = r.secret }
             if c.unpair { o["unpair"] = true }
+        case .savePhrase(let request, let p):
+            o = object(p)
+            o["t"] = "savePhrase"
+            o["request"] = request
+        case .dropPhrase(let request, let id): o = ["t": "dropPhrase", "request": request, "id": id]
+        case .listen(let phrase, let id):
+            o = ["t": "listen"]
+            if let phrase { o["phrase"] = phrase }
+            if let id { o["id"] = id }
         }
         return try serialize(o)
     }
@@ -222,6 +272,7 @@ public enum PhoneCodec {
         var o: [String: Any]
         switch m {
         case .heard(let text): o = ["t": "heard", "text": text]
+        case .meant(let text): o = ["t": "meant", "text": text]
         case .blockStart(let id, let b): o = ["t": "blockStart", "turnId": id, "block": b]
         case .blockEnd(let id, let b): o = ["t": "blockEnd", "turnId": id, "block": b]
         case .delta(let id, let b, let text): o = ["t": "delta", "turnId": id, "block": b, "text": text]
@@ -274,6 +325,13 @@ public enum PhoneCodec {
             o = ["t": "move", "id": m.id, "to": m.to.rawValue, "address": m.address, "room": m.room, "token": m.token]
             if let key = m.key { o["key"] = key.base64EncodedString() }
         case .token(let token): o = ["t": "token", "token": token]
+        case .phrases(let own, let builtIn, let request, let error):
+            o = ["t": "phrases", "own": own.map(object), "builtIn": builtIn.map { ["phrase": $0.phrase, "does": $0.does] }]
+            if let request { o["request"] = request }
+            if let error { o["error"] = error }
+        case .listened(let l):
+            o = ["t": "listened", "phrase": l.phrase, "text": l.text, "fits": l.fits]
+            if let problem = l.problem { o["problem"] = problem }
         }
         return try serialize(o)
     }

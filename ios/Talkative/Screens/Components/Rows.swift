@@ -42,26 +42,71 @@ struct SwitchRow: View {
 /// One of several, all in sight: the chosen one has the tick.
 struct ChoiceRow: View {
     let title: String
+    var detail: String?
     let chosen: Bool
     let choose: () -> Void
     @Environment(\.tokens) private var tokens
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         Button(action: choose) {
             HStack(spacing: 12) {
-                Text(verbatim: title)
-                    .foregroundStyle(tokens.text)
-                    .multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: title)
+                        .foregroundStyle(tokens.text)
+                    if let detail {
+                        Text(verbatim: detail)
+                            .font(.footnote)
+                            .foregroundStyle(tokens.muted)
+                    }
+                }
+                .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 RowMark(kind: chosen ? .chosen : .none)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .frame(minHeight: 52)
+            .opacity(isEnabled ? 1 : 0.5)
         }
         .buttonStyle(RowStyle())
         .accessibilityLabel(Text(verbatim: title))
+        .accessibilityValue(Text(verbatim: detail ?? ""))
         .accessibilityAddTraits(chosen ? [.isSelected] : [])
+    }
+}
+
+/// Words that can be said, and what they do.
+struct PhraseRow: View {
+    let phrase: String
+    let does: String
+    /// The most lines of what it does; nil for all of them.
+    var lines: Int?
+    /// It leads to a screen of its own.
+    var opens = false
+    @Environment(\.tokens) private var tokens
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: "“\(phrase)”")
+                    .foregroundStyle(tokens.text)
+                Text(verbatim: does)
+                    .font(.footnote)
+                    .foregroundStyle(tokens.muted)
+                    // the largest text has only a few words on a line
+                    .lineLimit(textSize.isAccessibilitySize ? lines.map { $0 * 2 } : lines)
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if opens { RowIcon("chevron.right") }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(minHeight: 60)
+        .accessibilityElement(children: .combine)
     }
 }
 

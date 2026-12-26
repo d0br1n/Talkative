@@ -9,6 +9,7 @@ import { PhoneConnection, SAYS as CONNECTION_SAYS } from "./connection";
 import { LinkServer } from "./link-server";
 import { loadOrCreateKeys } from "./livekit";
 import { PhoneLog } from "./phone-log";
+import { Phrases } from "./phrases";
 import { connectionOf, SetupSettings } from "./setup-settings";
 import { SoundServer } from "./sound-server";
 import { SpeechSwap } from "./speech-swap";
@@ -68,7 +69,7 @@ export function runVoice(config: Config, blocked: (bind: string) => string | nul
     const conversation = new VoiceConversation({
       stt: worker, tts: worker, speaker: connection.speaker, phone: connection.phone, agent: link, verbosity: v.verbosity,
       model: config.agent.model, effort: config.agent.effort, turnPrefix: `o-${Date.now().toString(36)}`,
-      phoneLog: new PhoneLog({ path: join(homeDir(), "phone.log") }),
+      phoneLog: new PhoneLog({ path: join(homeDir(), "phone.log") }), phrases: new Phrases(),
       approvalTimeoutMs: /^\d+$/.test(process.env.TALKATIVE_APPROVAL_TIMEOUT_MS ?? "") ? Number(process.env.TALKATIVE_APPROVAL_TIMEOUT_MS) : undefined,
     });
     const setup = new SetupSettings({

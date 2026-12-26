@@ -40,6 +40,8 @@ final class AppModel: ObservableObject {
     /// The owner's mic choice when an interruption began (or their latest during it); nil when
     /// none is in progress.
     private var micBeforeInterruption: Bool?
+    /// The owner is muted, and only says a phrase to try it out.
+    private var mutesAfterTrying = false
     /// The scene is in the foreground and active.
     private var active = true
     /// Ends overdue approvals once a second while any with a deadline is shown and the scene is active.
@@ -49,6 +51,11 @@ final class AppModel: ObservableObject {
     /// How long a choice or an answer is shown as on its way without the voice's word for it.
     private static let patience: UInt64 = 8_000_000_000
     private static let answerShown: UInt64 = 800_000_000
+    /// How long the computer has to keep or delete a voice command.
+    private static let commandPatience: UInt64 = 10_000_000_000
+    /// The owner has 20 s to begin, which the computer counts and says when they are over. What they begin just before
+    /// that still counts, so this waits longer: it is for a computer that says nothing.
+    private static let tryOutPatience: UInt64 = 26_000_000_000
 
     init() {
         let log = RemoteLog()
@@ -229,6 +236,52 @@ final class AppModel: ObservableObject {
         return id
     }
 
+    /// Keeps or deletes a voice command. What comes of it is in `state.commands`, by its request.
+    func changeCommand(_ m: FromPhone, request: String) {
+        send(m)
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: AppModel.commandPatience)
+            self?.dispatch(.commandOver(request: request))
+        }
+    }
+
+    /// What the owner says next comes back in `state.tryOut`, under the number this gives, and no agent gets it.
+    /// `id` is the command being changed.
+    func tryOut(_ phrase: String, id: String?) -> Int? {
+        if !state.mic, !endInterruption() {
+            // a call or Siri has the microphone: say so, and do not listen to nothing
+            dispatch(.sent(.listen(phrase: phrase, id: id)))
+            dispatch(.unsent(.listen(phrase: phrase, id: id)))
+            return state.tryOut?.number
+        }
+        let muted = !state.mic
+        if muted { send(.mic(on: true)) }
+        send(.listen(phrase: phrase, id: id))
+        mutesAfterTrying = muted
+        muteAgain()
+        guard let number = state.tryOut?.number else { return nil }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: AppModel.tryOutPatience)
+            guard let self, self.state.tryOut?.number == number, self.state.tryOut?.isListening == true else { return }
+            self.dispatch(.tryOutOver(number: number))
+            // whatever the computer's clock says: from here on the agent gets what is said
+            self.send(.listen())
+        }
+        return number
+    }
+
+    /// The agent gets the owner's words again.
+    func endTryOut() {
+        if state.tryOut?.isListening == true { send(.listen()) }
+    }
+
+    /// The microphone was on for a try-out only, and that is over.
+    private func muteAgain() {
+        guard mutesAfterTrying, state.tryOut?.isListening != true else { return }
+        mutesAfterTrying = false
+        send(.mic(on: false))
+    }
+
     /// The scene's phase, from the root view. In the background the level taps stop posting;
     /// back in the foreground, overdue approvals end and an interruption whose end never came
     /// is treated as ended.
@@ -239,17 +292,23 @@ final class AppModel: ObservableObject {
         watchApprovals()
         guard on else { return }
         expireApprovals()
-        if micBeforeInterruption != nil {
-            do {
-                try audio.activate()
-            } catch {
-                // a call still holds the session: keep waiting for the real end
-                log.add(.error, "audio session: reactivate failed, still interrupted: \(error.localizedDescription)")
-                return
-            }
-            log.add(.info, "interruption: no end arrived; ending it on return to the foreground")
-            interruptionEnded()
+        endInterruption()
+    }
+
+    /// Ends an interruption whose end never came. False while something still holds the microphone.
+    @discardableResult
+    private func endInterruption() -> Bool {
+        guard micBeforeInterruption != nil else { return true }
+        do {
+            try audio.activate()
+        } catch {
+            // a call still holds the session: keep waiting for the real end
+            log.add(.error, "audio session: reactivate failed, still interrupted: \(error.localizedDescription)")
+            return false
         }
+        log.add(.info, "interruption: no end arrived; ending it now")
+        interruptionEnded()
+        return true
     }
 
     // MARK: - The computer's settings, and the way to it
@@ -320,7 +379,13 @@ final class AppModel: ObservableObject {
         room.onVoiceJoined = { [weak self] in self?.dispatch(.voiceJoined) }
         room.onMessage = { [weak self] m in self?.received(m) }
         room.onUnsent = { [weak self] m in self?.dispatch(.unsent(m)) }
-        room.onMicFailed = { [weak self] in self?.dispatch(.sent(.mic(on: false))) }
+        room.onMicFailed = { [weak self] in
+            guard let self else { return }
+            let trying = self.state.tryOut?.isListening == true
+            self.dispatch(.sent(.mic(on: false)))
+            // the computer has not heard of it, and would take the next words for the phrase
+            if trying { self.room.send(.listen()) }
+        }
         room.greeting = { [weak self] in
             guard let self else { return [] }
             return [.mic(on: self.state.mic), .audio(on: self.state.audio)]
@@ -343,6 +408,7 @@ final class AppModel: ObservableObject {
     private func deliver(_ m: FromPhone) {
         dispatch(.sent(m))
         room.send(m)
+        muteAgain()
         guard case .settings = m, !state.wish.isEmpty else { return }
         let wishes = state.wishes
         Task { [weak self] in
@@ -366,8 +432,10 @@ final class AppModel: ObservableObject {
 
     private func received(_ m: ToPhone) {
         if aboutPairing(m) { return }
-        let wanted = state.replaysWanted
+        let wanted = state.replaysWanted, trying = state.tryOut?.isListening == true
         dispatch(.received(m))
+        // it may be the late answer to one before, of the same phrase: the computer would go on listening for this one
+        if case .listened = m, trying, state.tryOut?.isListening != true { room.send(.listen()) }
         // the voice answers every hello with all it has
         if state.replaysWanted != wanted { room.send(.hello(protocol: phoneProtocolVersion)) }
     }
@@ -376,6 +444,8 @@ final class AppModel: ObservableObject {
         let cards = self.cards, focus = state.focus
         TalkativeCore.reduce(&state, action)
         watchApprovals()
+        // the computer has to hear first that it is over: `deliver` does it for this one
+        if case .sent(.listen) = action {} else { muteAgain() }
         if stop.isPending, state.connection != .connected || state.agent == .down || state.focus != focus { stop.failed() }
         switch action {
         case .unsent(.command(.stop)), .voiceJoined:

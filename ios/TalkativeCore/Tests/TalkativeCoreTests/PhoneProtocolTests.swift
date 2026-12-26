@@ -92,6 +92,12 @@ final class PhoneProtocolTests: XCTestCase {
         XCTAssertEqual(try canon(PhoneCodec.encode(m)), try canon(data))
     }
 
+    func testAVoiceCommandThisAppDoesNotKnowKeepsTheWholeList() throws {
+        let m = try roundTrip(#"{"t":"phrases","own":[{"id":"a","phrase":"Sing","heard":[],"does":"sing","text":"La."},{"id":"b","phrase":"Go","heard":["Row"],"does":"new"}],"builtIn":[]}"#)
+        XCTAssertEqual(m, .phrases(own: [Phrase(id: "a", phrase: "Sing", does: .other("sing"), text: "La."), Phrase(id: "b", phrase: "Go", heard: ["Row"], does: .new)], builtIn: []))
+        for k in ["say", "new", "switch"] { XCTAssertNotEqual(PhraseKind(rawValue: k), .other(k)) }
+    }
+
     func testAKnownStateIsNeverOther() {
         for s in ["needsApproval", "needsAnswer", "working", "failed", "idle"] {
             XCTAssertEqual(SessionState(rawValue: s).rawValue, s)

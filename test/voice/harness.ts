@@ -1,7 +1,8 @@
 // Fakes for the voice conversation: no audio device, no models, no network.
 import type { AgentToVoice, SessionInfo, VoiceToAgent } from "../../src/shared/link.js";
-import type { ToPhone } from "../../src/shared/phone.js";
+import type { Phrase, ToPhone } from "../../src/shared/phone.js";
 import { VoiceConversation, type VoiceConversationOptions } from "../../src/voice/conversation.js";
+import { Phrases } from "../../src/voice/phrases.js";
 
 export const FRAME_MS = 20;
 const FRAME_SAMPLES = 48 * FRAME_MS;
@@ -142,6 +143,19 @@ export function rig(o: { connected?: boolean } & Partial<VoiceConversationOption
   };
   const spoken = () => speaker.played.map((p) => tts.textOf(p));
   return { conv, stt, tts, speaker, agent, phone, feed, talk, pause, utter, agentSays, reply, spoken };
+}
+
+/** One of the owner's own commands. */
+export const say = (phrase: string, text: string, o: Partial<Phrase> = {}): Phrase => ({ id: `say ${phrase}`, phrase, heard: [], does: "say", text, ...o });
+
+/** The owner's own commands, kept in this file. */
+export function phrases(path: string, ...own: Phrase[]): Phrases {
+  const p = new Phrases(path);
+  for (const one of own) {
+    const why = p.save(one);
+    if (why) throw new Error(`${one.phrase}: ${why}`);
+  }
+  return p;
 }
 
 /** A session as the agent side lists it. */
