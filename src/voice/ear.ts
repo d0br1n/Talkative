@@ -58,6 +58,8 @@ export type EarOptions = EarSettings & {
 };
 
 const RATE = 16_000;
+/** Less sound than this is no word yet: a knock, or the first of one. */
+const WORD_MS = 200;
 
 export class Ear {
   private recording: Int16Array[] = [];
@@ -71,6 +73,8 @@ export class Ear {
   private bargeMs = 0;
   private bargeQuietMs = 0;
   private barged = false;
+  /** how much of the open recording was loud enough for speech */
+  private spokenMs = 0;
   /** the open recording ends at its next short gap */
   private parting = false;
   private carry = new Int16Array(0);
@@ -102,11 +106,23 @@ export class Ear {
     return this.recordingOpen && this.peak >= this.o.minSpeechPeak && this.quietMs >= this.o.bargeInGapMs;
   }
 
-  /** What is said next is an utterance of its own: an open recording ends now, or, in the middle of a word, right after it. */
-  part(): void {
-    if (!this.recordingOpen) return;
+  /**
+   * What is said next is an utterance of its own: an open recording ends now, or, in the middle of words, right after
+   * them. One that is no word yet may be the first of what is said next: it starts over with it. `on` false takes it back.
+   */
+  part(on = true): void {
+    this.parting = false;
+    if (!on || !this.recordingOpen) return;
     if (this.quietMs >= this.o.bargeInGapMs || this.peak < this.o.minSpeechPeak) return this.finish();
-    this.parting = true;
+    if (this.spokenMs >= WORD_MS) {
+      this.parting = true;
+      return;
+    }
+    const begun = this.recording;
+    this.peak = 0; // nothing goes out
+    this.finish();
+    this.preRoll = begun;
+    this.preRollSamples = begun.reduce((n, b) => n + b.length, 0);
   }
 
   /** One frame of 48 kHz mono Int16 from the phone. */
@@ -131,6 +147,7 @@ export class Ear {
     this.quietMs = 0;
     this.peak = 0;
     this.recordedMs = 0;
+    this.spokenMs = 0;
     this.bargeMs = 0;
     this.bargeQuietMs = 0;
     this.barged = false;
@@ -177,6 +194,7 @@ export class Ear {
       this.preRollSamples = 0;
       this.quietMs = 0;
       this.peak = heard;
+      this.spokenMs = this.loudMs;
       this.recordedMs = (this.recording.reduce((n, b) => n + b.length, 0) / RATE) * 1000;
       o.onSpeechStart();
       return;
@@ -185,6 +203,7 @@ export class Ear {
     this.recording.push(frame);
     this.peak = Math.max(this.peak, heard);
     this.recordedMs += ms;
+    if (loud) this.spokenMs += ms;
     this.quietMs = loud ? 0 : this.quietMs + ms;
     if (this.quietMs < (this.parting ? o.bargeInGapMs : o.endOfTurnPauseMs) && this.recordedMs < o.maxUtteranceMs) return;
     this.finish();
@@ -199,6 +218,7 @@ export class Ear {
     this.quietMs = 0;
     this.peak = 0;
     this.recordedMs = 0;
+    this.spokenMs = 0;
     this.barged = false;
     this.parting = false;
     this.bargeMs = 0;

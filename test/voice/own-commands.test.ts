@@ -421,6 +421,17 @@ describe("trying one out", () => {
         expect(r.phone.of("listened")).toEqual([{ t: "listened", phrase: "Ship it", text: "Ship it.", fits: true }]);
       }
 
+      // no gap to end it at: a knock, or the first of the phrase itself
+      for (const gap of [0, 40, 100, 160]) {
+        const r = await make();
+        r.stt.texts.push("Ship it.");
+        r.feed(() => tone(0.03), 80);
+        listen(r, "Ship it", SHIP.id);
+        if (gap) r.feed(silence, gap);
+        await phrase(r);
+        only(r, { text: "Ship it.", fits: true });
+      }
+
       const again = await make();
       again.stt.texts.push("Shi", "Ship it.");
       listen(again, "Ship it", SHIP.id);
@@ -431,6 +442,64 @@ describe("trying one out", () => {
       await phrase(again);
       only(again, { text: "Ship it.", fits: true });
     }
+  });
+  test("a sentence with a short gap is still one, after a try-out and when one was taken back", async () => {
+    const sentence = async (r: ReturnType<typeof rig>) => {
+      r.stt.calls = 0;
+      r.stt.texts.push("One sentence.");
+      r.talk(500);
+      r.feed(silence, 260);
+      r.talk(500);
+      r.feed(silence, 1600);
+      await settle();
+      expect(r.stt.calls).toBe(1);
+      expect(texts(r).at(-1)).toBe("One sentence.");
+    };
+    const ear = { endOfTurnPauseMs: 1500 };
+    const r = alone({ ear });
+    r.stt.texts.push("OK, let's see.", "Ship it.");
+    r.talk(400);
+    listen(r, "Ship it", SHIP.id);
+    r.feed(silence, 300);
+    r.talk(600);
+    r.feed(silence, 1600);
+    await settle();
+    await sentence(r);
+
+    r.talk(400);
+    listen(r);
+    r.conv.onPhone({ t: "mic", on: false });
+    r.conv.onPhone({ t: "mic", on: true });
+    await sentence(r);
+
+    r.stt.texts.push("Half a sentence, and the rest.");
+    r.stt.calls = 0;
+    r.talk(500);
+    listen(r);
+    r.conv.onPhone({ t: "listen" });
+    r.talk(500);
+    r.feed(silence, 260);
+    r.talk(500);
+    r.feed(silence, 1600);
+    await settle();
+    expect(r.stt.calls).toBe(1);
+    expect(texts(r).at(-1)).toBe("Half a sentence, and the rest.");
+  });
+  test("a soft sound while the words are transcribed does not answer for them", async () => {
+    const r = alone();
+    let done: (text: string) => void = () => {};
+    r.stt.transcribe = () => new Promise((resolve) => (done = resolve));
+    listen(r, "Ship it", SHIP.id);
+    r.talk(600);
+    r.pause();
+    await settle();
+    r.feed(() => tone(0.015), 80);
+    r.pause();
+    await settle();
+    expect(about(r)).toEqual([]);
+    done("Ship it.");
+    await settle();
+    only(r, { text: "Ship it.", fits: true });
   });
   test("said again before the answer is there: nobody gets it", async () => {
     const r = await among();

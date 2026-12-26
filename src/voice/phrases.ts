@@ -83,15 +83,16 @@ export function says(said: readonly string[], phrase: readonly string[]): boolea
 }
 
 /**
- * What was heard, once: a short clip that came back repeated would else be learnt as the repetition. Of all that it can
- * be a repetition of, the one about as long as the phrase: "test the test" is not "test the" said again.
+ * What was heard, once: a short clip that came back repeated would else be learnt as the repetition. One that breaks off
+ * may be none: "test the test" is not "test the" said again. There it is the part about as long as the phrase.
  */
 function once(text: string, phrase: string): string {
   const said = words(text);
   const length = words(phrase).join("").length;
   const off = (part: readonly string[]) => Math.abs(part.join("").length - length);
   const parts = said.map((_, i) => said.slice(0, i + 1)).filter((part) => says(said, part));
-  const best = parts.reduce((a, b) => (off(b) < off(a) ? b : a), said);
+  const best = parts.find((part) => said.join("").length % part.join("").length === 0 && part.length < said.length)
+    ?? parts.reduce((a, b) => (off(b) < off(a) ? b : a), said);
   return best.length < said.length ? best.join(" ") : text;
 }
 

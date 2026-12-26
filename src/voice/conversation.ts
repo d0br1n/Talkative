@@ -744,8 +744,10 @@ export class VoiceConversation {
         this.tellPhrases(m.request, this.o.phrases?.drop(m.id));
         return;
       case "listen":
-        if (m.phrase === undefined) this.tryOuts.forget();
-        else if (this.o.phrases) {
+        if (m.phrase === undefined) {
+          this.ear.part(false);
+          this.tryOuts.forget();
+        } else if (this.o.phrases) {
           // a recording stays open for a while after any sound: the phrase must not become the end of it
           this.ear.part();
           this.tryOuts.listen(m.phrase, m.id);

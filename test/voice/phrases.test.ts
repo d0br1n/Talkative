@@ -332,6 +332,7 @@ describe("trying one out", () => {
     for (const [heard, phrase, learnt] of [
       ["Check the check.", "Check the checks", "Check the check."], ["Stab by stab.", "Step by step", "Stab by stab."],
       ["Text the text. Text the text.", "Test the test", "text the text"], ["Chip it chip", "Ship it", "chip it"],
+      ["Make a poll. Make a poll.", "Make a pull request", "make a poll"],
     ] as const) {
       const p = having();
       expect(p.tryOut(heard, phrase)).toMatchObject({ text: learnt, fits: false });
