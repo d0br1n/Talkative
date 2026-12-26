@@ -8,7 +8,7 @@
       "bundleIdentifier": "io.github.d0br1n.talkative",
       "developerName": "d0br1n",
       "subtitle": "Talk with your coding agent.",
-      "localizedDescription": "A voice front end for your agent, over your tailnet.",
+      "localizedDescription": "Hold spoken conversations with your coding agents. Speech is recognised and spoken on your own computer, which the app reaches over Tailscale or a relay of your own.",
       "iconURL": "https://raw.githubusercontent.com/d0br1n/Talkative/main/ios/Talkative/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
       "appPermissions": {
         "entitlements": [],

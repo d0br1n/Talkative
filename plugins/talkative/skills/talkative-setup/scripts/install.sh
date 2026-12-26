@@ -8,7 +8,7 @@
 # TALKATIVE_SOURCE=<folder> uses a checkout instead of downloading the program.
 set -eu
 
-VERSION=0.6.0
+VERSION=0.7.0
 REPO=https://github.com/d0br1n/Talkative
 BUN=1.5.0
 UV=0.14.0

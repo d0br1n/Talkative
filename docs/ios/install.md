@@ -30,8 +30,6 @@ release shows up as an update.
 [latest release](https://github.com/d0br1n/Talkative/releases/latest), save it in Files on the
 iPhone, then in SideStore tap `+` on My Apps and choose the file.
 
-There is no release until the owner tags one (`v*`). Until then there is nothing to install.
-
 ## 3. Keeping it alive
 
 SideStore refreshes apps on its own when it can run in the background, and you can refresh by hand
