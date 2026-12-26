@@ -39,8 +39,34 @@ export interface SetupNote { what: SetupItem; text: string; locked: boolean }
 /** One of several to choose from. */
 export interface Engine { id: string; name: string }
 
+/** What one of the owner's own voice commands does: words for the agent, a new session, or another session. */
+export const PHRASE_KINDS = ["say", "new", "switch"] as const;
+export type PhraseKind = (typeof PHRASE_KINDS)[number];
+/** One of the owner's own voice commands: words that stand for something else when nothing more is said. */
+export interface Phrase {
+  /** A UUID that the phone made up: saving the same one again replaces it. */
+  id: string;
+  /** As the owner wrote it. */
+  phrase: string;
+  /** What the speech recognition made of it when the owner said it, where that was something else. */
+  heard: string[];
+  does: PhraseKind;
+  /** `say`: what the agent gets. */
+  text?: string;
+  /** `new`: exact names. What is missing comes from the focused session. */
+  project?: string;
+  harness?: string;
+  /** `switch`: the session's id, and its title when it was chosen. */
+  session?: string;
+  title?: string;
+}
+/** What can be said without setting it up, and what that does, in words for the owner. */
+export interface BuiltInPhrase { phrase: string; does: string }
+
 export type ToPhone =
   | { t: "heard"; text: string }
+  /** The words of the last `heard` are a command of the owner's own, and stand for this: the agent gets it instead. */
+  | { t: "meant"; text: string }
   | { t: "blockStart" | "blockEnd"; turnId: string; block: number }
   | { t: "delta"; turnId: string; block: number; text: string }
   | { t: "sentence"; turnId: string; index: number; text: string }
@@ -83,7 +109,18 @@ export type ToPhone =
    */
   | { t: "move"; id: string; to: Way; address: string; room: string; token: string; key?: string }
   /** Protocol 3, by a relay only: use this room token from now on. The one in use lapses 30 days after it was made. */
-  | { t: "token"; token: string };
+  | { t: "token"; token: string }
+  /**
+   * Every voice command there is now. Sent after `hello`, when they change, and as the answer to a `savePhrase` or
+   * `dropPhrase`: then `request` is that one's, and `error` says why nothing was changed. A voice from before it never
+   * sends it, and an app from before it drops it.
+   */
+  | { t: "phrases"; own: Phrase[]; builtIn: BuiltInPhrase[]; request?: string; error?: string }
+  /**
+   * What was heard after a `listen`; empty when it was no words. `fits`: the command would run by it as it is.
+   * `problem`: why these words cannot be one.
+   */
+  | { t: "listened"; text: string; fits: boolean; problem?: string };
 
 export type FromPhone =
   | { t: "hello"; protocol: number }
@@ -103,6 +140,17 @@ export type FromPhone =
   | { t: "newSession"; project?: string; harness?: string }
   /** The owner is about to choose one: look which harnesses are ready now. When that changed, a `sessions` says so. */
   | { t: "harnesses" }
+  /**
+   * Keep this voice command, new or changed, and answer with a `phrases` of this `request`. Only for a voice that sent
+   * `phrases`, like the two below.
+   */
+  | ({ t: "savePhrase"; request: string } & Phrase)
+  | { t: "dropPhrase"; request: string; id: string }
+  /**
+   * The owner tries out a phrase: what they say next goes to the phone as `listened`, and to no agent. `id` is the
+   * command being changed. Without `phrase` they no longer do.
+   */
+  | { t: "listen"; phrase?: string; id?: string }
   /**
    * Protocol 3: change what is named, and answer with a `setup` of this `id`, also when nothing is. The answer comes
    * once it is in force, which can take a minute. Whatever else it holds, and is not in `SETUP_CHANGE`, refuses all of it.
@@ -139,8 +187,14 @@ export class PhoneProtocolError extends Error {
 
 const ENGINE: FieldSpec = { id: "string", name: "string" };
 
+export const PHRASE: FieldSpec = {
+  id: "string", phrase: "string", heard: "string[]", does: PHRASE_KINDS, "text?": "string", "project?": "string", "harness?": "string",
+  "session?": "string", "title?": "string",
+};
+
 const TO_PHONE: Record<string, FieldSpec> = {
   heard: { text: "string" },
+  meant: { text: "string" },
   blockStart: { turnId: "string", block: "number" },
   blockEnd: { turnId: "string", block: "number" },
   delta: { turnId: "string", block: "number", text: "string" },
@@ -160,6 +214,8 @@ const TO_PHONE: Record<string, FieldSpec> = {
   },
   move: { id: "string", to: WAYS, address: "string", room: "string", token: "string", "key?": "string" },
   token: { token: "string" },
+  phrases: { own: { each: PHRASE }, builtIn: { each: { phrase: "string", does: "string" } }, "request?": "string", "error?": "string" },
+  listened: { text: "string", fits: "boolean", "problem?": "string" },
 };
 
 const FROM_PHONE: Record<FromPhone["t"], FieldSpec> = {
@@ -174,7 +230,10 @@ const FROM_PHONE: Record<FromPhone["t"], FieldSpec> = {
   focus: { id: "string" },
   newSession: { "project?": "string", "harness?": "string" },
   harnesses: {},
+  listen: { "phrase?": "string", "id?": "string" },
   // the rest is checked where it is done, which can say no: a message dropped here is never answered
+  savePhrase: { request: "string" },
+  dropPhrase: { request: "string" },
   setup: { id: "string" },
 };
 

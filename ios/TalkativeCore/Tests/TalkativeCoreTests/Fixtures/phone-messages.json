@@ -24,7 +24,14 @@
     "{\"t\":\"sessions\",\"sessions\":[{\"id\":\"s0\",\"title\":\"Fix the \\\"needsApproval\\\" café\",\"project\":\"talkative\",\"harness\":\"Codex\",\"state\":\"needsApproval\",\"followed\":true}],\"focus\":\"s0\",\"projects\":[\"talkative\",\"café\"],\"harnesses\":[\"Claude\",\"Codex\"]}",
     "{\"t\":\"sessions\",\"sessions\":[],\"focus\":null,\"projects\":[],\"harnesses\":[]}",
     "{\"t\":\"approval\",\"id\":\"p\",\"tool\":\"Run\",\"summary\":\"Run: git commit -m \\\"�\",\"detail\":\"�\",\"session\":\"�\"}",
-    "{\"t\":\"sessions\",\"sessions\":[{\"id\":\"s4\",\"title\":\"Ship it �\",\"project\":\"talkative\",\"harness\":\"Claude\",\"state\":\"idle\",\"followed\":true}],\"focus\":null}"
+    "{\"t\":\"sessions\",\"sessions\":[{\"id\":\"s4\",\"title\":\"Ship it �\",\"project\":\"talkative\",\"harness\":\"Claude\",\"state\":\"idle\",\"followed\":true}],\"focus\":null}",
+    "{\"t\":\"meant\",\"text\":\"Run the tests.\\nThen push.\"}",
+    "{\"t\":\"phrases\",\"own\":[{\"id\":\"p1\",\"phrase\":\"Ship it\",\"heard\":[\"chip it\",\"Chip it.\"],\"does\":\"say\",\"text\":\"Run the tests.\\nIf they pass, commit \\\"everything\\\" and push.\"},{\"id\":\"p2\",\"phrase\":\"Work mode\",\"heard\":[],\"does\":\"new\",\"project\":\"café\",\"harness\":\"Codex\"},{\"id\":\"p3\",\"phrase\":\"Start fresh\",\"heard\":[],\"does\":\"new\"},{\"id\":\"p4\",\"phrase\":\"Back to the ear\",\"heard\":[],\"does\":\"switch\",\"session\":\"s1\",\"title\":\"Fix the ear\"}],\"builtIn\":[{\"phrase\":\"Stop\",\"does\":\"Stops the agent.\"}]}",
+    "{\"t\":\"phrases\",\"own\":[],\"builtIn\":[],\"request\":\"r1\"}",
+    "{\"t\":\"phrases\",\"own\":[{\"id\":\"p1\",\"phrase\":\"Ship it\",\"heard\":[\"chip it\",\"Chip it.\"],\"does\":\"say\",\"text\":\"Run the tests.\\nIf they pass, commit \\\"everything\\\" and push.\"}],\"builtIn\":[],\"request\":\"r2\",\"error\":\"“Stop” is built in.\"}",
+    "{\"t\":\"listened\",\"text\":\"Chip it.\",\"fits\":false}",
+    "{\"t\":\"listened\",\"text\":\"Ship it.\",\"fits\":true}",
+    "{\"t\":\"listened\",\"text\":\"Stop.\",\"fits\":false,\"problem\":\"It sounds like “Stop”, which is built in.\"}"
   ],
   "fromPhone": [
     "{\"t\":\"hello\",\"protocol\":3}",
@@ -46,7 +53,15 @@
     "{\"t\":\"newSession\"}",
     "{\"t\":\"newSession\",\"project\":\"café\",\"harness\":\"Codex\"}",
     "{\"t\":\"newSession\",\"harness\":\"Claude\"}",
-    "{\"t\":\"harnesses\"}"
+    "{\"t\":\"harnesses\"}",
+    "{\"t\":\"savePhrase\",\"request\":\"r0\",\"id\":\"p1\",\"phrase\":\"Ship it\",\"heard\":[\"chip it\",\"Chip it.\"],\"does\":\"say\",\"text\":\"Run the tests.\\nIf they pass, commit \\\"everything\\\" and push.\"}",
+    "{\"t\":\"savePhrase\",\"request\":\"r1\",\"id\":\"p2\",\"phrase\":\"Work mode\",\"heard\":[],\"does\":\"new\",\"project\":\"café\",\"harness\":\"Codex\"}",
+    "{\"t\":\"savePhrase\",\"request\":\"r2\",\"id\":\"p3\",\"phrase\":\"Start fresh\",\"heard\":[],\"does\":\"new\"}",
+    "{\"t\":\"savePhrase\",\"request\":\"r3\",\"id\":\"p4\",\"phrase\":\"Back to the ear\",\"heard\":[],\"does\":\"switch\",\"session\":\"s1\",\"title\":\"Fix the ear\"}",
+    "{\"t\":\"dropPhrase\",\"request\":\"r9\",\"id\":\"p1\"}",
+    "{\"t\":\"listen\",\"phrase\":\"Ship it\"}",
+    "{\"t\":\"listen\",\"phrase\":\"Ship it\",\"id\":\"p1\"}",
+    "{\"t\":\"listen\"}"
   ],
   "bad": [
     {
@@ -164,6 +179,42 @@
     {
       "dir": "fromPhone",
       "json": "{\"t\":\"newSession\",\"harness\":null}"
+    },
+    {
+      "dir": "toPhone",
+      "json": "{\"t\":\"meant\"}"
+    },
+    {
+      "dir": "toPhone",
+      "json": "{\"t\":\"phrases\",\"own\":[]}"
+    },
+    {
+      "dir": "toPhone",
+      "json": "{\"t\":\"phrases\",\"own\":[{\"id\":\"a\",\"phrase\":\"x\",\"does\":\"say\"}],\"builtIn\":[]}"
+    },
+    {
+      "dir": "toPhone",
+      "json": "{\"t\":\"phrases\",\"own\":[{\"id\":\"a\",\"phrase\":\"x\",\"heard\":[5],\"does\":\"say\"}],\"builtIn\":[]}"
+    },
+    {
+      "dir": "toPhone",
+      "json": "{\"t\":\"phrases\",\"own\":[],\"builtIn\":[{\"phrase\":\"Stop\"}]}"
+    },
+    {
+      "dir": "toPhone",
+      "json": "{\"t\":\"listened\",\"text\":\"x\"}"
+    },
+    {
+      "dir": "fromPhone",
+      "json": "{\"t\":\"savePhrase\"}"
+    },
+    {
+      "dir": "fromPhone",
+      "json": "{\"t\":\"dropPhrase\",\"id\":\"p1\"}"
+    },
+    {
+      "dir": "fromPhone",
+      "json": "{\"t\":\"listen\",\"phrase\":5}"
     },
     {
       "dir": "fromPhone",

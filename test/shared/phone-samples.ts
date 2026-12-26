@@ -1,12 +1,20 @@
 // Every phone message variant, shared by the codec test and the Swift fixtures.
 import { SESSION_STATES, type SessionInfo } from "../../src/shared/link";
-import { PHONE_PROTOCOL, type FromPhone, type ToPhone } from "../../src/shared/phone";
+import { PHONE_PROTOCOL, type FromPhone, type Phrase, type ToPhone } from "../../src/shared/phone";
 
 /** One session in every state; the first is on Codex. */
 const SESSIONS: SessionInfo[] = SESSION_STATES.map((state, i) => ({
   id: `s${i}`, title: `Fix the "${state}" café`, project: "talkative",
   harness: i === 0 ? "Codex" : "Claude", state, followed: i % 2 === 0,
 }));
+
+/** One of the owner's own voice commands of every kind. */
+const OWN: Phrase[] = [
+  { id: "p1", phrase: "Ship it", heard: ["chip it", "Chip it."], does: "say", text: "Run the tests.\nIf they pass, commit \"everything\" and push." },
+  { id: "p2", phrase: "Work mode", heard: [], does: "new", project: "café", harness: "Codex" },
+  { id: "p3", phrase: "Start fresh", heard: [], does: "new" },
+  { id: "p4", phrase: "Back to the ear", heard: [], does: "switch", session: "s1", title: "Fix the ear" },
+];
 
 /** Not a valid string: encodePhone must not send it as it is. */
 export const HALF_EMOJI = "🎉".slice(0, 1);
@@ -38,6 +46,13 @@ export const TO_PHONE_SAMPLES: ToPhone[] = [
   // cut through an emoji, as a cap that counts UTF-16 units does
   { t: "approval", id: "p", tool: "Run", summary: `Run: git commit -m "${HALF_EMOJI}`, detail: HALF_EMOJI, session: HALF_EMOJI },
   { t: "sessions", sessions: [{ ...SESSIONS[4]!, title: `Ship it ${HALF_EMOJI}` }], focus: null },
+  { t: "meant", text: "Run the tests.\nThen push." },
+  { t: "phrases", own: OWN, builtIn: [{ phrase: "Stop", does: "Stops the agent." }] },
+  { t: "phrases", own: [], builtIn: [], request: "r1" },
+  { t: "phrases", own: OWN.slice(0, 1), builtIn: [], request: "r2", error: "\u201CStop\u201D is built in." },
+  { t: "listened", text: "Chip it.", fits: false },
+  { t: "listened", text: "Ship it.", fits: true },
+  { t: "listened", text: "Stop.", fits: false, problem: "It sounds like \u201CStop\u201D, which is built in." },
 ];
 
 export const FROM_PHONE_SAMPLES: FromPhone[] = [
@@ -61,6 +76,11 @@ export const FROM_PHONE_SAMPLES: FromPhone[] = [
   { t: "newSession", project: "café", harness: "Codex" },
   { t: "newSession", harness: "Claude" },
   { t: "harnesses" },
+  ...OWN.map((p, i): FromPhone => ({ t: "savePhrase", request: `r${i}`, ...p })),
+  { t: "dropPhrase", request: "r9", id: "p1" },
+  { t: "listen", phrase: "Ship it" },
+  { t: "listen", phrase: "Ship it", id: "p1" },
+  { t: "listen" },
 ];
 
 type Setup = Extract<ToPhone, { t: "setup" }>;
@@ -133,6 +153,15 @@ export const BAD_SAMPLES: { dir: "toPhone" | "fromPhone"; json: string }[] = [
   { dir: "toPhone", json: '{"t":"sessions","sessions":[],"focus":null,"harnesses":null}' },
   { dir: "fromPhone", json: '{"t":"newSession","project":5}' },
   { dir: "fromPhone", json: '{"t":"newSession","harness":null}' },
+  { dir: "toPhone", json: '{"t":"meant"}' },
+  { dir: "toPhone", json: '{"t":"phrases","own":[]}' },
+  { dir: "toPhone", json: '{"t":"phrases","own":[{"id":"a","phrase":"x","does":"say"}],"builtIn":[]}' },
+  { dir: "toPhone", json: '{"t":"phrases","own":[{"id":"a","phrase":"x","heard":[5],"does":"say"}],"builtIn":[]}' },
+  { dir: "toPhone", json: '{"t":"phrases","own":[],"builtIn":[{"phrase":"Stop"}]}' },
+  { dir: "toPhone", json: '{"t":"listened","text":"x"}' },
+  { dir: "fromPhone", json: '{"t":"savePhrase"}' },
+  { dir: "fromPhone", json: '{"t":"dropPhrase","id":"p1"}' },
+  { dir: "fromPhone", json: '{"t":"listen","phrase":5}' },
   { dir: "fromPhone", json: '{"t":"focus"}' },
   { dir: "fromPhone", json: '{"t":"focus","id":3}' },
 ];
