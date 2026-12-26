@@ -428,7 +428,7 @@ test("with T3 Code: one list and one focus, and T3 Code going away leaves the te
     wrap: (e, live) => new Sources(e, { live, t3: (x) => ((t3 = x), {
       start() {}, stop() {}, watch: (_id, on) => (queueMicrotask(() => on({ kind: "snapshot", projection: { runs: [], messages: [], items: [], requests: [] } })), () => {}),
       projection: async () => ({ runs: [], messages: [], items: [], requests: [] }), command: async (c) => void calls.push(c), launch: async (l) => void calls.push(l),
-      send: async (...s) => void calls.push(s), refreshConfig: async () => {}, recheck: async () => {},
+      send: async (...s) => void calls.push(s), refreshConfig: async () => {}, recheck: async () => void calls.push("recheck"),
     }) }),
   });
   const h = harness(a.path);
@@ -460,6 +460,18 @@ test("with T3 Code: one list and one focus, and T3 Code going away leaves the te
   await until(() => a.last("sessions").sessions[0]!.title === "New session");
   a.c.turn("o-3", "start over", "normal");
   await until(() => calls.some((c) => c.projectId === "p1"));
+
+  // where and with whom, chosen on the phone; and from a list that is out of date, with T3 Code away
+  a.c.harnesses();
+  expect(calls.at(-1)).toBe("recheck");
+  await a.focused(ID);
+  await a.c.newSession("n1", "shop", "Claude");
+  expect(a.last("sessions")).toMatchObject({ focus: "n1" });
+  await a.focused(ID);
+  t3.onDown("unreachable", "closed");
+  await a.c.newSession("n2", "shop", "Claude");
+  expect(a.last("notice")).toEqual({ t: "notice", text: "T3 Code isn't connected.", refused: "n2" });
+  expect(a.last("sessions")).toMatchObject({ focus: ID });
 });
 
 test("with T3 Code away, its requests are not read over and over", async () => {

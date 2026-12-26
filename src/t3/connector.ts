@@ -24,6 +24,8 @@ const STOP_TRIES = 40;
 const STOP_WAIT_MS = 300;
 /** Titles are spoken, shown and sent in every list. */
 const TITLE_CAP = 120;
+/** How long a new session may wait for T3 Code to say which agents it has: less than the voice waits for the session. */
+const REFRESH_MS = 5_000;
 const EFFORTS = new Set<string>(["low", "medium", "high"]);
 
 export const HOLDS_TEXT =
@@ -74,6 +76,7 @@ export interface ConnectorOptions {
   save: (s: Saved) => void;
   settleMs?: number;
   stopWaitMs?: number;
+  refreshMs?: number;
   now?: () => number;
 }
 
@@ -291,8 +294,8 @@ export class Connector implements AgentHost {
   }
 
   focus(id: string): void {
-    if (id === this.focusId) return this.sessions(true);
     this.wish++;
+    if (id === this.focusId) return this.sessions(true);
     if (this.launching?.draft.id === id) {
       // back to the session that is being made: its launch goes on to enter it
       this.leave();
@@ -314,15 +317,23 @@ export class Connector implements AgentHost {
     const away = this.away();
     if (away) return this.notice(`${away}.`, id);
     const wish = ++this.wish;
-    if (harness) await this.client.refreshConfig().catch(() => {});
-    if (wish !== this.wish) return;
+    const ready = this.dir.harnessNames();
+    // for the next try: one may just have been installed
+    if (!ready.length) this.harnesses();
+    if (harness && !ready.includes(harness)) {
+      await Promise.race([this.client.refreshConfig().catch(() => {}), new Promise((r) => setTimeout(r, this.o.refreshMs ?? REFRESH_MS))]);
+      if (wish !== this.wish) return;
+      const gone = this.away();
+      if (gone) return this.notice(`${gone}.`, id);
+    }
     const from = this.current();
     const projects = [...this.dir.projects.values()].filter((p) => !p.archived);
     const named = project ? projects.filter((p) => this.dir.project(p.id) === project) : projects;
     const here = from && this.dir.projects.get(from.projectId);
     // a terminal's project may be one of T3 Code's by the same name
     const same = here?.archived ? projects.filter((x) => x.title === here.title) : [];
-    const p = !project && here ? (here.archived ? (same.length === 1 ? same[0] : undefined) : here) : named.length === 1 ? named[0] : undefined;
+    const only = named.length === 1 ? named[0] : named.find((x) => x === here);
+    const p = !project && here ? (here.archived ? (same.length === 1 ? same[0] : undefined) : here) : only;
     if (!p) return this.notice(project ? `I can't tell which project ${project} is.` : projects.length ? "Which project? Say new session in, and its name." : "T3 Code has no projects yet.", id);
     const model = this.modelFor(harness, p.model, from?.model ?? null);
     if (!model) return this.notice(harness ? `${harness} isn't ready in T3 Code.` : "No agent is ready in T3 Code.", id);

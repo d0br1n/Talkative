@@ -163,6 +163,8 @@ test("a project and an agent chosen on the phone are the ones T3 Code starts, al
 
   // one that went away meanwhile
   x.t3.answers["server.getConfig"] = () => ({ providers: [agent("claudeAgent", "Claude")] });
+  x.t3.push("subscribeServerConfig", { version: 1, type: "providerStatuses", payload: x.t3.answers["server.getConfig"]!({}) });
+  await until(() => shown().harnesses!.length === 1);
   const now = shown().focus;
   tap({ t: "newSession", project: "shop", harness: "Codex" });
   await until(() => r.spoken().includes("Codex isn't ready in T3 Code."));

@@ -137,6 +137,8 @@ export function toConfig(w: any): T3Config {
 
 /** What a message of `subscribeServerConfig` changes in the answer to `server.getConfig`; null for what we do not use. */
 export function configChange(w: any): { providers?: unknown[]; settings?: unknown } | null {
+  // the first message, and later ones: it can be newer than the answer that came just before
+  if (w?.type === "snapshot" && Array.isArray(w.config?.providers)) return { providers: w.config.providers, settings: w.config.settings };
   if (w?.type === "providerStatuses" && Array.isArray(w.payload?.providers)) return { providers: w.payload.providers };
   if (w?.type === "settingsUpdated" && w.payload?.settings) return { settings: w.payload.settings };
   return null;

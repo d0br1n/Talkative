@@ -103,6 +103,8 @@ export class T3Client {
   private rechecking = false;
   /** the config as T3 Code sent it: what it sends on a change is only a part of it */
   private config: { providers?: unknown; settings?: unknown } = {};
+  /** how often it changed */
+  private told = 0;
 
   constructor(private readonly o: T3ClientOptions) {}
 
@@ -142,7 +144,11 @@ export class T3Client {
 
   /** Read the providers again, for a T3 Code that does not tell of a change. */
   async refreshConfig(): Promise<void> {
-    if (this.rpc) this.configured(await this.rpc.request("server.getConfig", {}));
+    if (!this.rpc) return;
+    const { told } = this;
+    const config = await this.rpc.request("server.getConfig", {});
+    // T3 Code can take seconds for the answer, and what it told meanwhile is newer
+    if (told === this.told) this.configured(config);
   }
 
   /**
@@ -163,6 +169,7 @@ export class T3Client {
   }
 
   private configured(c: { providers?: unknown; settings?: unknown } | undefined): void {
+    this.told++;
     this.config = { providers: c?.providers ?? this.config.providers, settings: c?.settings ?? this.config.settings };
     this.o.onConfig(toConfig(this.config));
   }

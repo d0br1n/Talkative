@@ -33,12 +33,13 @@ function make(o: { threads?: any[]; projects?: any[]; saved?: Saved } = {}) {
   let fail: string | Error | null = null;
   const failOnly = new Set<string>();
   let launchGate: Promise<void> | null = null;
+  let refresh: () => Promise<void> = async () => {};
   const act = async (what: string, args: any) => {
     calls.push({ what, args });
     if (fail && (!failOnly.size || failOnly.has(what))) throw fail instanceof Error ? fail : new Error(fail);
   };
   const client: Client = {
-    start() {}, stop() {}, refreshConfig: async () => {}, recheck: async () => {},
+    start() {}, stop() {}, refreshConfig: () => refresh(), recheck: () => act("recheck", null),
     watch: (id, on) => { watches.set(id, on); return () => { watches.delete(id); }; },
     projection: async (id) => {
       const p = projections.get(id);
@@ -51,7 +52,7 @@ function make(o: { threads?: any[]; projects?: any[]; saved?: Saved } = {}) {
   };
   const c = new Connector({
     client: (x) => { cb = x; return client; }, emit: (m) => out.push(m), mode: "auto-accept-edits",
-    saved: o.saved ?? { focus: null, followed: [] }, save: (s) => saves.push(s), settleMs: 5, stopWaitMs: 5,
+    saved: o.saved ?? { focus: null, followed: [] }, save: (s) => saves.push(s), settleMs: 5, stopWaitMs: 5, refreshMs: 60,
   });
   stops.push(c);
   c.start();
@@ -64,6 +65,7 @@ function make(o: { threads?: any[]; projects?: any[]; saved?: Saved } = {}) {
     c, out, saves, watches, projections, calls, cb, snapshot, failOnly,
     set fail(v: string | Error | null) { fail = v; },
     set launchGate(v: Promise<void> | null) { launchGate = v; },
+    set refresh(v: () => Promise<void>) { refresh = v; },
     update: (t: any) => cb.onShell(toShellItem({ kind: "thread.updated", location: "active", thread: t })),
     event: (id: string, type: string, payload: any) => watches.get(id)?.(toThreadItem({ kind: "event", event: { type, payload } })!),
     empty: (id: string) => watches.get(id)?.({ kind: "snapshot", projection: toProjection({}) }),
@@ -340,6 +342,66 @@ test("two projects of one title are named by the folders they are in, and each c
   expect(x.did("launch")[0].projectId).toBe("p2");
 });
 
+test("as much of where they are as it takes tells projects of one title apart", async () => {
+  const names = (...roots: string[]) => make({ projects: roots.map((workspaceRoot, i) => ({ id: `p${i + 1}`, title: "api", workspaceRoot })) }).last("sessions").projects;
+  expect(names("/w/shop/packages/api", "/w/blog/packages/api", "/srv/api")).toEqual(["api in shop/packages", "api in blog/packages", "api in srv"]);
+  expect(names("C:\\work\\api", "C:\\old\\api")).toEqual(["api in work", "api in old"]);
+  expect(names("/w/one", "/w/two")).toEqual(["api in /w/one", "api in /w/two"]);
+  expect(names("/w/api")).toEqual(["api"]);
+  // without folders there is one name for both: then it is the one the owner is in
+  const x = make({ projects: [{ id: "p2", title: "shop" }, { id: "p1", title: "shop" }] });
+  x.c.focus("billing");
+  await x.c.newSession("n1", "shop", "Claude");
+  x.c.turn("o-1", "hello", "normal", "n1");
+  expect(x.did("launch")[0].projectId).toBe("p1");
+});
+
+test("a harness that is not ready is asked for once more, and only then waited for", async () => {
+  const x = make();
+  let asked = 0;
+  x.refresh = async () => void asked++;
+  await x.c.newSession("n1", "shop", "Codex");
+  expect(asked).toBe(0);
+  x.refresh = async () => { asked++; x.cb.onConfig({ ...CONFIG, providers: CONFIG.providers.map((p) => ({ ...p, ready: true, models: [{ slug: "m", aliases: [], isDefault: false }] })) }); };
+  await x.c.newSession("n2", "shop", "Pi");
+  expect(asked).toBe(1);
+  expect(x.last("sessions")).toMatchObject({ focus: "n2" });
+  expect(x.did("recheck")).toEqual([]);
+});
+
+test("while it waits for that, the owner goes back, T3 Code goes away, or no answer comes", async () => {
+  const waiting = async (meanwhile: (x: ReturnType<typeof make>) => void) => {
+    const x = make();
+    x.c.focus("billing");
+    let answer!: () => void;
+    x.refresh = () => new Promise((r) => (answer = r));
+    const made = x.c.newSession("n1", "shop", "Pi");
+    meanwhile(x);
+    if (!x.all("notice").length) queueMicrotask(answer);
+    await made;
+    return x;
+  };
+  const back = await waiting((x) => x.c.focus("billing"));
+  expect([back.last("sessions").focus, back.all("notice")]).toEqual(["billing", []]);
+  const gone = await waiting((x) => x.cb.onDown("unreachable", "closed"));
+  expect(gone.all("notice")).toContainEqual({ t: "notice", text: expect.stringContaining("T3 Code"), refused: "n1" });
+  gone.cb.onUp();
+  expect(gone.last("sessions").focus).toBe("billing");
+  const x = make();
+  x.refresh = () => new Promise(() => {});
+  await x.c.newSession("n1", "shop", "Pi");
+  expect(x.last("notice")).toEqual({ t: "notice", text: "Pi isn't ready in T3 Code.", refused: "n1" });
+});
+
+test("with no agent ready T3 Code is asked to look, whichever way the owner asked for a session", async () => {
+  const x = make({ projects: [{ id: "p1", title: "shop" }, { id: "p2", title: "blog" }] });
+  x.cb.onConfig({ ...CONFIG, providers: CONFIG.providers.map((p) => ({ ...p, ready: false })) });
+  x.c.newConversation();
+  expect(x.did("recheck")).toHaveLength(1);
+  x.c.harnesses();
+  expect(x.did("recheck")).toHaveLength(2);
+});
+
 test("a new session with another harness and project than the focused one gets a model that harness has", async () => {
   const x = make({ projects: [{ id: "p1", title: "shop" }, { id: "p2", title: "blog" }] });
   x.c.focus("billing");
@@ -548,6 +610,17 @@ test("a new session takes the mode of the one it is started from, but never full
     expect(x.last("agent").mode).toBe(mode === "auto" ? "auto" : "ask");
     x.c.turn("o-1", "go", "normal");
     expect(x.did("launch")[0].mode).toBe(mode);
+  }
+});
+
+test("another agent does not get more than it has, or than the owner gave it", async () => {
+  for (const [from, modes, mode] of [["auto", ["approval-required", "auto-accept-edits"], "auto-accept-edits"], ["auto", null, "auto"], ["full-access", null, "auto-accept-edits"]] as const) {
+    const x = make({ threads: [shell("billing", { runtimeMode: from })] });
+    x.cb.onConfig({ ...CONFIG, providers: CONFIG.providers.map((p) => (p.instanceId === "codex" ? { ...p, modes: modes && [...modes] } : p)) });
+    x.c.focus("billing");
+    await x.c.newSession("n1", "shop", "Codex");
+    x.c.turn("o-1", "go", "normal", "n1");
+    expect(x.did("launch")[0]).toMatchObject({ mode, model: { instanceId: "codex" } });
   }
 });
 

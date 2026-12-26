@@ -364,6 +364,16 @@ describe("a new session", () => {
     await settle();
     expect(r.phone.of("narration").map((m) => m.text).join(" ")).toContain("Codex isn't ready in T3 Code.");
   });
+  test("a choice made while the agent side is away is refused aloud, and nothing is sent later", async () => {
+    const r = await on();
+    r.conv.onAgentConnection(false);
+    await r.news();
+    r.agent.sent = [];
+    r.conv.onPhone({ t: "harnesses" });
+    r.conv.onPhone({ t: "newSession", project: "docs", harness: "Codex" });
+    expect(await r.news()).toEqual([LINES.notConnected]);
+    expect(r.agent.sent).toEqual([]);
+  });
   test("a choice that comes when there are no sessions any more starts nothing over", async () => {
     const r = await on();
     r.agentSays({ t: "agent", state: "ready", backend: "claude" });

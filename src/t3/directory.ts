@@ -1,4 +1,3 @@
-import { basename, dirname } from "node:path";
 import type { SessionInfo, SessionState } from "../shared/link";
 import type { ModelSelection, ShellItem, T3Config, T3Project, T3Provider, T3Thread } from "./wire";
 
@@ -74,13 +73,18 @@ export class Directory {
     return shared ? `${p.name} ${p.instanceId.replace(/[-_]+/g, " ")}` : p.name;
   }
 
-  /** How the owner names it. Two folders of one name make two projects of one title: then the folders they are in tell them apart. */
+  /** How the owner names it. Two folders of one name make two projects of one title: then as much of where they are as tells them apart. */
   project(id: string): string {
     const p = this.projects.get(id);
     if (!p) return "";
-    const shared = !p.archived && [...this.projects.values()].some((x) => x !== p && !x.archived && x.title === p.title);
-    const folder = shared ? basename(dirname(p.root)) : "";
-    return folder ? `${p.title} in ${folder}` : p.title;
+    const others = p.archived ? [] : [...this.projects.values()].filter((x) => x !== p && !x.archived && x.title === p.title);
+    if (!others.length || !p.root) return p.title;
+    const above = (x: T3Project) => x.root.split(/[\\/]+/).filter(Boolean).slice(0, -1);
+    for (let n = 1; n <= above(p).length; n++) {
+      const place = above(p).slice(-n).join("/");
+      if (others.every((x) => above(x).slice(-n).join("/") !== place)) return `${p.title} in ${place}`;
+    }
+    return `${p.title} in ${p.root}`;
   }
 
   projectNames(): string[] {

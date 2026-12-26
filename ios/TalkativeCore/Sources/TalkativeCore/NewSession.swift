@@ -7,23 +7,41 @@ public struct NewSession: Equatable {
     public let harnesses: [String]
     /// What is chosen; nil when the owner has to.
     public let project: String?
-    public let harness: String
+    public let harness: String?
 
-    /// With what the owner picked so far. What they left alone is as in the session they are talking to.
+    /// With what is picked so far. One that has left the list since is not replaced by another: then nothing is chosen.
+    /// What was never picked is as in the session the owner is talking to.
     /// Nil when there is nothing to choose: the computer is then asked for a new session without a name, and says what is missing.
     public init?(_ s: ConversationState, project: String? = nil, harness: String? = nil) {
-        guard !s.projects.isEmpty, let first = s.harnesses.first else { return nil }
+        guard !s.projects.isEmpty, !s.harnesses.isEmpty else { return nil }
         projects = s.projects
         harnesses = s.harnesses
         let here = s.focusedSession
-        self.project = [project, here?.project].compactMap { $0 }.first(where: s.projects.contains)
-            ?? (s.projects.count == 1 ? s.projects[0] : nil)
-        self.harness = [harness, here?.harness].compactMap { $0 }.first(where: s.harnesses.contains)
+        self.project = NewSession.held(project, in: s.projects) { all in
+            if let name = here?.project, all.contains(name) { return name }
+            return all.count == 1 ? all[0] : nil
+        }
+        self.harness = NewSession.held(harness, in: s.harnesses) { all in
+            guard let name = here?.harness else { return all[0] }
             // in a terminal it has its full name: "Claude Code" there is "Claude" here
-            ?? s.harnesses.first { here?.harness.hasPrefix($0 + " ") == true }
-            ?? first
+            return all.first { $0 == name } ?? all.first { name.hasPrefix($0 + " ") } ?? all[0]
+        }
+    }
+
+    private static func held(_ pick: String?, in all: [String], otherwise: ([String]) -> String?) -> String? {
+        guard let pick else { return otherwise(all) }
+        return all.contains(pick) ? pick : nil
+    }
+
+    /// What the owner has to do before it can start.
+    public var missing: String? {
+        if project == nil { return "Choose a project" }
+        return harness == nil ? "Choose an agent" : nil
     }
 
     /// Nil while something is missing.
-    public var message: FromPhone? { project.map { .newSession(project: $0, harness: harness) } }
+    public var message: FromPhone? {
+        guard let project, let harness else { return nil }
+        return .newSession(project: project, harness: harness)
+    }
 }

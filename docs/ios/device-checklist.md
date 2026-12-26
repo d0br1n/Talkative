@@ -306,7 +306,8 @@ largest text size.
 Expect: The agent and project of the session you were in are chosen at first. After Start both sheets
 close, the voice says that you are talking to a new session, with its agent and project, and the top of
 the screen shows them too. The session appears in T3 Code once you have said something. An agent that got
-ready meanwhile is in the list within about 15 seconds, without closing anything. With VoiceOver the
-chosen agent is announced as selected.
+ready meanwhile is in the list within about 15 seconds, without closing anything. One that you had
+chosen and that is gone leaves nothing chosen, and the button says "Choose an agent". With VoiceOver the
+chosen agent is announced as selected. At the largest text size the project and the agents can be read.
 
 Result:

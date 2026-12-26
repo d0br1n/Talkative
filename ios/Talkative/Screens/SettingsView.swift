@@ -8,6 +8,8 @@ struct SettingsView: View {
     @Environment(\.tokens) private var tokens
     @Environment(\.dismiss) private var dismiss
     @State private var confirmingUnpair = false
+    /// The owner is choosing where a new session starts.
+    @State private var choosing = false
 
     var body: some View {
         let s = model.state
@@ -36,6 +38,10 @@ struct SettingsView: View {
         .foregroundStyle(tokens.text)
         .presentationBackground(tokens.background)
         .presentationCornerRadius(30)
+        .sheet(isPresented: $choosing) {
+            NewSessionView { dismiss() }
+                .environmentObject(model)
+        }
         .confirmationDialog(
             "Unpair this iPhone? You'll need a new code from your computer.",
             isPresented: $confirmingUnpair,
@@ -92,12 +98,14 @@ struct SettingsView: View {
 
     /// With sessions to choose from, a new one is started from their list.
     private var conversation: some View {
-        SettingsSection("Conversation") {
+        let canChoose = NewSession(model.state) != nil
+        return SettingsSection(canChoose ? "Sessions" : "Conversation") {
             Button {
+                if canChoose { return choosing = true }
                 model.send(.command(.newConversation))
                 dismiss()
             } label: {
-                RowLabel(title: "New conversation")
+                RowLabel(title: canChoose ? "New session" : "New conversation", opens: canChoose)
             }
             .buttonStyle(RowStyle())
         }

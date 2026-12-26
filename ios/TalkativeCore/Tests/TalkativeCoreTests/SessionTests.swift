@@ -109,9 +109,26 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(NewSession(s)?.harnesses, ["Codex", "Claude"])
     }
 
-    func testWhatIsGoneFromTheListIsNoLongerChosen() {
+    func testAPickThatIsGoneIsNotReplacedByAnother() {
         let s = choosing(["shop"], ["Claude"])
-        XCTAssertEqual(NewSession(s, project: "blog", harness: "Codex")?.message, .newSession(project: "shop", harness: "Claude"))
+        let noAgent = NewSession(s, project: "shop", harness: "Codex")
+        XCTAssertNil(noAgent?.message)
+        XCTAssertNil(noAgent?.harness)
+        XCTAssertEqual(noAgent?.missing, "Choose an agent")
+        let noProject = NewSession(s, project: "blog", harness: "Claude")
+        XCTAssertNil(noProject?.message)
+        XCTAssertEqual(noProject?.missing, "Choose a project")
+        XCTAssertNil(NewSession(s, project: "shop", harness: "Claude")?.missing)
+        // and it is chosen again once it is back
+        XCTAssertEqual(NewSession(choosing(["shop"], ["Claude", "Codex"]), project: "shop", harness: "Codex")?.message, .newSession(project: "shop", harness: "Codex"))
+    }
+
+    func testWhatIsPickedDoesNotFollowTheFocus() {
+        let s = choosing(["blog", "shop"], ["Claude", "Codex"], at: "shop", with: "Codex")
+        let open = NewSession(s)
+        var after = s
+        reduce(&after, .received(.sessions([], focus: nil, projects: ["blog", "shop"], harnesses: ["Claude", "Codex"])))
+        XCTAssertEqual(NewSession(after, project: open?.project, harness: open?.harness)?.message, .newSession(project: "shop", harness: "Codex"))
     }
 
     func testAProjectIsNotGuessedButTheOnlyOneIsTaken() {

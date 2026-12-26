@@ -66,7 +66,8 @@ struct SessionsView: View {
             // long enough to see the tick move
             Task {
                 try? await Task.sleep(nanoseconds: 420_000_000)
-                dismiss()
+                // not from under the choice of a new one
+                if !choosing { dismiss() }
             }
         }
         .onChange(of: model.state.failures) { _, _ in coming = nil }

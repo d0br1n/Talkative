@@ -186,3 +186,31 @@ test("it looks for agents one time at a time, and a T3 Code that cannot is left 
   await client.recheck();
   expect(configs.at(-1)!.providers.map((p) => [p.name, p.ready])).toEqual([["Codex", true]]);
 });
+
+test("the config is the newest one told: by the first message of the stream, not by a late answer, and again after a drop", async () => {
+  const configs: T3Config[] = [];
+  const answer = (codex: string) => ({ providers: [{ instanceId: "codex", driver: "codex", displayName: "Codex", enabled: true, status: codex, models: [] }], settings: {} });
+  const { t3, client, log } = make({
+    before: (t) => {
+      t.answers["server.getConfig"] = () => answer("error");
+      t.first.subscribeServerConfig = () => ({ version: 1, type: "snapshot", config: answer("ready") });
+    },
+    onConfig: (c) => configs.push(c),
+  });
+  const ready = () => configs.at(-1)?.providers[0]?.ready;
+  await until(() => log.ups === 1 && ready() === true);
+  // an answer that was put together before the change
+  t3.mute.add("server.getConfig");
+  const refreshed = client.refreshConfig();
+  await until(() => t3.sent("server.getConfig").length === 2);
+  t3.push("subscribeServerConfig", { version: 1, type: "providerStatuses", payload: answer("ready") });
+  await until(() => configs.length === 3);
+  t3.raw({ _tag: "Exit", requestId: t3.lastId, exit: { _tag: "Success", value: answer("error") } });
+  await refreshed;
+  expect(ready()).toBe(true);
+  t3.mute.clear();
+  t3.drop();
+  await until(() => log.ups === 2 && ready() === true);
+  t3.push("subscribeServerConfig", { version: 1, type: "providerStatuses", payload: answer("error") });
+  await until(() => ready() === false);
+});
