@@ -337,7 +337,7 @@ describe("trying one out", () => {
     r.conv.onPhone({ t: "listen", phrase, ...(id !== undefined && { id }) });
   /** Nothing but this reached anyone: no agent, no transcript. */
   const only = (r: ReturnType<typeof rig>, ...listened: object[]) => {
-    expect(about(r)).toEqual(listened.map((l) => ({ t: "listened", ...l })) as never);
+    expect(about(r)).toEqual(listened.map((l) => ({ t: "listened", phrase: "Ship it", ...l })) as never);
     expect(r.agent.sent).toEqual([]);
   };
 
@@ -345,7 +345,7 @@ describe("trying one out", () => {
     for (const r of [alone(), await among()]) {
       listen(r, "Wrap up");
       await r.utter("Rapidol.");
-      only(r, { text: "Rapidol.", fits: false });
+      only(r, { phrase: "Wrap up", text: "Rapidol.", fits: false });
       await r.utter("run the tests");
       expect(texts(r)).toEqual(["run the tests"]);
       expect(r.phone.of("heard")).toEqual([{ t: "heard", text: "run the tests" }]);
@@ -375,7 +375,7 @@ describe("trying one out", () => {
     expect(texts(r)).toEqual(["run the tests"]);
     expect(r.phone.of("listened")).toEqual([]);
     await r.utter("ship it");
-    expect(r.phone.of("listened")).toEqual([{ t: "listened", text: "ship it", fits: false, problem: SAYS.taken("ship it", "Ship it") }]);
+    expect(r.phone.of("listened")).toEqual([{ t: "listened", phrase: "Ship it", text: "ship it", fits: false, problem: SAYS.taken("ship it", "Ship it") }]);
     expect(r.agent.of("turn")).toHaveLength(1);
   });
   test("stop still stops, and is reported; what only sounds like it does not", async () => {
@@ -385,7 +385,7 @@ describe("trying one out", () => {
     only(r, { text: "Top.", fits: false, problem: SAYS.mishearing("Top") });
     listen(r);
     await r.utter("Stop.");
-    expect(r.phone.last("listened")).toEqual({ t: "listened", text: "Stop.", fits: false, problem: SAYS.builtIn("Stop") });
+    expect(r.phone.last("listened")).toEqual({ t: "listened", phrase: "Ship it", text: "Stop.", fits: false, problem: SAYS.builtIn("Stop") });
     expect(r.agent.sent).toEqual([{ t: "interrupt" }]);
     expect(r.phone.of("heard")).toEqual([]);
   });
@@ -428,7 +428,7 @@ describe("trying one out", () => {
     await settle();
     r.agentSays({ t: "delta", turnId: "o-1", block: 0, text: "And here is the second one. " });
     expect(await r.news()).toEqual(["And here is the second one."]);
-    expect(r.phone.of("listened")).toEqual([{ t: "listened", text: "wrap up", fits: true }]);
+    expect(r.phone.of("listened")).toEqual([{ t: "listened", phrase: "Wrap up", text: "wrap up", fits: true }]);
   });
 
   test("no words: an empty answer, also when the transcription fails", async () => {
@@ -450,7 +450,7 @@ describe("trying one out", () => {
     await settle();
     expect(about(r)).toEqual([]);
     await r.utter("wrap up");
-    only(r, { text: "wrap up", fits: true });
+    only(r, { phrase: "Wrap up", text: "wrap up", fits: true });
   });
 
   test("it ends when the phone says so, and words begun in it are for nobody", async () => {
@@ -478,7 +478,7 @@ describe("trying one out", () => {
     await settle();
     only(r);
     await r.utter("good night");
-    only(r, { text: "good night", fits: true });
+    only(r, { phrase: "Good night", text: "good night", fits: true });
   });
   test("a phone that says hello again, or left, waits for nothing", async () => {
     const r = alone();
@@ -520,7 +520,7 @@ describe("trying one out", () => {
       expect(about(r)).toEqual([]);
       r.pause();
       await settle();
-      only(r, { text: "wrap up", fits: true });
+      only(r, { phrase: "Wrap up", text: "wrap up", fits: true });
     });
     test("a slow transcription is waited for", async () => {
       const r = alone({ listenMs: 20 });
@@ -533,7 +533,7 @@ describe("trying one out", () => {
       only(r);
       done("wrap up");
       await settle();
-      only(r, { text: "wrap up", fits: true });
+      only(r, { phrase: "Wrap up", text: "wrap up", fits: true });
     });
     test("a sound that was no utterance, and ends after it, ends it", async () => {
       const r = alone({ listenMs: 20 });
@@ -580,7 +580,7 @@ describe("trying one out", () => {
       r.pause();
       r.conv.onPhone({ t: "mic", on: false });
       await settle();
-      only(r, { text: "wrap up", fits: true });
+      only(r, { phrase: "Wrap up", text: "wrap up", fits: true });
     });
   });
 });

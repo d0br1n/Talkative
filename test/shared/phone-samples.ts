@@ -50,9 +50,9 @@ export const TO_PHONE_SAMPLES: ToPhone[] = [
   { t: "phrases", own: OWN, builtIn: [{ phrase: "Stop", does: "Stops the agent." }] },
   { t: "phrases", own: [], builtIn: [], request: "r1" },
   { t: "phrases", own: OWN.slice(0, 1), builtIn: [], request: "r2", error: "\u201CStop\u201D is built in." },
-  { t: "listened", text: "Chip it.", fits: false },
-  { t: "listened", text: "Ship it.", fits: true },
-  { t: "listened", text: "Stop.", fits: false, problem: "It sounds like \u201CStop\u201D, which is built in." },
+  { t: "listened", phrase: "Ship it", text: "Chip it.", fits: false },
+  { t: "listened", phrase: "Ship it", text: "Ship it.", fits: true },
+  { t: "listened", phrase: "Shop", text: "Stop.", fits: false, problem: "It sounds like \u201CStop\u201D, which is built in." },
 ];
 
 export const FROM_PHONE_SAMPLES: FromPhone[] = [
@@ -158,7 +158,8 @@ export const BAD_SAMPLES: { dir: "toPhone" | "fromPhone"; json: string }[] = [
   { dir: "toPhone", json: '{"t":"phrases","own":[{"id":"a","phrase":"x","does":"say"}],"builtIn":[]}' },
   { dir: "toPhone", json: '{"t":"phrases","own":[{"id":"a","phrase":"x","heard":[5],"does":"say"}],"builtIn":[]}' },
   { dir: "toPhone", json: '{"t":"phrases","own":[],"builtIn":[{"phrase":"Stop"}]}' },
-  { dir: "toPhone", json: '{"t":"listened","text":"x"}' },
+  { dir: "toPhone", json: '{"t":"listened","phrase":"x","text":"x"}' },
+  { dir: "toPhone", json: '{"t":"listened","text":"x","fits":true}' },
   { dir: "fromPhone", json: '{"t":"savePhrase"}' },
   { dir: "fromPhone", json: '{"t":"dropPhrase","id":"p1"}' },
   { dir: "fromPhone", json: '{"t":"listen","phrase":5}' },

@@ -105,7 +105,7 @@ final class VoiceCommandsTests: XCTestCase {
 
     // MARK: - Trying a phrase out
 
-    private let chip = Listened(text: "Chip it.", fits: false)
+    private let chip = Listened(phrase: "Ship it", text: "Chip it.", fits: false)
 
     func testWhatIsHeardIsForTheTryOutThatListens() {
         var s = run([.received(.listened(chip))], from: there)
@@ -113,11 +113,14 @@ final class VoiceCommandsTests: XCTestCase {
         s = run([.sent(.listen(phrase: "Ship it", id: "p1"))], from: s)
         XCTAssertEqual(s.tryOut?.phase, .listening)
         let first = s.tryOut?.number
-        s = run([.received(.listened(chip)), .received(.listened(Listened(text: "Stop.", fits: true)))], from: s)
+        s = run([.received(.listened(chip)), .received(.listened(Listened(phrase: "Ship it", text: "Stop.", fits: true)))], from: s)
         XCTAssertEqual(s.tryOut?.phase, .heard(chip))
         XCTAssertEqual(s.entries, [], "it is not in the transcript")
         s = run([.sent(.listen(phrase: "Ship it"))], from: s)
         XCTAssertNotEqual(s.tryOut?.number, first)
+        // the one before was cancelled, and its answer comes late
+        s = run([.received(.listened(Listened(phrase: "Work mode", text: "Work load", fits: false)))], from: s)
+        XCTAssertEqual(s.tryOut?.phase, .listening, "that was for other words")
         // cancelled: what was on its way is for nobody
         s = run([.sent(.listen()), .received(.listened(chip))], from: s)
         XCTAssertNil(s.tryOut)

@@ -81,6 +81,13 @@ export function says(said: readonly string[], phrase: readonly string[]): boolea
   return broken === 0;
 }
 
+/** What was heard, once: a short clip that came back repeated would else be learnt as the repetition. */
+function once(text: string): string {
+  const said = words(text);
+  const n = said.findIndex((_, i) => says(said, said.slice(0, i + 1))) + 1;
+  return n && n < said.length ? said.slice(0, n).join(" ") : text;
+}
+
 /** Why these words are the voice's or the agent's, whoever wants them. Never undefined for what a built-in command takes. */
 function reserved(text: string): string | undefined {
   const said = words(text);
@@ -101,7 +108,7 @@ const line = (s: string): string => tidy(s).replace(/\s+/g, " ");
 function clean(p: Phrase): Phrase {
   const phrase = line(p.phrase);
   const heard: string[] = [];
-  for (const h of p.heard.map(line)) if (![phrase, ...heard].some((f) => says(words(h), words(f)))) heard.push(h);
+  for (const h of p.heard.map(line).map(once)) if (![phrase, ...heard].some((f) => says(words(h), words(f)))) heard.push(h);
   const [text, project, harness, session, title] = [p.text, p.project, p.harness, p.session, p.title].map(tidy);
   return {
     id: tidy(p.id), phrase, heard, does: p.does,
@@ -134,16 +141,18 @@ export class Phrases {
   }
 
   /** What to tell the owner who tries out a phrase, for the command `id` when there is one already. */
-  tryOut(text: string, phrase: string, id?: string): Extract<ToPhone, { t: "listened" }> {
+  tryOut(heard: string, phrase: string, id?: string): Extract<ToPhone, { t: "listened" }> {
+    if (!words(heard).length) return { t: "listened", phrase, text: "", fits: false };
+    // "bye bye" may be the phrase itself
+    const text = says(words(heard), words(phrase)) ? heard : once(heard);
     const said = words(text);
-    if (!said.length) return { t: "listened", text: "", fits: false };
     const saved = this.list.find((p) => p.id === id);
     // what was learnt of another phrase does not count for this one
-    const heard = saved && says(words(phrase), words(saved.phrase)) ? saved.heard : [];
+    const learnt = saved && says(words(phrase), words(saved.phrase)) ? saved.heard : [];
     const kept = reserved(text) ?? this.taken(text, id);
-    if (!kept && !this.problem(line(phrase), id) && [phrase, ...heard].some((f) => says(said, words(f)))) return { t: "listened", text, fits: true };
+    if (!kept && !this.problem(line(phrase), id) && [phrase, ...learnt].some((f) => says(said, words(f)))) return { t: "listened", phrase, text, fits: true };
     const problem = kept ?? tooLong(text);
-    return { t: "listened", text, fits: false, ...(problem !== undefined && { problem }) };
+    return { t: "listened", phrase, text, fits: false, ...(problem !== undefined && { problem }) };
   }
 
   /** Keep this one, new or in place of the one with its id. Gives why not, for the owner. */

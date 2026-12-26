@@ -81,7 +81,7 @@ public struct CommandDraft: Equatable, Identifiable {
     /// one of this draft.
     public func note(_ s: ConversationState, _ tryOut: TryOut?) -> (text: String, isProblem: Bool) {
         if let why = s.cannotTry { return (why, false) }
-        if let line = tryOut?.line(words) { return (line, false) }
+        if let line = tryOut?.line { return (line, false) }
         return tried.map { ($0.line, $0.isProblem) } ?? ("Say it once, and your computer learns how it hears you.", false)
     }
 

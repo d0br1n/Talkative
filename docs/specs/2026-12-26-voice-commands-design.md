@@ -55,7 +55,7 @@ Allowing one wrong letter in longer words helped in none of the clips, and in sh
 "ship it".
 
 What is systematic is learnt instead: in the editor the owner says the phrase, sees what was heard, and those words
-then count too (`heard`, at most five).
+then count too (`heard`, at most five). A clip that came back repeated is learnt once.
 
 ### 3.2 What cannot be a phrase
 
@@ -84,7 +84,7 @@ The agent side knows nothing of this, and its link does not change.
 It stays 3. A voice that has this sends `phrases`; an app that never gets one shows no page. An older app drops it.
 
 - To the phone: `phrases { own, builtIn, request?, error? }`, `meant { text }` right after the `heard` it explains,
-  `listened { text, fits, problem? }`.
+  `listened { phrase, text, fits, problem? }`.
 - From the phone: `savePhrase { request, …phrase }`, `dropPhrase { request, id }`, `listen { phrase?, id? }`.
 
 The phone makes up the id of a new one, so a save that is sent twice does not make two. Every save and drop is

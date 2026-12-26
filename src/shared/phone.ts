@@ -117,10 +117,10 @@ export type ToPhone =
    */
   | { t: "phrases"; own: Phrase[]; builtIn: BuiltInPhrase[]; request?: string; error?: string }
   /**
-   * What was heard after a `listen`; empty when it was no words. `fits`: the command would run by it as it is.
-   * `problem`: why these words cannot be one.
+   * What was heard after the `listen` of this `phrase`; empty when it was no words. `fits`: the command would run by it
+   * as it is. `problem`: why these words cannot be one.
    */
-  | { t: "listened"; text: string; fits: boolean; problem?: string };
+  | { t: "listened"; phrase: string; text: string; fits: boolean; problem?: string };
 
 export type FromPhone =
   | { t: "hello"; protocol: number }
@@ -215,7 +215,7 @@ const TO_PHONE: Record<string, FieldSpec> = {
   move: { id: "string", to: WAYS, address: "string", room: "string", token: "string", "key?": "string" },
   token: { token: "string" },
   phrases: { own: { each: PHRASE }, builtIn: { each: { phrase: "string", does: "string" } }, "request?": "string", "error?": "string" },
-  listened: { text: "string", fits: "boolean", "problem?": "string" },
+  listened: { phrase: "string", text: "string", fits: "boolean", "problem?": "string" },
 };
 
 const FROM_PHONE: Record<FromPhone["t"], FieldSpec> = {

@@ -329,7 +329,7 @@ public func reduce(_ state: inout ConversationState, _ action: StoreAction) {
         case .setup(let id, let change): state.computer.sent(id: id, change)
         case .savePhrase(let request, let phrase): state.commands?.save(phrase, request: request)
         case .dropPhrase(let request, let id): state.commands?.drop(id: id, request: request)
-        case .listen(let phrase, _): if phrase == nil { state.endTrying(nil) } else { state.startTrying() }
+        case .listen(let phrase, _): if let phrase { state.startTrying(phrase) } else { state.endTrying(nil) }
         default: break
         }
     case .unsent(let m):
@@ -463,7 +463,7 @@ private func receive(_ state: inout ConversationState, _ m: ToPhone) {
         commands.received(own: own, builtIn: builtIn, request: request, error: error)
         state.commands = commands
     case .listened(let what):
-        state.endTrying(.heard(what))
+        if state.tryOut?.phrase == what.phrase { state.endTrying(.heard(what)) }
     case .move, .token:
         break // about the room itself: the app does them
     }

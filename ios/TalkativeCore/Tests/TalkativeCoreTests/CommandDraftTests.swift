@@ -15,7 +15,7 @@ final class CommandDraftTests: XCTestCase {
         return p
     }
     private func take(_ d: inout CommandDraft, _ text: String, fits: Bool = false, problem: String? = nil) -> Tried? {
-        d.take(Listened(text: text, fits: fits, problem: problem))
+        d.take(Listened(phrase: d.words, text: text, fits: fits, problem: problem))
         return d.tried
     }
 
@@ -181,9 +181,9 @@ final class CommandDraftTests: XCTestCase {
         var d = CommandDraft(ship), s = state()
         func line(_ t: TryOut? = nil) -> String { d.note(s, t).text }
         let idle = line()
-        var t = TryOut(number: 1)
+        var t = TryOut(number: 1, phrase: "Ship it")
         XCTAssertEqual(line(t), "Say “Ship it” now. No agent gets it.")
-        t.phase = .heard(Listened(text: "Skip it", fits: false))
+        t.phase = .heard(Listened(phrase: "Ship it", text: "Skip it", fits: false))
         XCTAssertEqual(take(&d, "Skip it"), .learnt("Skip it"))
         XCTAssertEqual(line(t), "Heard “Skip it”. That works now too.")
         XCTAssertFalse(d.note(s, t).isProblem)

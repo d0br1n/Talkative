@@ -31,7 +31,7 @@ enum Demo: String, CaseIterable {
         switch current {
         case .command?:
             var d = CommandDraft(phrases[0])
-            d.take(Listened(text: "Chip it.", fits: false))
+            d.take(Listened(phrase: d.words, text: "Chip it.", fits: false))
             return d
         case .commandnew?:
             var d = CommandDraft()

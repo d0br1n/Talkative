@@ -29,9 +29,9 @@
     "{\"t\":\"phrases\",\"own\":[{\"id\":\"p1\",\"phrase\":\"Ship it\",\"heard\":[\"chip it\",\"Chip it.\"],\"does\":\"say\",\"text\":\"Run the tests.\\nIf they pass, commit \\\"everything\\\" and push.\"},{\"id\":\"p2\",\"phrase\":\"Work mode\",\"heard\":[],\"does\":\"new\",\"project\":\"café\",\"harness\":\"Codex\"},{\"id\":\"p3\",\"phrase\":\"Start fresh\",\"heard\":[],\"does\":\"new\"},{\"id\":\"p4\",\"phrase\":\"Back to the ear\",\"heard\":[],\"does\":\"switch\",\"session\":\"s1\",\"title\":\"Fix the ear\"}],\"builtIn\":[{\"phrase\":\"Stop\",\"does\":\"Stops the agent.\"}]}",
     "{\"t\":\"phrases\",\"own\":[],\"builtIn\":[],\"request\":\"r1\"}",
     "{\"t\":\"phrases\",\"own\":[{\"id\":\"p1\",\"phrase\":\"Ship it\",\"heard\":[\"chip it\",\"Chip it.\"],\"does\":\"say\",\"text\":\"Run the tests.\\nIf they pass, commit \\\"everything\\\" and push.\"}],\"builtIn\":[],\"request\":\"r2\",\"error\":\"“Stop” is built in.\"}",
-    "{\"t\":\"listened\",\"text\":\"Chip it.\",\"fits\":false}",
-    "{\"t\":\"listened\",\"text\":\"Ship it.\",\"fits\":true}",
-    "{\"t\":\"listened\",\"text\":\"Stop.\",\"fits\":false,\"problem\":\"It sounds like “Stop”, which is built in.\"}"
+    "{\"t\":\"listened\",\"phrase\":\"Ship it\",\"text\":\"Chip it.\",\"fits\":false}",
+    "{\"t\":\"listened\",\"phrase\":\"Ship it\",\"text\":\"Ship it.\",\"fits\":true}",
+    "{\"t\":\"listened\",\"phrase\":\"Shop\",\"text\":\"Stop.\",\"fits\":false,\"problem\":\"It sounds like “Stop”, which is built in.\"}"
   ],
   "fromPhone": [
     "{\"t\":\"hello\",\"protocol\":3}",
@@ -202,7 +202,11 @@
     },
     {
       "dir": "toPhone",
-      "json": "{\"t\":\"listened\",\"text\":\"x\"}"
+      "json": "{\"t\":\"listened\",\"phrase\":\"x\",\"text\":\"x\"}"
+    },
+    {
+      "dir": "toPhone",
+      "json": "{\"t\":\"listened\",\"text\":\"x\",\"fits\":true}"
     },
     {
       "dir": "fromPhone",

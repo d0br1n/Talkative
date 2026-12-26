@@ -147,7 +147,8 @@ public enum PhoneCodec {
                             builtIn: try r.list("builtIn").map { BuiltInPhrase(phrase: try $0.string("phrase"), does: try $0.string("does")) },
                             request: try r.optional("request", r.string), error: try r.optional("error", r.string))
         case "listened":
-            return .listened(Listened(text: try r.string("text"), fits: try r.bool("fits"), problem: try r.optional("problem", r.string)))
+            return .listened(Listened(phrase: try r.string("phrase"), text: try r.string("text"), fits: try r.bool("fits"),
+                                      problem: try r.optional("problem", r.string)))
         default: throw PhoneProtocolError("unknown message type: \(r.type)")
         }
     }
@@ -329,7 +330,7 @@ public enum PhoneCodec {
             if let request { o["request"] = request }
             if let error { o["error"] = error }
         case .listened(let l):
-            o = ["t": "listened", "text": l.text, "fits": l.fits]
+            o = ["t": "listened", "phrase": l.phrase, "text": l.text, "fits": l.fits]
             if let problem = l.problem { o["problem"] = problem }
         }
         return try serialize(o)

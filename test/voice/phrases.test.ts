@@ -125,7 +125,8 @@ describe("what cannot be a phrase", () => {
   const refused = (text: string, why: string) => {
     const p = having();
     expect([text, p.save(say(text, "x"))]).toEqual([text, why]);
-    expect([text, p.save({ ...SHIP, heard: ["chip it", text] })]).toEqual([text, why]);
+    // what is heard is learnt once, so the reason may name it once
+    expect([text, p.save({ ...SHIP, heard: ["chip it", text] })]).toEqual([text, expect.stringContaining(why.replace(/^“.*?”/, ""))]);
     expect(p.own).toEqual([]);
   };
   test("no words, or too many", () => {
@@ -167,7 +168,7 @@ describe("what cannot be a phrase", () => {
     const p = having({ ...SHIP, heard: ["chip it"] });
     for (const text of ["ship it", "Shipit!", "Ship it ship it", "chip it", "Chip it, chip"]) {
       expect([text, p.save(say(text, "x", { id: "other" }))]).toEqual([text, SAYS.taken(text, "Ship it")]);
-      expect(p.save(say("Work mode", "x", { heard: [text] }))).toBe(SAYS.taken(text, "Ship it"));
+      expect(p.save(say("Work mode", "x", { heard: [text] }))).toContain("“Ship it”");
     }
     expect(p.save(say("Go go", "x", { id: "go go" }))).toBe(SAYS.ordinary("Go go"));
     expect(p.save(say("Deploy deploy", "x"))).toBeUndefined();
@@ -291,13 +292,17 @@ describe("the file", () => {
 
 describe("trying one out", () => {
   const tried = (text: string, phrase = "Ship it", id?: string, p = having(say("Work mode", "x"))) => {
-    const { t: _, ...rest } = p.tryOut(text, phrase, id);
+    const { t: _, phrase: of, ...rest } = p.tryOut(text, phrase, id);
+    expect(of).toBe(phrase);
     return rest;
   };
   test("whether it would run, and what was heard when it would not", () => {
     expect(tried("Ship it.")).toEqual({ text: "Ship it.", fits: true });
     expect(tried("ship it ship it ship it ship it ship it")).toEqual({ text: "ship it ship it ship it ship it ship it", fits: true });
     expect(tried("Chip it.")).toEqual({ text: "Chip it.", fits: false });
+    // a short clip that came back more than once is learnt once
+    expect(tried("Chip it. Chip it. Chip")).toEqual({ text: "chip it", fits: false });
+    expect(tried("knock knock", "Knock knock")).toEqual({ text: "knock knock", fits: true });
     expect(tried("")).toEqual({ text: "", fits: false });
     expect(tried("…")).toEqual({ text: "", fits: false });
   });
@@ -315,6 +320,11 @@ describe("trying one out", () => {
     expect(tried("chip it", "ship it!", SHIP.id, p)).toEqual({ text: "chip it", fits: true });
     expect(tried("chip it", "Send it", SHIP.id, p)).toEqual({ text: "chip it", fits: false });
     expect(tried("chip it", "Chip it", undefined, p).problem).toBe(SAYS.taken("chip it", "Ship it"));
+  });
+  test("what was heard more than once also runs when it is heard once", () => {
+    const p = having({ ...SHIP, heard: ["Chip it chip it chip"] });
+    expect(p.own[0]!.heard).toEqual(["chip it"]);
+    for (const text of ["Chip it.", "chip it chip it"]) expect(p.match(text)?.id).toBe(SHIP.id);
   });
   test("what is said to fit does run once it is kept", () => {
     const p = having();
