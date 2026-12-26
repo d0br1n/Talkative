@@ -11,10 +11,12 @@ import { DEFAULT_EAR_SETTINGS, Ear, type EarSettings } from "./ear.js";
 import { HeldLines, type Cuttable } from "./held.js";
 import { LINES } from "./lines.js";
 import { Mouth, type PhonePort, type Speaker, type Tts } from "./mouth.js";
+import type { Phrases } from "./phrases.js";
 import { Replies } from "./replies.js";
 import { SentenceCollector } from "./sentences.js";
 import { approvalLine, eventLine, unmarked, failedLine, saidLine } from "./session-lines.js";
 import { SessionMode, type Moment } from "./session-mode.js";
+import { TryOuts } from "./try-out.js";
 import { ClosedTurns } from "./turns.js";
 import { speakable } from "./speakable.js";
 
@@ -58,6 +60,10 @@ export interface VoiceConversationOptions {
   turnPrefix?: string;
   /** Where the phone's `log` messages go; dropped when absent. */
   phoneLog?: { write(level: "info" | "error", text: string): void };
+  /** The owner's own voice commands; without it there are none, and the phone hears of none. */
+  phrases?: Phrases;
+  /** How long the owner has to begin saying a phrase they try out. */
+  listenMs?: number;
 }
 
 interface Turn extends Cuttable {
@@ -132,6 +138,9 @@ export class VoiceConversation {
   private protocol = 1;
   /** when the owner began the utterance under way */
   private began: Moment = { question: null, moves: 0 };
+  private readonly tryOuts: TryOuts;
+  /** whether the built-in commands the phone last got were those with sessions; undefined until its hello */
+  private toldSessions: boolean | undefined;
   /** the turns the utterance under way cut */
   private barged: Turn[] = [];
   /** the news of sessions that came, by id */
@@ -169,7 +178,10 @@ export class VoiceConversation {
       ...DEFAULT_EAR_SETTINGS,
       ...o.ear,
       onUtterance: (pcm) => this.onUtterance(pcm),
-      onSpeechStart: () => (this.began = this.sessions.moment),
+      onSpeechStart: () => {
+        this.began = this.sessions.moment;
+        this.tryOuts.begins();
+      },
       onBargeIn: () => (this.barged = this.bargeIn()),
     });
     this.gate = new HeldLines(this.mouth, () => this.ear.inUtterance);
@@ -186,6 +198,10 @@ export class VoiceConversation {
       ownerBusy: () => this.ear.inUtterance || this.transcribing > 0,
       replying: () => this.replying(),
     });
+    this.tryOuts = new TryOuts({
+      answer: ({ phrase, id }, text) => o.phone.send(o.phrases!.tryOut(text, phrase, id)),
+      ms: o.listenMs,
+    });
     this.sessions = new SessionMode({
       send: (m) => this.linkUp && o.agent.send(m),
       phone: (m) => o.phone.send(m),
@@ -193,6 +209,7 @@ export class VoiceConversation {
       down: () => this.down(),
       say: (text) => this.say(text),
       refuse: (line) => this.announcements.now(line),
+      own: (text) => o.phrases?.match(text),
       announce: (q, line) => this.announcements.add(line, false, questionKey(q.id)),
       aside: (turnId, text) => this.aside(turnId, text),
       coming,
@@ -215,6 +232,7 @@ export class VoiceConversation {
     if (!this.mic) return;
     this.ear.push(frame48k);
     if (this.ear.inUtterance) return;
+    this.tryOuts.quiet();
     // the sound that cut these was no utterance
     if (this.barged.length) this.resume(this.takeBarged());
     if (this.gate.waiting) this.gate.release();
@@ -226,6 +244,7 @@ export class VoiceConversation {
     // what they knew when they began: a question or a change of focus since then is not what they meant
     const knew = this.began;
     const barged = this.takeBarged();
+    const tryOut = this.tryOuts.take();
     // each link catches its own errors, so one bad utterance never stops the ones after it
     this.hearing = this.hearing.then(async () => {
       let text: string;
@@ -233,11 +252,15 @@ export class VoiceConversation {
         text = (await this.o.stt.transcribe(pcm16k)).trim();
       } catch (e) {
         this.resume(barged);
+        if (tryOut) this.tryOuts.answer(tryOut);
         return this.fail(`transcription failed: ${(e as Error).message}`);
       }
       const { reached } = this;
       try {
-        if (text) this.heard(text, knew);
+        if (tryOut) {
+          this.tryOuts.answer(tryOut, text);
+          if (matchCommand(text, true) === "stop") this.command("stop");
+        } else if (text) this.heard(text, knew);
       } catch (e) {
         this.fail((e as Error).message);
       }
@@ -296,7 +319,16 @@ export class VoiceConversation {
       this.sessions.unasked();
       this.command(command);
     } else if (this.sessions.on) this.sessions.heard(text, knew);
-    else this.sendTurn(text);
+    else this.alone(text);
+  }
+
+  /** Without sessions the owner's words are for the one agent, and none of their own commands can go to another. */
+  private alone(text: string): void {
+    const own = this.o.phrases?.match(text);
+    if (own?.does === "new") return this.say(LINES.newSessionFailed);
+    if (own?.does === "switch") return this.say(LINES.unknownSession);
+    if (own) this.o.phone.send({ t: "meant", text: own.text! });
+    this.sendTurn(own?.text ?? text);
   }
 
   private settings(m: Extract<FromPhone, { t: "settings" }>): void {
@@ -532,6 +564,7 @@ export class VoiceConversation {
       case "sessions":
         if (m.waiting) this.stillWaiting(new Set(m.waiting));
         this.sessions.update(m);
+        this.tellBuiltIn();
         this.status();
         // a reply that waits for the owner's answer no longer holds the news back
         this.announcements.release();
@@ -575,6 +608,7 @@ export class VoiceConversation {
     }
     if (m.backend) this.backend = m.backend;
     if (m.backend === "claude") this.sessions.off();
+    this.tellBuiltIn();
     // out of T3 Code's reach the agent side goes on with the turns it had
     if (state === "starting" || state === "restarting" || state === "crashed") this.closed.clear();
     // a restarted coordinator does not end the jobs it dropped
@@ -650,12 +684,13 @@ export class VoiceConversation {
     switch (m.t) {
       case "hello":
         this.protocol = m.protocol;
-        this.onPhoneJoined();
+        this.tryOuts.forget();
+        this.onPhoneJoined(true);
         return;
       case "mic":
         this.mic = m.on;
         // mute is also how the owner takes back what was not meant for the agent: it is dropped, but not in silence
-        if (!m.on && this.ear.pausing) this.o.phone.send({ t: "narration", text: MUTED });
+        if (!m.on && this.ear.pausing && !this.tryOuts.saying) this.o.phone.send({ t: "narration", text: MUTED });
         if (!m.on) this.unhear();
         return;
       case "audio":
@@ -703,26 +738,56 @@ export class VoiceConversation {
       case "harnesses":
         if (this.linkUp) this.o.agent.send({ t: "harnesses" });
         return;
+      case "savePhrase":
+        this.tellPhrases(m.request, this.o.phrases?.save(m));
+        return;
+      case "dropPhrase":
+        this.tellPhrases(m.request, this.o.phrases?.drop(m.id));
+        return;
+      case "listen":
+        if (m.phrase === undefined) this.tryOuts.forget();
+        else if (this.o.phrases) this.tryOuts.listen(m.phrase, m.id);
+        return;
     }
   }
 
+  /** `request`: the change this answers, and `error` why it was not made. */
+  private tellPhrases(request?: string, error?: string): void {
+    const { phrases } = this.o;
+    if (!phrases) return;
+    this.toldSessions = this.sessions.on;
+    this.o.phone.send({
+      t: "phrases", own: [...phrases.own], builtIn: phrases.builtIn(this.sessions.on),
+      ...(request !== undefined && { request }), ...(error !== undefined && { error }),
+    });
+  }
+
+  /** The agent side may be of the other kind now, with other commands built in. */
+  private tellBuiltIn(): void {
+    if (this.toldSessions !== undefined && this.toldSessions !== this.sessions.on) this.tellPhrases();
+  }
+
   /** The phone is in the room (or said hello): bring it up to date with the status and every pending approval. */
-  onPhoneJoined(): void {
+  onPhoneJoined(hello = false): void {
     this.approvals.resend();
     this.status(true);
     this.sessions.joined();
+    if (hello) this.tellPhrases();
     // last: the phone takes it for the end of what is pending
     this.sendSettings();
   }
 
   /** The phone went away: a half-recorded utterance will never end, so drop it and say what waited. */
   onPhoneGone(): void {
+    this.tryOuts.forget();
+    this.toldSessions = undefined;
     this.unhear();
     this.sessions.left();
   }
 
   private unhear(): void {
     this.ear.reset();
+    this.tryOuts.muted();
     this.resume(this.takeBarged());
     this.gate.release();
     this.announcements.release();

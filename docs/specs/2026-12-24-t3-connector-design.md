@@ -168,6 +168,8 @@ A whole utterance, matched after normalising. Anything else goes to the focused 
 | "new session", with optional "in \<project\>" and "with \<harness\>" | as `newSession` |
 | "new conversation" | a new session in the same project and harness |
 
+Since December 26, 2026 the owner can add commands of their own: [`2026-12-26-voice-commands-design.md`](2026-12-26-voice-commands-design.md). The first of these that fits wins: "stop"; an answer that names an option of the question the owner has heard; the other fixed commands; an answer to what the voice asked; the session commands above; the owner's own; and anything else is for the agent. None of their own can have the words of one above, or begin like one.
+
 **Matching a name:** the spoken words against the title, project and harness. All spoken words must be found, allowing small recognition errors on words of five letters or more. One match switches. Several: the voice lists those and asks, and the next words may be just the number or the name. A name that is the whole of one title beats longer ones. None: it says so. It never picks the closest.
 
 ### 8.2 The phone
@@ -175,6 +177,8 @@ A whole utterance, matched after normalising. Anything else goes to the focused 
 Phone protocol 2 adds `sessions` and, from the phone, `focus { id }`. `approval.expiresAt` becomes optional. The voice remembers the protocol the phone said in `hello`: an app on protocol 1 gets no `sessions`, and gets approvals with a deadline 24 hours away, so an installed app keeps working by voice.
 
 The app shows the focused session's title at the top. Tapping it opens the list, and tapping a session switches to it. A new session is started from that list. The app then asks for the agent and the project, and starts out with those of the focused session. For that, `sessions` to the phone has carried `projects` and `harnesses` since December 26, 2026, and the phone answers with `newSession { project?, harness? }`, by exactly those names. It sends `harnesses` when the choice opens. The version stays 3: an app that gets no such lists sends the command "new conversation" as before, and an older app takes no notice of them. An approval card names its session when that is not the one on screen. A card without a deadline says that it waits for an answer here or in T3 Code.
+
+The owner's own voice commands, and the list of what is built in, are on the phone too: `phrases`, `meant` and `listened` to it, and `savePhrase`, `dropPhrase` and `listen` from it. They are in section 5 of [the same design](2026-12-26-voice-commands-design.md), and the version stays 3 for them as well.
 
 Model and effort in the settings act on the focused session, and only when its harness is Claude. Otherwise the phone is told why nothing changed.
 

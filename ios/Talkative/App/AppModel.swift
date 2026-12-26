@@ -49,6 +49,11 @@ final class AppModel: ObservableObject {
     /// How long a choice or an answer is shown as on its way without the voice's word for it.
     private static let patience: UInt64 = 8_000_000_000
     private static let answerShown: UInt64 = 800_000_000
+    /// How long the computer has to keep or delete a voice command.
+    private static let commandPatience: UInt64 = 10_000_000_000
+    /// The owner has 20 s to begin, which the computer counts and says when they are over. What they begin just before
+    /// that still counts, so this waits longer: it is for a computer that says nothing.
+    private static let tryOutPatience: UInt64 = 26_000_000_000
 
     init() {
         let log = RemoteLog()
@@ -229,6 +234,35 @@ final class AppModel: ObservableObject {
         return id
     }
 
+    /// Keeps or deletes a voice command. What comes of it is in `state.commands`, by its request.
+    func changeCommand(_ m: FromPhone, request: String) {
+        send(m)
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: AppModel.commandPatience)
+            self?.dispatch(.commandOver(request: request))
+        }
+    }
+
+    /// What the owner says next comes back in `state.tryOut`, under the number this gives, and no agent gets it.
+    /// `id` is the command being changed.
+    func tryOut(_ phrase: String, id: String?) -> Int? {
+        send(.listen(phrase: phrase, id: id))
+        guard let number = state.tryOut?.number else { return nil }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: AppModel.tryOutPatience)
+            guard let self, self.state.tryOut?.number == number, self.state.tryOut?.isListening == true else { return }
+            self.dispatch(.tryOutOver(number: number))
+            // whatever the computer's clock says: from here on the agent gets what is said
+            self.send(.listen())
+        }
+        return number
+    }
+
+    /// The agent gets the owner's words again.
+    func endTryOut() {
+        if state.tryOut?.isListening == true { send(.listen()) }
+    }
+
     /// The scene's phase, from the root view. In the background the level taps stop posting;
     /// back in the foreground, overdue approvals end and an interruption whose end never came
     /// is treated as ended.
@@ -320,7 +354,10 @@ final class AppModel: ObservableObject {
         room.onVoiceJoined = { [weak self] in self?.dispatch(.voiceJoined) }
         room.onMessage = { [weak self] m in self?.received(m) }
         room.onUnsent = { [weak self] m in self?.dispatch(.unsent(m)) }
-        room.onMicFailed = { [weak self] in self?.dispatch(.sent(.mic(on: false))) }
+        room.onMicFailed = { [weak self] in
+            self?.endTryOut()
+            self?.dispatch(.sent(.mic(on: false)))
+        }
         room.greeting = { [weak self] in
             guard let self else { return [] }
             return [.mic(on: self.state.mic), .audio(on: self.state.audio)]
@@ -341,6 +378,8 @@ final class AppModel: ObservableObject {
     }
 
     private func deliver(_ m: FromPhone) {
+        // nobody can say the phrase now, and what they say once they can again is for the agent
+        if case .mic(on: false) = m { endTryOut() }
         dispatch(.sent(m))
         room.send(m)
         guard case .settings = m, !state.wish.isEmpty else { return }

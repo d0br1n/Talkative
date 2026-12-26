@@ -1,8 +1,9 @@
 import type { SessionInfo } from "../shared/link.js";
+import type { Phrase } from "../shared/phone.js";
 import { fitting, named, numberIn, whole, words, type Sessions } from "./sessions.js";
 
-/** Where a new session goes, in the owner's words or by its exact names. */
-export type Place = { project?: string; harness?: string };
+/** Where a new session goes, in the owner's words or by its exact names. `exact`: nothing that only sounds like them will do. */
+export type Place = { project?: string; harness?: string; exact?: boolean };
 
 export type SessionCommand =
   | { do: "list" }
@@ -17,21 +18,29 @@ export type SessionCommand =
   /** The project or harness of a new session fits these: several, or none. `place` is what was said of both. */
   | { do: "which"; kind: "project" | "harness"; names: string[]; place: Place };
 
-const FIXED = new Map<string, "list" | "who">([
+/** Whole utterances. */
+export const FIXED: ReadonlyMap<string, "list" | "who"> = new Map<string, "list" | "who">([
   ["whats running", "list"], ["list sessions", "list"], ["which sessions", "list"], ["who needs me", "list"],
   ["who am i talking to", "who"], ["which session is this", "who"],
 ]);
 /** What the recogniser makes of "switch" when its first sound is weak. Only a command when a strict name follows. */
 const MISHEARD_SWITCH = new Set(["twitch to", "which to", "witch to"]);
+/** What the others begin with, before a name or the like. */
+const OPENINGS = ["switch to", "talk to", "new session", "tell", "ask", ...MISHEARD_SWITCH].map((o) => o.split(" "));
 /** A longer name that nobody has is an instruction: "switch to the staging branch and rerun the tests". */
 const MAX_UNKNOWN_NAME = 4;
+
+/** The opening of a session command that these words begin with. */
+export const openingOf = (said: readonly string[]): string | undefined =>
+  OPENINGS.find((o) => o.every((w, i) => w === said[i]))?.join(" ");
 
 /** What the owner asks of the voice in session mode; null for words that are the agent's. */
 export function matchSessionCommand(utterance: string, s: Sessions): SessionCommand | null {
   const said = words(utterance);
   const fixed = FIXED.get(said.join(" "));
   if (fixed) return { do: fixed };
-  const verb = said.slice(0, 2).join(" ");
+  const verb = openingOf(said);
+  if (!verb) return null;
   const name = said.slice(2);
   if (verb === "switch to" || verb === "talk to") {
     return to(s.find(name.join(" "))) ?? (name.length <= MAX_UNKNOWN_NAME ? { do: "unknown" } : null);
@@ -73,13 +82,22 @@ function newSession(said: string[], s: Sessions): SessionCommand | null {
 const fits = (name: string | undefined, all: readonly string[]): string[] =>
   name === undefined ? [] : whole(name, named(name, all, (n) => n), (n) => n);
 
-/** The names spoken for a new session, as exact ones, or what to ask about them. */
+/** The names given for a new session, as exact ones, or what to ask about them. */
 export function resolve(place: Place, s: Sessions): SessionCommand & { do: "new" | "which" } {
-  const project = fits(place.project, s.projects);
+  const find = (name: string | undefined, all: readonly string[]) =>
+    !place.exact ? fits(name, all) : name !== undefined && all.includes(name) ? [name] : [];
+  const project = find(place.project, s.projects);
   if (place.project !== undefined && project.length !== 1) return { do: "which", kind: "project", names: project, place };
-  const harness = fits(place.harness, s.harnesses);
+  const harness = find(place.harness, s.harnesses);
   if (place.harness !== undefined && harness.length !== 1) return { do: "which", kind: "harness", names: harness, place };
   return { do: "new", ...(project[0] !== undefined && { project: project[0] }), ...(harness[0] !== undefined && { harness: harness[0] }) };
+}
+
+/** What a command of the owner's own stands for when it is no text: by id and by exact names, so what is gone is never guessed. */
+export function standsFor(p: Phrase, s: Sessions): SessionCommand {
+  if (p.does === "new") return resolve({ project: p.project, harness: p.harness, exact: true }, s);
+  const there = s.get(p.session ?? null);
+  return there ? { do: "focus", id: there.id } : { do: "unknown" };
 }
 
 /** Every way to read "in X", "with Y", "in X with Y" and "with Y in X": a name may hold the other word. */

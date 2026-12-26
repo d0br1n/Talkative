@@ -311,3 +311,24 @@ chosen and that is gone leaves nothing chosen, and the button says "Choose an ag
 chosen agent is announced as selected. At the largest text size the project and the agents can be read.
 
 Result:
+
+### 23. Your own voice commands
+
+Do: Open Settings, then Voice commands, and read what is built in. Tap Add a command, write "ship it" and tap
+Say it once, and say it. Let Talkative tell the agent something of two lines, and save. Close Settings and say
+"ship it" to a session. Add one that starts a session in another project with another agent, and one that
+switches to a session, and say both from a third session. Try to save "stop", "yes" and "ship it" once more as new
+commands. Tap Say it once and stay silent, and once more and mute the microphone. Change the text of "ship it",
+then delete it. Restart the voice side and look at the list again. Repeat once with VoiceOver on, and once
+with the largest text size.
+
+Expect: What was heard is shown under Say it once and appears nowhere else: not in the transcript, and no agent
+answers it. If it was "Chip it", that runs the command too once it is saved. In the transcript both lines of the
+text stand under "ship it", and the agent does what they say. The other two are confirmed aloud, with the session
+you are in now. "Stop", "yes" and the second "ship it" are refused with a reason, and the editor stays open.
+Silence and a muted microphone end Say it once within half a minute. What you say after that, with the microphone
+on, goes to the agent.
+Delete asks first, and "ship it" then goes to the agent as you say it. The rest of the list is still there after the
+restart. At the largest text size every phrase and what it does can be read.
+
+Result:

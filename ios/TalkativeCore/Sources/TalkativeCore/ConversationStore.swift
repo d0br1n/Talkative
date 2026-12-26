@@ -19,7 +19,8 @@ public struct Reply: Equatable {
 }
 
 public enum Entry: Equatable {
-    case you(String)
+    /// `meant`: the words are a command of the owner's own, and the agent got this instead.
+    case you(String, meant: String? = nil)
     case agent(Reply)
     case narration(String)
     case error(String)
@@ -189,6 +190,11 @@ public struct ConversationState: Equatable {
     public var settings: ServerSettings?
     /// The computer's own settings, and what is being saved of them.
     public internal(set) var computer = ComputerState()
+    /// Nil: the computer has said nothing of them, and there is no page for them. An older one never does.
+    public internal(set) var commands: VoiceCommands?
+    /// The phrase the owner is saying to try it out, or what came of the last one.
+    public internal(set) var tryOut: TryOut?
+    var tryOuts = 0
     /// Shown as chosen, and as being saved, until the voice confirms it.
     public internal(set) var wish = SettingsWish()
     /// Counts the owner's changes to `wish`, so that an old timeout does not end a newer one.
@@ -198,6 +204,9 @@ public struct ConversationState: Equatable {
     /// Counts the owner's words that the voice has taken in, typed or spoken: a typed message is sent once this goes up.
     public private(set) var heard = 0
     public private(set) var lastHeard = ""
+    /// The last words came since the phone or the voice last joined, and nothing said yet what they stand for: a
+    /// `meant` whose words were lost must not explain older ones.
+    var unexplained = false
     /// Counts what went wrong: what the owner just did may not have happened.
     public private(set) var failures = 0
     /// Counts the taps that never left the phone.
@@ -229,12 +238,24 @@ public struct ConversationState: Equatable {
     public init(connection: Connection = .idle) { self.connection = connection }
 
     mutating func add(_ e: Entry) {
-        if case .you(let text) = e {
+        if case .you(let text, _) = e {
             heard += 1
             lastHeard = text
+            unexplained = true
         }
         if case .error = e { failures += 1 }
         entries.append(e)
+    }
+
+    /// The last words of the owner stand for `text`. They are taken in already: nothing is counted again.
+    mutating func explain(_ text: String) {
+        guard unexplained else { return }
+        unexplained = false
+        for i in entries.indices.reversed() {
+            guard case .you(let said, _) = entries[i] else { continue }
+            entries[i] = .you(said, meant: text)
+            return
+        }
     }
 
     mutating func wish(for w: SettingsWish) {
@@ -264,6 +285,10 @@ public enum StoreAction {
     case expire(now: Date)
     /// The computer did not answer the owner's change of its settings in time.
     case setupOver(id: String)
+    /// The computer did not answer the owner's change of a voice command in time.
+    case commandOver(request: String)
+    /// Nothing was heard in time for the try-out of this number.
+    case tryOutOver(number: Int)
     /// Nothing came back for the owner's answer: let them answer again. A second one does no harm.
     case answerOver(id: String)
     /// The voice did not confirm the owner's settings in time: show what is in force. `wishes` is the count at the choice.
@@ -286,13 +311,13 @@ public func reduce(_ state: inout ConversationState, _ action: StoreAction) {
             unanswer(&state)
             state.wish = SettingsWish()
         }
-        state.computer.doubt()
+        parted(&state)
     case .voiceJoined:
         // the voice that left may have taken a decide with it
         unanswer(&state)
         state.wish = SettingsWish()
         joined(&state)
-        state.computer.doubt()
+        parted(&state)
     case .sent(let m):
         switch m {
         case .decide(let id, let allow):
@@ -302,6 +327,9 @@ public func reduce(_ state: inout ConversationState, _ action: StoreAction) {
         case .mic(let on): state.mic = on
         case .audio(let on): state.audio = on
         case .setup(let id, let change): state.computer.sent(id: id, change)
+        case .savePhrase(let request, let phrase): state.commands?.save(phrase, request: request)
+        case .dropPhrase(let request, let id): state.commands?.drop(id: id, request: request)
+        case .listen(let phrase, _): if phrase == nil { state.endTrying(nil) } else { state.startTrying() }
         default: break
         }
     case .unsent(let m):
@@ -318,6 +346,8 @@ public func reduce(_ state: inout ConversationState, _ action: StoreAction) {
             state.add(.error(ConversationState.notSent))
             state.unsent += 1
         case .setup(let id, _): state.computer.unsent(id: id)
+        case .savePhrase(let request, _), .dropPhrase(let request, _): state.commands?.unsent(request: request)
+        case .listen(let phrase, _): if phrase != nil { state.endTrying(.interrupted) }
         // the greeting of the next connect carries the microphone and the audio
         case .mic, .audio, .hello, .log:
             break
@@ -325,6 +355,8 @@ public func reduce(_ state: inout ConversationState, _ action: StoreAction) {
         case .harnesses: break
         }
     case .setupOver(let id): state.computer.over(id: id)
+    case .commandOver(let request): state.commands?.over(request: request)
+    case .tryOutOver(let number): if state.tryOut?.number == number { state.endTrying(.timeOver) }
     case .expire(let now):
         let due = state.approvals.filter { $0.isOverdue(now: now) }
         for a in due {
@@ -347,6 +379,8 @@ private func receive(_ state: inout ConversationState, _ m: ToPhone) {
     switch m {
     case .heard(let text):
         state.add(.you(text))
+    case .meant(let text):
+        state.explain(text)
     case .narration(let text):
         if case .narration = state.entries.last { state.entries[state.entries.count - 1] = .narration(text) }
         else { state.entries.append(.narration(text)) }
@@ -424,6 +458,12 @@ private func receive(_ state: inout ConversationState, _ m: ToPhone) {
         state.entries.append(.decision(summary: summary, allow: allow, by: by))
     case .setup(let setup, let id, let error):
         state.computer.received(setup, id: id, error: error)
+    case .phrases(let own, let builtIn, let request, let error):
+        var commands = state.commands ?? VoiceCommands()
+        commands.received(own: own, builtIn: builtIn, request: request, error: error)
+        state.commands = commands
+    case .listened(let what):
+        state.endTrying(.heard(what))
     case .move, .token:
         break // about the room itself: the app does them
     }
@@ -432,6 +472,14 @@ private func receive(_ state: inout ConversationState, _ m: ToPhone) {
 /// An answer on its way may be lost: let the owner answer again.
 private func unanswer(_ state: inout ConversationState) {
     for i in state.approvals.indices { state.approvals[i].answer = nil }
+}
+
+/// The phone or the computer was away: what was asked before may never be answered.
+private func parted(_ state: inout ConversationState) {
+    state.computer.doubt()
+    state.commands?.doubt()
+    state.endTrying(.interrupted)
+    state.unexplained = false
 }
 
 /// The phone or a voice joined the room: what the phone shows is not confirmed any more.
@@ -444,6 +492,8 @@ private func joined(_ state: inout ConversationState) {
 private func wantReplay(_ state: inout ConversationState) {
     state.awaiting = .second
     state.replaysWanted += 1
+    // the hello that follows ends one on the computer
+    state.endTrying(.interrupted)
 }
 
 /// The settings end a replay: every pending approval, a status, the sessions if there are any, the settings.

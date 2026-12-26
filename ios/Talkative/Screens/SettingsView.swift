@@ -93,6 +93,10 @@ struct SettingsView: View {
             SwitchRow(title: "Read replies aloud", on: model.state.audio) { model.send(.audio(on: $0)) }
             RowLine()
             SwitchRow(title: "Microphone", on: model.state.mic) { model.send(.mic(on: $0)) }
+            if model.state.commands != nil {
+                RowLine()
+                VoiceCommandsRow()
+            }
         }
     }
 

@@ -521,6 +521,9 @@ final class RoomController {
         case .newSession: return "newSession"
         case .harnesses: return "harnesses"
         case .setup: return "setup"
+        case .savePhrase: return "savePhrase"
+        case .dropPhrase: return "dropPhrase"
+        case .listen: return "listen"
         }
     }
 }

@@ -8,6 +8,8 @@ enum Demo: String, CaseIterable {
     case computer, relay, offer
     /// A new session: with several agents, with one, with no session to go by, and just started.
     case new, alone, unsure, started
+    /// Voice commands: the page, one of them open, the page without own ones, a new one, and one that was said.
+    case commands, command, nocommands, commandnew, meant
 
     #if targetEnvironment(simulator)
     static let current = UserDefaults.standard.string(forKey: "demo").flatMap(Demo.init(rawValue:))
@@ -15,12 +17,34 @@ enum Demo: String, CaseIterable {
     static let current: Demo? = nil
     #endif
 
-    static var opensSettings: Bool { current == .settings || current == .computer || current == .relay }
+    static var opensSettings: Bool { current == .settings || current == .computer || current == .relay || opensCommands }
+    static var opensCommands: Bool { current == .commands || current == .command || current == .nocommands || current == .commandnew }
     var opensNewSession: Bool { self == .new || self == .alone || self == .unsure || self == .started }
     /// The code that was just scanned.
     static var scanned: PairingCode? { current == .offer ? PairingCode("talkative://pair?v=1&a=100.101.102.103&c=amber-wire-lantern") : nil }
 
     static var isTyping: Bool { current == .typing }
+
+    /// The voice command that is open.
+    static var draft: CommandDraft? {
+        #if targetEnvironment(simulator)
+        switch current {
+        case .command?:
+            var d = CommandDraft(phrases[0])
+            d.take(Listened(text: "Chip it.", fits: false))
+            return d
+        case .commandnew?:
+            var d = CommandDraft()
+            d.does = .new
+            d.choose(project: "Website")
+            return d
+        default:
+            return nil
+        }
+        #else
+        return nil
+        #endif
+    }
 }
 
 #if targetEnvironment(simulator)
@@ -38,6 +62,19 @@ extension Demo {
                     HarnessInfo(id: "opencode", name: "OpenCode", on: false, sessions: 0)],
         connection: "tailscale", ways: [WayInfo(id: "relay", ready: false)], version: "0.6.0")
 
+    static let phrases = [
+        Phrase(id: "s", phrase: "Ship it", does: .say, text: "Run the tests. If they pass, commit everything, push, and tell me when the build is done."),
+        Phrase(id: "n", phrase: "Work mode", does: .new, project: "Website", harness: "Codex"),
+        Phrase(id: "g", phrase: "Back to the sound", does: .switch, session: "a", title: "Voice sound check"),
+    ]
+    static let builtIn = [
+        BuiltInPhrase(phrase: "Stop", does: "Stops the voice, and what the agent is doing."),
+        BuiltInPhrase(phrase: "What's running", does: "Reads out your sessions, and what each one is doing."),
+        BuiltInPhrase(phrase: "Switch to …", does: "Goes to the session with that name, or “number two” of the last list."),
+        BuiltInPhrase(phrase: "New session", does: "Starts a new session. You can add “in” and a project, and “with” and an agent."),
+        BuiltInPhrase(phrase: "Audio off", does: "Stops reading aloud. You still see everything in the app."),
+    ]
+
     var actions: [StoreAction] {
         if self == .pair || self == .offer { return [] }
         let list = [
@@ -52,6 +89,7 @@ extension Demo {
         let mode: AgentMode = self == .working || self == .settings ? .auto : .ask
         a.append(.received(.settings(verbosity: .normal, model: "opus", effort: .default, mode: mode, nextMode: self == .settings ? .ask : nil)))
         a.append(.received(.setup(Demo.setup, id: nil, error: nil)))
+        a.append(.received(.phrases(own: self == .nocommands ? [] : Demo.phrases, builtIn: Demo.builtIn)))
         if self == .computer { a.append(.sent(.setup(id: "v", SetupChange(voice: "piper")))) }
         if self == .empty { return a }
         a += [.received(.heard(text: "How's the refactor going?")),
@@ -77,6 +115,9 @@ extension Demo {
                   .received(.narration(text: "Edit: RoomController.swift")), .received(.error(text: "The agent could not read that file."))]
         case .asked:
             a.append(.received(.delta(turnId: "2", block: 0, text: "Should I push to staging or to production?")))
+        case .meant:
+            a += [.received(.heard(text: "Ship it.")), .received(.meant(text: Demo.phrases[0].text ?? "")),
+                  .received(.delta(turnId: "2", block: 0, text: "The tests pass. I'm pushing now."))]
         case .muted:
             a.append(.sent(.mic(on: false)))
         default:
