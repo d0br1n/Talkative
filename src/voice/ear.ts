@@ -9,12 +9,6 @@ import { downsample48kTo16k, level } from "./audio.js";
 export interface EarSettings {
   /** the quiet after speech that ends a turn */
   endOfTurnPauseMs: number;
-  /**
-   * Kept for parity with the original ear. In this port the ear only emits
-   * `onUtterance` at the end of turn; the early-transcription optimisation is
-   * not implemented, so this value is unused.
-   */
-  earlyTranscribeMs: number;
   /** the louder level (fraction of full scale) that counts toward a barge-in */
   bargeInLevel: number;
   /** how long that level must be held */
@@ -40,7 +34,6 @@ export interface EarSettings {
  */
 export const DEFAULT_EAR_SETTINGS: EarSettings = {
   endOfTurnPauseMs: 1500,
-  earlyTranscribeMs: 400,
   bargeInLevel: 0.02,
   bargeInMs: 400,
   bargeInGapMs: 200,
@@ -93,9 +86,6 @@ export class Ear {
       this.bargeQuietMs = 0;
     }
     this.isSpeaking = on;
-  }
-  get speaking(): boolean {
-    return this.isSpeaking;
   }
 
   /** Whether a recording is open: the owner is mid-utterance. */

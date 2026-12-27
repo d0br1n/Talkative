@@ -376,7 +376,7 @@ test("an approval stays open when the bridge starts over in the middle of a long
   const { boot } = bridge as any;
   (bridge as any).known = false;
   bridge.changed();
-  await until(() => (bridge as any).boot !== boot && bridge.linked);
+  await until(() => (bridge as any).boot !== boot && (bridge as any).n > 0);
   await Bun.sleep(100);
   expect(a.all("approvalDone")).toEqual([]);
   a.c.decide("p1", true);

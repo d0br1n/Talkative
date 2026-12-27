@@ -86,7 +86,7 @@ HTTP on `127.0.0.1`, port 7892. `~/.talkative/live.json` (mode 600) holds the ad
 Events: `turn`, `took`, `unsaid`, `text`, `tool`, `done`, `background`, `approval`, `question`, `desk`, `over`, `settled`, `bye`.
 Commands: `say`, `stop`, `decide`, `answer`.
 
-A session with no poll for 45 s is gone, unless it named a process that still runs.
+A session with no poll for 45 s is gone.
 
 ### 6.3 Words in
 

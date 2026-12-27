@@ -13,7 +13,6 @@ import { phrases, rig, say, session, sessionRig, settle, silence, tone } from ".
 const LOGIN = session("login", "Fix the login redirect");
 const NOTES = session("notes", "Write release notes", { project: "docs", harness: "Codex" });
 const LIST = [LOGIN, NOTES];
-const ON_LOGIN = "You're talking to Fix the login redirect, on Claude.";
 const ON_NOTES = "You're talking to Write release notes, on Codex.";
 const QUESTION: Extract<AgentToVoice, { t: "question" }> = {
   t: "question", id: "q1", session: "login", text: "Which colour should it be?", options: ["Blue", "Green"],

@@ -29,8 +29,6 @@ export interface LiveSession {
   cwd: string;
   model?: string;
   mode?: Mode;
-  /** A process that lives as long as the session, for a bridge that is not always there to poll. */
-  pid?: number;
 }
 
 export type LiveEvent =
@@ -86,7 +84,7 @@ const EVENTS: Record<LiveEvent["t"], FieldSpec> = {
   settled: {},
   bye: {},
 };
-const SESSION: FieldSpec = { id: "string", harness: "string", title: "string", cwd: "string", "model?": "string", "mode?": MODES, "pid?": "number" };
+const SESSION: FieldSpec = { id: "string", harness: "string", title: "string", cwd: "string", "model?": "string", "mode?": MODES };
 const BATCH: FieldSpec = { v: "number", boot: "string", n: "number" };
 
 export class LiveError extends Error {}

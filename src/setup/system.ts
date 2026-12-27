@@ -13,10 +13,10 @@ export interface Sys {
   addresses(): string[];
   which(name: string): string | null;
   exists(path: string): boolean;
-  /** Runs without a shell. `show`: its output goes to the terminal. A program that is not there is code 127. */
-  run(argv: string[], o?: { cwd?: string; env?: Record<string, string>; timeoutMs?: number; show?: boolean }): Promise<Ran>;
-  /** The status and body of a page, or null when nothing answers. */
-  get(url: string): Promise<{ status: number; text: string } | null>;
+  /** Runs without a shell. A program that is not there is code 127. */
+  run(argv: string[], o?: { env?: Record<string, string>; timeoutMs?: number }): Promise<Ran>;
+  /** The status of a page, or null when nothing answers. */
+  get(url: string): Promise<{ status: number } | null>;
   /** Whether the relay answers, and takes the keys. */
   relay(r: Relay): Promise<Answer>;
 }
@@ -39,14 +39,12 @@ export const system: Sys = {
   async run(argv, o = {}) {
     try {
       const p = Bun.spawn(argv, {
-        ...(o.cwd ? { cwd: o.cwd } : {}), env: { ...process.env, ...o.env }, stdin: "ignore",
-        stdout: o.show ? "inherit" : "pipe", stderr: o.show ? "inherit" : "pipe", timeout: o.timeoutMs ?? 10_000, killSignal: "SIGKILL",
+        env: { ...process.env, ...o.env }, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: o.timeoutMs ?? 10_000, killSignal: "SIGKILL",
       });
       const said = { out: "", err: "" };
-      const read = async (s: unknown, to: "out" | "err") => {
-        if (!(s instanceof ReadableStream)) return;
+      const read = async (s: ReadableStream<Uint8Array>, to: "out" | "err") => {
         const text = new TextDecoder();
-        for await (const chunk of s as ReadableStream<Uint8Array>) said[to] += text.decode(chunk, { stream: true });
+        for await (const chunk of s) said[to] += text.decode(chunk, { stream: true });
       };
       const all = Promise.all([read(p.stdout, "out"), read(p.stderr, "err")]).catch(() => {});
       const code = await p.exited;
@@ -61,7 +59,8 @@ export const system: Sys = {
     try {
       direct(url);
       const r = await fetch(url, { signal: AbortSignal.timeout(2_000), redirect: "manual" });
-      return { status: r.status, text: await r.text() };
+      await r.body?.cancel();
+      return { status: r.status };
     } catch {
       return null;
     }
