@@ -22,5 +22,7 @@ xcodebuild \
 rm -rf ios/build/ipa
 mkdir -p ios/build/ipa/Payload
 cp -R ios/build/Build/Products/Release-iphoneos/Talkative.app ios/build/ipa/Payload/
+# an app without its licences must not go out
+for f in LICENSE THIRD_PARTY_NOTICES.md; do cmp "$f" "ios/build/ipa/Payload/Talkative.app/$f"; done
 (cd ios/build/ipa && zip -qr ../Talkative.ipa Payload)
 echo "built ios/build/Talkative.ipa"
