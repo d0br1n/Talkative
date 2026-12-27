@@ -7,7 +7,7 @@ import { Codex } from "../live/codex";
 import { LiveServer } from "../live/server";
 import type { AgentToVoice } from "../shared/link";
 import { flag, UsageError } from "../cli";
-import { ensureHome, setT3, T3_MODES, t3TokenPath, writeSecretFile, type LiveSettings, type T3Mode, type T3Settings } from "../config";
+import { ensureHome, loadConfig, setT3, T3_MODES, t3TokenPath, writeSecretFile, type LiveSettings, type T3Mode, type T3Settings } from "../config";
 import { checkUrl, connectT3, T3Client } from "./client";
 import { Connector, HOLDS_TEXT, MODE, type Client, type ClientEvents, type Saved } from "./connector";
 import { Directory } from "./directory";
@@ -119,7 +119,8 @@ export async function setupT3(args: string[], stdin: () => Promise<string> = () 
   if (args.includes("--off")) {
     setT3(null);
     if (existsSync(t3TokenPath())) rmSync(t3TokenPath());
-    console.log("the agent side runs its own Claude again. Restart `agent`. The token still works in T3 Code: revoke it with `t3 auth session list` and `revoke`.");
+    const now = loadConfig().agent.live ? "the phone talks to the sessions in terminals only" : "the agent side runs its own Claude again";
+    console.log(`${now}. Restart \`agent\`. The token still works in T3 Code: revoke it with \`t3 auth session list\` and \`revoke\`.`);
     return 0;
   }
   const given = flag(args, "url");

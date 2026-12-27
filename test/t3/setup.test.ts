@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { initConfig, loadConfig, setT3 } from "../../src/config";
+import { initConfig, loadConfig, setT3, setTerminals } from "../../src/config";
 import { openConnector, readSaved, setupT3 } from "../../src/t3/setup";
 import { until } from "../agent/helpers";
 import { FakeT3 } from "./fake-t3";
@@ -43,6 +43,15 @@ test("--off goes back to the Claude coordinator and forgets the token", async ()
   await setupT3(["--off"]);
   expect(loadConfig().agent.t3).toBeUndefined();
   expect(existsSync(join(home, "t3-token"))).toBe(false);
+});
+
+test("--off says what the phone talks to from then on", async () => {
+  const said = spyOn(console, "log").mockImplementation(() => {});
+  await setupT3(["--off"]);
+  expect(said.mock.lastCall![0]).toStartWith("the agent side runs its own Claude again. Restart `agent`.");
+  setTerminals(true);
+  await setupT3(["--off"]);
+  expect(said.mock.lastCall![0]).toStartWith("the phone talks to the sessions in terminals only. Restart `agent`.");
 });
 
 test("the connector starts without a usable token and says T3 Code refuses it, but never for another network", async () => {
