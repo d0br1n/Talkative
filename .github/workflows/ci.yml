@@ -17,6 +17,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: ios/scripts/test-core-linux.sh
+  # the app's own classes, against stand-ins for LiveKit and Apple's frameworks
+  app:
+    runs-on: ubuntu-latest
+    container: swift:6.2
+    steps:
+      - uses: actions/checkout@v4
+      - run: ios/scripts/test-app-linux.sh
   # the speech worker, the benchmark and what the website says
   python:
     runs-on: ubuntu-latest
