@@ -186,6 +186,7 @@ export class VoiceConversation {
         this.ear.speaking = on;
         if (!on) this.announcements.release();
       },
+      onFailed: (e) => this.fail(`could not speak: ${e.message}`),
     });
     this.ear = new Ear({
       ...DEFAULT_EAR_SETTINGS,

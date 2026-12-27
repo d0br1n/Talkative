@@ -912,6 +912,30 @@ describe("the owner changed what the agent side runs on", () => {
   });
 });
 
+describe("a sentence that cannot be spoken", () => {
+  test("is told once, until one can be spoken again", async () => {
+    const r = rig();
+    const errs = spyOn(console, "error").mockImplementation(() => {});
+    const { synth } = r.tts;
+    const reply = async (n: number, works: boolean) => {
+      r.tts.synth = works ? synth : () => Promise.reject(new Error("speech worker unavailable"));
+      r.reply(`agent-${n}`, "agent", [`This is the first sentence of ${n}. `, `And this is the second of ${n}. `]);
+      await settle();
+    };
+    await reply(1, false);
+    await reply(2, false);
+    const error = { t: "error", text: "could not speak: speech worker unavailable" } as const;
+    expect(r.phone.of("error")).toEqual([error]);
+    await reply(3, true);
+    expect(r.spoken()).toEqual(["This is the first sentence of 3.", "And this is the second of 3."]);
+    await reply(4, false);
+    const logged = errs.mock.calls.map((c) => c.join(" "));
+    errs.mockRestore();
+    expect(r.phone.of("error")).toEqual([error, error]);
+    expect(logged).toEqual([`voice: ${error.text}`, `voice: ${error.text}`]);
+  });
+});
+
 describe("nothing the owner said is lost without a word", () => {
   const down = (r: ReturnType<typeof rig>) => {
     r.conv.onAgentConnection(false);
