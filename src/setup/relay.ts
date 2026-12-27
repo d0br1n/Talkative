@@ -4,9 +4,9 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { UsageError } from "../cli";
 import { clearPaired, homeDir, initConfig, loadConfig, setBind, setRelay, setRoom } from "../config";
-import { asRelay, checkRelay, loadRelay, saveRelay, WHY, type Relay } from "../relay";
+import { asRelay, checkRelay, loadRelay, relayPath, saveRelay, WHY, type Relay } from "../relay";
 import { hiddenInput, type Input } from "./hidden";
-import { program } from "./parts";
+import { isVoiceSide, program } from "./parts";
 import type { Sys } from "./system";
 import { tailscale } from "./tailscale";
 
@@ -97,9 +97,19 @@ async function off(sys: Sys, say: Say): Promise<number> {
 }
 
 /** Forget the phone, a lost one for example. The voice side sees it within a second. */
-export function unpair(say: Say = console.log): number {
+export function unpair(sys: Sys, say: Say = console.log): number {
   const { voice } = loadConfig();
+  // a copy of the config on the computer with the agents: nobody reads the room or the pairing there
+  if (!isVoiceSide(sys, voice.bind)) {
+    console.error(`The voice side is on another computer, ${voice.bind}, and only that one can unpair the iPhone: run this there. Nothing was changed.`);
+    return 1;
+  }
   const saved = voice.relay ? loadRelay() : null;
+  // the voice side goes on with what it read before
+  if (voice.relay && !saved && existsSync(relayPath())) {
+    console.error(`${relayPath()} is broken, so nothing was changed, and the iPhone may still be paired. Mend it and run this again, or type the relay's keys again: \`${program(sys)} relay\` forgets the iPhone too.`);
+    return 1;
+  }
   if (saved) saveRelay({ ...saved, pairing: undefined });
   else if (!voice.relay) setRoom(`talkative-${randomBytes(8).toString("hex")}`);
   clearPaired();

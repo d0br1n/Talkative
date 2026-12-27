@@ -187,6 +187,8 @@ export class PhoneConnection {
       if (spec.kind === "direct") await this.soundOff();
       return error;
     }
+    // a code that is still open is for the relay of before. First, because it empties the file with the code
+    await this.pairings.stop();
     if (spec.kind === "relay") await this.soundOff();
     else await way.open().catch((e) => console.error(`voice: no phone can pair now: ${(e as Error).message}`));
     return undefined;
@@ -218,6 +220,8 @@ export class PhoneConnection {
     const now = stamps();
     if (now === this.seen) return;
     this.seen = now;
+    // half written, or edited by hand with a mistake: that is no unpairing
+    if (this.now.spec.kind === "relay" && existsSync(relayPath()) && !loadRelay()) return;
     let saved: Spec;
     try {
       saved = this.now.spec.kind === "relay" ? relaySpec() : { kind: "direct", room: loadConfig().voice.room };

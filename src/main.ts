@@ -79,7 +79,8 @@ async function main(): Promise<number> {
     }
     case "unpair": {
       const { unpair } = await import("./setup/relay");
-      return unpair();
+      const { system } = await import("./setup/system");
+      return unpair(system);
     }
     case "code": {
       let code = "";

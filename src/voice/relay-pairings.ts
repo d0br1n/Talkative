@@ -49,6 +49,7 @@ export class RelayPairings {
     let paired = false;
     let granted = false;
     room.on(RoomEvent.DataReceived, (packet: Uint8Array) => {
+      if (this.now !== mine) return; // it ended, and leaving the room takes a moment
       const r = end.receive(packet);
       if (r.paired) {
         try {
