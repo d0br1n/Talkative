@@ -10,9 +10,11 @@ home=${TALKATIVE_HOME:-$HOME/.talkative}
 event=$(cat)
 from() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" "$home/live.json"; }
 
+# the dialog is open at the desk meanwhile, but not that of a subagent: it opens when this has ended
+case $event in *'"agent_id":"'*) most=15 ;; *) most=60 ;; esac
 lost=0
 again=
-while [ "$lost" -lt 60 ]; do
+while [ "$lost" -lt "$most" ]; do
   url=$(from url)
   # the token stays on this machine, and out of the list of processes
   case $url in http://127.0.0.1:*) ;; *) exit 0 ;; esac

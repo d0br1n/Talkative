@@ -162,6 +162,21 @@ test("what a subagent asks is on the phone for a while only: its dialog opens at
   await until(() => a.last("sessions").sessions[0]!.state === "idle");
 });
 
+test("when the agent side is gone for good, the desk gets a subagent's dialog after 30 seconds, not two minutes", async () => {
+  const { dir, a } = await make();
+  // two seconds each, which nobody has to wait for here
+  const naps = join(dir, "naps");
+  writeFileSync(naps, "");
+  writeFileSync(join(dir, "sleep"), `#!/bin/sh\necho "$1" >>'${naps}'\n`, { mode: 0o755 });
+  const h = hook(dir, "ask", { ...PUSH, agent_id: "a1" }, { PATH: `${dir}:${process.env.PATH}` });
+  await until(() => !!a.last("approval"));
+  a.stop();
+  expect(await h.out).toBe("");
+  const waited = readFileSync(naps, "utf8").trim().split("\n").reduce((sum, s) => sum + Number(s), 0);
+  expect(waited).toBeGreaterThan(10);
+  expect(waited).toBeLessThanOrEqual(30);
+}, 15_000);
+
 test("the owner's own curl settings change nothing", async () => {
   const { dir, a } = await make();
   writeFileSync(join(dir, ".curlrc"), "include\n");
