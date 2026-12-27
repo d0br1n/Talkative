@@ -184,6 +184,8 @@ public struct ConversationState: Equatable {
     public var thinking = false
     public var jobs = 0
     public var audio = true
+    /// The voice may not know the owner's choice of `audio` yet. The choice counts until the voice says the same.
+    var keepsAudio = false
     public var mic = true
     public var entries: [Entry] = []
     public var approvals: [Approval] = []
@@ -328,7 +330,9 @@ public func reduce(_ state: inout ConversationState, _ action: StoreAction) {
             state.mic = on
             // nobody can say the phrase now
             if !on { state.endTrying(.interrupted) }
-        case .audio(let on): state.audio = on
+        case .audio(let on):
+            state.audio = on
+            state.keepsAudio = true
         case .setup(let id, let change): state.computer.sent(id: id, change)
         case .savePhrase(let request, let phrase): state.commands?.save(phrase, request: request)
         case .dropPhrase(let request, let id): state.commands?.drop(id: id, request: request)
@@ -410,7 +414,8 @@ private func receive(_ state: inout ConversationState, _ m: ToPhone) {
             if r.spokenIndex == nil || index > r.spokenIndex! { r.spokenIndex = index }
         }
     case .status(let agent, let thinking, let jobs, let audio):
-        state.agent = agent; state.thinking = thinking; state.jobs = jobs; state.audio = audio
+        state.agent = agent; state.thinking = thinking; state.jobs = jobs
+        if audio == state.audio { state.keepsAudio = false } else if !state.keepsAudio { state.audio = audio }
         if agent == .ready, state.awaiting == .agentBack { wantReplay(&state) }
     case .settings(let v, let model, let e, let mode, let nextMode):
         let settings = ServerSettings(verbosity: v, model: model, effort: e, mode: mode, nextMode: nextMode)
@@ -483,6 +488,8 @@ private func parted(_ state: inout ConversationState) {
     state.commands?.doubt()
     state.endTrying(.interrupted)
     state.unexplained = false
+    // a voice that restarted reads aloud again; an app that did takes what the voice has
+    if state.settings != nil { state.keepsAudio = true }
 }
 
 /// The phone or a voice joined the room: what the phone shows is not confirmed any more.
