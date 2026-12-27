@@ -1,33 +1,112 @@
-# Talkative
+<h1 align="center">
+  <img src="docs/assets/icon.svg" alt="" width="88" height="88"><br><br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wordmark-dark.svg">
+    <img src="docs/assets/wordmark-light.svg" alt="Talkative" width="340">
+  </picture>
+</h1>
 
-Talkative lets you hold spoken conversations with your coding agents from an iPhone, using self-hosted speech recognition and synthesis rather than a hosted speech service. It talks to the sessions you have open in your terminals, and to those of a [T3 Code](https://github.com/pingdotgg/t3code) server: pick a session by name, talk to its agent, approve what it asks, and hear when another one finishes or needs you.
+<p align="center">
+  Talk to your coding agents from your iPhone, with speech that runs on your own computer.
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="docs/harnesses.md">Agents</a> ·
+  <a href="#what-you-can-say">Voice commands</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="https://github.com/d0br1n/Talkative/releases/latest">Latest release</a>
+</p>
+
+Talkative is an iPhone app and a program for your own computer. Together they let you talk to the agents that already
+work there: ask one how far it is, tell it what to do next, approve a command, and go on to another. It is made for the
+time away from your desk, with earbuds in and the phone locked in your pocket.
+
+- **The sessions you have open.** Talk to Claude Code, Codex, OpenCode, Pi, Copilot CLI, Qwen Code and Antigravity CLI
+  in your terminals, and to every session of a [T3 Code](https://github.com/pingdotgg/t3code) server.
+- **One voice for all of them.** Switch to another session by saying its name. You hear when a session you have talked
+  to finishes, and when any of them needs you.
+- **A conversation, not dictation.** Replies are read aloud, and you can talk over them. Code, tables and commands are
+  shown in the app instead of being read out.
+- **Approvals are tapped.** When an agent asks before it runs something, you tap Approve or Deny. Nothing you say
+  approves anything.
+- **Your own voice commands.** "Ship it" can stand for a longer instruction, a new session, or a switch to one.
+- **No hosted speech service.** Your computer recognises what you say and speaks the replies.
 
 ## Install
 
-Talkative is a plugin for your coding agent. Install it there, and its setup skill does the rest, up to the QR code that pairs your iPhone. In Claude Code:
+You need:
 
-    claude plugin install talkative --marketplace d0br1n/Talkative
+- **A computer** with Linux, macOS, or Windows with WSL2, and about 800 MB of disk. Only Linux has been tested so far.
+- **An iPhone** with iOS 17 or later. The app is not in the App Store: you install it with SideStore and a free Apple
+  ID, and it has to be renewed every 7 days, which SideStore can do by itself.
+- **A way from one to the other:** [Tailscale](https://tailscale.com) on both, or
+  [a relay](deploy/README.md#a-relay-instead-of-tailscale), which is a LiveKit project of your own.
 
-then start `claude`, type `/talkative-setup` and pick it from the list. [docs/harnesses.md](docs/harnesses.md) has the commands for the other harnesses, and says what each of them allows.
+Then:
 
-You need a computer with Linux or macOS (or Windows with WSL2), about 800 MB of disk, and a way for the phone to reach it: [Tailscale](https://tailscale.com) on both, or [a relay](deploy/README.md#a-relay-instead-of-tailscale), which is a LiveKit project of your own and carries everything encrypted. The iPhone app is installed with SideStore: [docs/ios/install.md](docs/ios/install.md).
+1. **Add the plugin to your coding agent.** In Claude Code:
 
-Talkative is not affiliated with or endorsed by Anthropic, OpenAI, GitHub, Google, Cursor or T3 Tools, Inc.
+       claude plugin install talkative --marketplace d0br1n/Talkative
 
-## Documents
+   [docs/harnesses.md](docs/harnesses.md) has the command for each of the others, and says what each one allows.
 
+2. **Let your agent set it up.** Start `claude`, type `/talkative-setup` and pick it from the list. It installs the
+   computer side, and asks before it downloads or starts anything.
 
-- Design specs: [docs/specs/](docs/specs/)
-- Implementation plans: [docs/superpowers/plans/](docs/superpowers/plans/)
-- Benchmarks (milestone 1): how to record, run and read them is in [Running the benchmark](docs/bench/CARD.md#running-the-benchmark).
+3. **Install the app on the iPhone,** as [docs/ios/install.md](docs/ios/install.md) describes, and scan the QR code that
+   pairs it with your computer.
+
+Sessions that were open before the plugin was installed have to be restarted once.
+
+## What you can say
+
+What you say goes to the agent of the session you are in, except for commands like these:
+
+| Say | What it does |
+|---|---|
+| "What's running" | Reads out your sessions, and what each one is doing |
+| "Switch to" and a name | Goes to that session |
+| "Tell" a session "to" do something | Goes to that session and tells it the rest |
+| "Who am I talking to" | Says which session you are in |
+| "New session" | Starts one in T3 Code. You can add "in" and a project, and "with" and an agent |
+| "Stop" | Stops the voice, and what the agent is doing |
+| "Audio off", "Audio on" | Stops reading aloud, and starts again |
+
+Settings > Voice commands in the app has the whole list, and that is where you add your own. One of your own runs only
+when it is all you say, so the same words in a longer sentence still go to the agent. "Say it once" shows what your
+computer hears when you say it, and learns that too.
+
+Talkative understands and speaks English only.
+
+## How it works
+
+```mermaid
+flowchart LR
+  phone["iPhone app"] <-->|sound| voice["voice side<br>listens and speaks"]
+  voice <-->|text| agent["agent side<br>finds your sessions"]
+  agent <--> terminals["sessions in<br>your terminals"]
+  agent <--> t3["sessions in<br>T3 Code"]
+```
+
+Both sides usually run on one computer. They can also run on two, with the speech on a server that is always on and the
+agents on your laptop.
+
+- **Speech** runs on the processor, without a graphics card: [Moonshine](https://github.com/moonshine-ai/moonshine)
+  recognises what you say and a Piper voice speaks, both through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx).
+  [LiveKit](https://livekit.io) carries the sound to the phone and back.
+- **Your agents** get what you said as text, in the session they already have, with your own login. What they send to
+  their model is up to them, as when you type.
+- **On the way** everything stays in your own Tailscale network. By a relay, sound and messages are encrypted between
+  the phone and your computer, so the relay cannot hear or read them. That has been tried with a LiveKit server of our
+  own, and not yet with LiveKit's hosted service.
+- **The plugin** runs in every session you sit at, and passes on what the agent says and asks.
+  [Its page](plugins/talkative/README.md) says exactly what it does, and how to keep a session out.
 
 ## Setting it up by hand
 
-[deploy/README.md](deploy/README.md) takes a clean clone to a working setup: prerequisites (Bun,
-uv, Docker, Tailscale, Claude Code logged in), `bun install`, `uv sync`, the speech models,
-`bun src/main.ts init`, LiveKit, running `voice` and `agent` by hand and then as systemd user
-units (with `loginctl enable-linger`), a check with the fake phone, and the split shape with the
-agent on a laptop. In short, on one machine:
+Without the setup skill, in a checkout of this repository, with [Bun](https://bun.sh) and
+[uv](https://docs.astral.sh/uv/):
 
     bun install
     bun src/main.ts setup            # speech engine, models, LiveKit and configuration, in ~/.talkative
@@ -35,37 +114,32 @@ agent on a laptop. In short, on one machine:
     bun src/main.ts start            # run everything now and at every login
     bun src/main.ts pair             # the QR code for the iPhone
 
-or, piece by piece, with a single Claude of its own instead of your sessions:
+[deploy/README.md](deploy/README.md) has the long way: every piece by itself, the two sides on two computers,
+[the sessions of T3 Code](deploy/README.md#talking-to-all-your-sessions-through-t3-code), and the relay.
 
-    bun install && uv sync && scripts/fetch_models.sh
-    bun src/main.ts init --bind "$(tailscale ip -4)" --project <dir>
-    bun src/main.ts livekit          # then run the docker command it prints
-    bun src/main.ts voice            # one terminal
-    bun src/main.ts agent            # another
-    bun scripts/fake-phone.ts --pair "http://$(tailscale ip -4):7890" --code "$(bun src/main.ts code)" \
-      --text "What is two plus two?" --wait 30
+## Documents
 
-To talk to all your T3 Code sessions instead of a single Claude, see
-[Talking to all your sessions](deploy/README.md#talking-to-all-your-sessions-through-t3-code).
-
-[test/e2e/README.md](test/e2e/README.md) runs the whole system end to end, with a fake Claude.
-
-## iPhone app
-
-The app is built unsigned in CI and installed with SideStore on a free Apple ID.
-
-Settings > Voice commands lists what you can say to the voice itself, such as "switch to" and the name of a
-session. You add your own there: "ship it" can stand for a longer instruction to the agent, for a new session in a
-certain project, or for going to a certain session. One of your own runs only when it is all you say.
-
-- [docs/ios/install.md](docs/ios/install.md): installing it and pairing with the voice side.
-- [docs/ios/device-checklist.md](docs/ios/device-checklist.md): what to check on a real iPhone.
+- [docs/harnesses.md](docs/harnesses.md): the agents you can talk to, how to install the plugin in each, and what each
+  allows.
+- [docs/ios/install.md](docs/ios/install.md): installing and pairing the iPhone app.
+  [docs/ios/device-checklist.md](docs/ios/device-checklist.md): what to check on a real iPhone.
+- [docs/specs/](docs/specs/): how it was designed, and why.
+- [docs/bench/CARD.md](docs/bench/CARD.md#running-the-benchmark): how to run the speech benchmark.
 
 ## Development
 
-- `bun install` installs the TypeScript dependencies (voice side and agent side).
-- `bun test` runs the TypeScript tests.
-- `bun test/harness/<name>.ts` runs a harness's real program, with the plugin and a scripted model, through every
+- `bun install` installs the TypeScript dependencies, for the voice side and the agent side.
+- `bun test` runs the TypeScript tests, and `bun run typecheck` checks the types.
+- `bun test/harness/<name>.ts` runs an agent's real program, with the plugin and a scripted model, through every
   scenario ([docs/harnesses.md](docs/harnesses.md#checking-a-harness)). It needs `tmux` and that program, and no login.
-- `scripts/swift-test` runs the Swift core package tests on Linux in Docker (no Mac needed).
-- `uv sync` installs the Python benchmark environment; `uv run pytest -q` runs its tests.
+- [test/e2e/README.md](test/e2e/README.md) runs the whole system end to end, with a fake Claude.
+- `scripts/swift-test` runs the tests of the app's core on Linux, in Docker. The app itself is built on a Mac by
+  [GitHub Actions](.github/workflows/ios.yml).
+- `uv sync` installs the Python environment of the benchmark, and `uv run pytest -q` runs its tests.
+
+## Licence
+
+Talkative is [MIT licensed](LICENSE). It adapts code from other projects, which
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists.
+
+It is an independent project, not affiliated with or endorsed by the makers of the agents and services named here.

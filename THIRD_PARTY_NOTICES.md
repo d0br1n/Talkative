@@ -54,4 +54,4 @@ SOFTWARE.
 
 ## Archivo (SIL Open Font License 1.1)
 
-The Talkative wordmark (`ios/Talkative/Resources/Assets.xcassets/Wordmark.imageset/Wordmark.svg`) is drawn from outlines of [Archivo](https://github.com/Omnibus-Type/Archivo) Black Italic, with altered letters. Copyright 2020 The Archivo Project Authors. The font itself is not included.
+The Talkative wordmark (`ios/Talkative/Resources/Assets.xcassets/Wordmark.imageset/Wordmark.svg`, and in two colours in `docs/assets/`) is drawn from outlines of [Archivo](https://github.com/Omnibus-Type/Archivo) Black Italic, with altered letters. Copyright 2020 The Archivo Project Authors. The font itself is not included.
