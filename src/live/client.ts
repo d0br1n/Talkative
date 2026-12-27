@@ -56,7 +56,7 @@ interface Live {
   askedAt: number;
   /** the last one told, as JSON */
   told: string;
-  /** words a bridge has taken that entered no turn yet */
+  /** words sent from here that entered no turn yet, whether or not a bridge has them */
   waiting: Set<string>;
   /** requests that something else than the bridge waits with, by id. `atDesk`: its dialog is open there too */
   direct: Map<string, { end(a: Answer | null): void; atDesk: boolean }>;
@@ -286,7 +286,9 @@ export class LiveClient implements Client {
     const entered = new Set(b.events.flatMap((e) => (e.t === "turn" ? (e.by ?? []) : e.t === "took" ? [e.id] : [])));
     for (const r of s.runs) if (r.status === "running" && !turns.has(r.id)) this.apply(s, { t: "done", turn: r.id, how: "stopped" });
     for (const r of s.requests) if (r.status === "pending" && !asks.has(r.id) && !s.direct.has(r.id)) this.apply(s, { t: "over", id: r.id });
-    for (const id of [...s.waiting]) if (!entered.has(id)) this.apply(s, { t: "unsaid", id, why: "the session's terminal restarted" });
+    // what no bridge has had yet is for this one
+    const kept = new Set(s.orders.flatMap((o) => (!o.handed && o.command.t === "say" ? [o.command.id] : [])));
+    for (const id of [...s.waiting]) if (!entered.has(id) && !kept.has(id)) this.apply(s, { t: "unsaid", id, why: "the session's terminal restarted" });
     s.background = [];
     // they may have arrived: words are never said twice
     const [said, rest] = [s.orders.filter((o) => o.handed && o.command.t === "say"), s.orders.filter((o) => !o.handed || o.command.t !== "say")];

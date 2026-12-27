@@ -266,6 +266,27 @@ test("words said the moment another terminal takes the session over reach that o
   expect((await live.down(session.id, "second", 0, 1_000))?.map((c) => c.command.t)).toEqual(["say"]);
 });
 
+test("words that no terminal had yet when the session was opened anew are said there, and end well", async () => {
+  const a = agentSide(scratch());
+  const live = a.live();
+  const session = { id: ID, harness: "Claude", title: "fix the login", cwd: "/nowhere/shop" };
+  live.up({ v: 1, boot: "first", n: 1, session, events: [] });
+  await a.focused(ID);
+  // its window was killed: nobody asks for commands
+  a.c.turn("o-1", "delete the branch", "normal");
+  await until(() => (live as any).sessions.get(ID).orders.length === 1);
+  live.up({ v: 1, boot: "second", n: 1, session, events: [] });
+  const [say] = (await live.down(ID, "second", 0, 1_000))!;
+  expect(say!.command).toMatchObject({ t: "say" });
+  const { id } = say!.command as { id: string };
+  live.up({ v: 1, boot: "second", n: 2, session, events: [{ t: "turn", turn: "t-1", by: [id] }, { t: "text", turn: "t-1", msg: "m-1", at: 0, add: "Deleted.", done: true }, { t: "done", turn: "t-1", how: "ok" }] });
+  await until(() => !!a.ended("o-1"));
+  // a failure is told a moment later than the rest
+  await Bun.sleep(350);
+  expect(a.all("turnEnd")).toEqual([{ t: "turnEnd", turnId: "o-1", ok: true }]);
+  expect(a.text("o-1")).toBe("Deleted.");
+});
+
 test("a session open in two terminals belongs to the one used last, and nothing is said in both", async () => {
   const { a, bridge, got } = await make();
   const other = harness(a.path);
