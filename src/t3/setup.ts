@@ -103,7 +103,14 @@ export function openConnector(
     emit: o.emit,
     mode: from.t3?.mode ?? "auto-accept-edits",
     saved: readSaved(o.statePath),
-    save: (s) => writeSecretFile(o.statePath, `${JSON.stringify(s)}\n`),
+    save: (s) => {
+      // it only matters after a restart: a full disk must not stop the work now
+      try {
+        writeSecretFile(o.statePath, `${JSON.stringify(s)}\n`);
+      } catch (e) {
+        console.error(`agent: could not save which session has the focus: ${(e as Error).message}`);
+      }
+    },
   });
 }
 

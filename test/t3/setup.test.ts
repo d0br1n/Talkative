@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initConfig, loadConfig, setT3 } from "../../src/config";
@@ -61,6 +61,36 @@ test("the connector starts without a usable token and says T3 Code refuses it, b
   await until(() => out.some((m) => m.state === "ready"));
   c.stop();
   expect(() => openConnector({ t3: { ...s, url: "http://10.0.0.1" } }, o)).toThrow("plain http");
+});
+
+test("with a full disk the saved focus still counts, and sessions can be switched", async () => {
+  const thread = (id: string) => ({ id, projectId: "p", title: id, modelSelection: { instanceId: "claudeAgent", model: "m" }, status: "completed", activityRunStatus: null, updatedAt: new Date().toISOString() });
+  t3.first["orchestration.subscribeShell"] = () => ({ kind: "snapshot", snapshot: { projects: [{ id: "p", title: "shop" }], threads: [thread("billing"), thread("search")] } });
+  writeFileSync(join(home, "tok"), "good", { mode: 0o600 });
+  // a folder that takes no file stands in for the disk
+  const full = join(home, "full");
+  mkdirSync(full);
+  writeFileSync(join(full, "state"), '{"focus":"billing","followed":["billing"]}');
+  chmodSync(full, 0o500);
+  const errors = spyOn(console, "error").mockImplementation(() => {});
+  errors.mockClear();
+  const out: any[] = [];
+  const focus = () => out.findLast((m) => m.t === "sessions")?.focus;
+  const c = openConnector({ t3: { url: t3.url, mode: "auto" } }, { tokenPath: join(home, "tok"), statePath: join(full, "state"), livePath: join(home, "live.json"), emit: (m) => out.push(m) });
+  try {
+    c.start();
+    c.resend(); // a voice is there
+    await until(() => focus() === "billing", 1000);
+    expect(out.findLast((m) => m.t === "agent").state).toBe("ready");
+    await until(() => t3.sent("orchestration.subscribeThread").length === 1, 1000);
+    c.focus("search");
+    expect(focus()).toBe("search");
+    await until(() => t3.sent("orchestration.subscribeThread").length === 2, 1000);
+    expect(errors.mock.calls.flat().join("\n")).toContain("agent: could not save which session has the focus: ");
+  } finally {
+    c.stop();
+    chmodSync(full, 0o700);
+  }
 });
 
 test("a broken state file is a fresh start, and a bad config is refused", () => {
