@@ -85,6 +85,15 @@ final class RoomController {
         stop(.left)
     }
 
+    /// The owner looks at the app: rejoin now if that only waits for its time.
+    func hurry() {
+        guard wanted, let waiting = retryTask else { return }
+        waiting.cancel()
+        retryTask = nil
+        attempt = 1
+        connect()
+    }
+
     /// Another room has taken the place of this one, or this one was only tried: nothing more is told of it, and the
     /// sound of the other goes on.
     func retire() {

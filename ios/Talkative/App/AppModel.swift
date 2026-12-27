@@ -287,8 +287,8 @@ final class AppModel: ObservableObject {
     }
 
     /// The scene's phase, from the root view. In the background the level taps stop posting;
-    /// back in the foreground, overdue approvals end and an interruption whose end never came
-    /// is treated as ended.
+    /// back in the foreground, overdue approvals end, an interruption whose end never came is
+    /// treated as ended, and a rejoin waits no longer.
     func setActive(_ on: Bool) {
         guard on != active else { return }
         active = on
@@ -297,6 +297,7 @@ final class AppModel: ObservableObject {
         guard on else { return }
         expireApprovals()
         endInterruption()
+        room.hurry()
     }
 
     /// Ends an interruption whose end never came. False while something still holds the microphone.
