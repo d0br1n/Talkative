@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="docs/assets/icon.svg" alt="" width="88" height="88"><br><br>
+  <img src="docs/assets/icon.svg" alt="" width="88" height="88"><br>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wordmark-dark.svg">
     <img src="docs/assets/wordmark-light.svg" alt="Talkative" width="340">
@@ -23,7 +23,7 @@ work there: ask one how far it is, tell it what to do next, approve a command, a
 time away from your desk, with earbuds in and the phone locked in your pocket.
 
 - **The sessions you have open.** Talk to Claude Code, Codex, OpenCode, Pi, Copilot CLI, Qwen Code and Antigravity CLI
-  in your terminals, and to every session of a [T3 Code](https://github.com/pingdotgg/t3code) server.
+  in your terminals, and to the sessions of a [T3 Code](https://github.com/pingdotgg/t3code) server.
 - **One voice for all of them.** Switch to another session by saying its name. You hear when a session you have talked
   to finishes, and when any of them needs you.
 - **A conversation, not dictation.** Replies are read aloud, and you can talk over them. Code, tables and commands are
@@ -51,8 +51,9 @@ Then:
 
    [docs/harnesses.md](docs/harnesses.md) has the command for each of the others, and says what each one allows.
 
-2. **Let your agent set it up.** Start `claude`, type `/talkative-setup` and pick it from the list. It installs the
-   computer side, and asks before it downloads or starts anything.
+2. **Let your agent set it up.** Start a new session, type `/talkative-setup` and pick it from the list. In Codex type
+   `$talkative-setup`, and in Pi `/skill:talkative-setup`. It installs the computer side, and asks before it downloads
+   or starts anything.
 
 3. **Install the app on the iPhone,** as [docs/ios/install.md](docs/ios/install.md) describes, and scan the QR code that
    pairs it with your computer.
@@ -67,7 +68,7 @@ What you say goes to the agent of the session you are in, except for commands li
 |---|---|
 | "What's running" | Reads out your sessions, and what each one is doing |
 | "Switch to" and a name | Goes to that session |
-| "Tell" a session "to" do something | Goes to that session and tells it the rest |
+| "Tell" a session "to" do something | Goes to that session and tells it the rest. Needs its title, or two words of it |
 | "Who am I talking to" | Says which session you are in |
 | "New session" | Starts one in T3 Code. You can add "in" and a project, and "with" and an agent |
 | "Stop" | Stops the voice, and what the agent is doing |
@@ -81,32 +82,27 @@ Talkative understands and speaks English only.
 
 ## How it works
 
-```mermaid
-flowchart LR
-  phone["iPhone app"] <-->|sound| voice["voice side<br>listens and speaks"]
-  voice <-->|text| agent["agent side<br>finds your sessions"]
-  agent <--> terminals["sessions in<br>your terminals"]
-  agent <--> t3["sessions in<br>T3 Code"]
-```
-
-Both sides usually run on one computer. They can also run on two, with the speech on a server that is always on and the
-agents on your laptop.
+Two programs run in the background. The **voice side** exchanges sound with the iPhone app, and turns speech into text
+and back. The **agent side** exchanges that text with your sessions. Both usually run on one computer. They can also run
+on two, with the voice side on a server that is always on and the agents on your laptop.
 
 - **Speech** runs on the processor, without a graphics card: [Moonshine](https://github.com/moonshine-ai/moonshine)
   recognises what you say and a Piper voice speaks, both through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx).
   [LiveKit](https://livekit.io) carries the sound to the phone and back.
-- **Your agents** get what you said as text, in the session they already have, with your own login. What they send to
-  their model is up to them, as when you type.
+- **Your agents** get what you said as text, in the session they already have, with your own login. A short note is
+  added to it: that you are talking by voice, and how to answer so that it can be read aloud. What they send to their
+  model is up to them, as when you type.
 - **On the way** everything stays in your own Tailscale network. By a relay, sound and messages are encrypted between
   the phone and your computer, so the relay cannot hear or read them. That has been tried with a LiveKit server of our
   own, and not yet with LiveKit's hosted service.
 - **The plugin** runs in every session you sit at, and passes on what the agent says and asks.
-  [Its page](plugins/talkative/README.md) says exactly what it does, and how to keep a session out.
+  [Its page](plugins/talkative/README.md) says exactly what it does, and how to keep a session out. In Codex nothing of
+  ours runs: Talkative reaches its sessions through Codex's own daemon.
 
 ## Setting it up by hand
 
-Without the setup skill, in a checkout of this repository, with [Bun](https://bun.sh) and
-[uv](https://docs.astral.sh/uv/):
+These commands take the place of `/talkative-setup`. You still need the plugin and the iPhone app. Run them in a checkout
+of this repository, with [Bun](https://bun.sh) and [uv](https://docs.astral.sh/uv/):
 
     bun install
     bun src/main.ts setup            # speech engine, models, LiveKit and configuration, in ~/.talkative
@@ -139,7 +135,10 @@ Without the setup skill, in a checkout of this repository, with [Bun](https://bu
 
 ## Licence
 
-Talkative is [MIT licensed](LICENSE). It adapts code from other projects, which
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists.
+Talkative's own code is [MIT licensed](LICENSE). It adapts code from other projects, which
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists. The speech engine and the models that the setup downloads have
+licences of their own. The recordings behind the standard voice, Piper's "lessac", were
+[released for research](https://www.cstr.ed.ac.uk/projects/blizzard/2013/lessac_blizzard2013/license.html), so check
+those terms before you use it commercially.
 
 It is an independent project, not affiliated with or endorsed by the makers of the agents and services named here.

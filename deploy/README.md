@@ -126,7 +126,7 @@ The laptop needs Bun, `bun install`, and Claude Code logged in; not uv, the mode
 and restart `agent`. The plugins report to it on `127.0.0.1`, port 7892, with a token from `~/.talkative/live.json`
 (mode 600). That token puts words into your sessions: it is for this computer alone, and nothing forwards that port.
 It works beside T3 Code, whose sessions are in the same list. `bun src/main.ts live off` ends it, and
-`TALKATIVE_LIVE=off` in a terminal keeps its sessions out.
+`TALKATIVE_LIVE=off` in a terminal keeps its sessions out, except Codex, which needs `--no-daemon`.
 
 ## Talking to all your sessions, through T3 Code
 
