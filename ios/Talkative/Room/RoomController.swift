@@ -166,7 +166,7 @@ final class RoomController {
                     do {
                         try await r.localParticipant.setMicrophone(enabled: true)
                     } catch {
-                        if gen == self.generation { self.micFailed(error) }
+                        if gen == self.generation { self.micNotPublished(error) }
                         else { self.log.add(.error, "microphone: \(RoomController.describe(error))") }
                     }
                 }
@@ -352,9 +352,22 @@ final class RoomController {
                 try await r.localParticipant.setMicrophone(enabled: on)
             } catch {
                 guard let self else { return }
-                if on && r === self.room && self.micOn { self.micFailed(error) }
+                if on && r === self.room && self.micOn { self.micNotPublished(error) }
                 else { self.log.add(.error, "microphone \(on ? "on" : "off") failed: \(RoomController.describe(error))") }
             }
+        }
+    }
+
+    /// A connection that drops meanwhile ends a publish too. That is no word on the microphone: it stays on, and
+    /// `joined()` publishes it again.
+    private func micNotPublished(_ error: Error) {
+        switch (error as? LiveKitError)?.type {
+        // after a time-out no rejoin has to follow
+        case .deviceAccessDenied?, .deviceNotFound?, .audioEngine?, .audioSession?, .insufficientPermissions?, .timedOut?:
+            micFailed(error)
+        default:
+            micGiven = nil
+            log.add(.error, "microphone: not published, again on the next join: \(RoomController.describe(error))")
         }
     }
 
