@@ -31,6 +31,8 @@ const EFFORTS = new Set<string>(["low", "medium", "high"]);
 export const HOLDS_TEXT =
   "agent: T3 Code is set to show replies only when a turn ends, so you hear nothing until then: set its response streaming to paragraphs";
 
+export const NEW_TOKEN_TEXT = "agent: issue a new token and give it to `bun src/main.ts t3` (deploy/README.md)";
+
 /** T3 Code's runtime modes, as the app shows them. */
 export const MODE: ReadonlyMap<string, Mode> = new Map([["approval-required", "ask"], ["auto-accept-edits", "ask"], ["auto", "auto"], ["full-access", "full"]]);
 /** It takes no other mode while an agent is at work, nor, for some, while what it left in the background is. */
@@ -493,7 +495,7 @@ export class Connector implements AgentHost {
     this.up = false;
     if (this.state.state === why) return;
     console.error(`agent: ${detail}`);
-    if (why === "refused") console.error("agent: issue a new token and give it to `bun src/main.ts t3` (deploy/README.md)");
+    if (why === "refused") console.error(NEW_TOKEN_TEXT);
     this.state = { ...this.state, state: why, detail };
     this.o.emit(this.state);
   }
