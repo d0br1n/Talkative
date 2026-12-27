@@ -9,6 +9,7 @@ import { PhonePairing } from "../../src/shared/pair-exchange";
 import { readRelayPairLink } from "../../src/shared/pair-link";
 import type { FromPhone, ToPhone } from "../../src/shared/phone";
 import { PhoneConnection, SAYS, type PhoneConnectionOptions, type Spec } from "../../src/voice/connection";
+import { RelayPairings } from "../../src/voice/relay-pairings";
 import type { Way, WayEvents } from "../../src/voice/way";
 
 let home: string;
@@ -259,6 +260,26 @@ test("a code asked for while the speech models still load is not lost, and neith
   await c.start();
   expect(ways.map((w) => w.did)).toEqual([["open", "stop"], ["open", "start"]]);
   await c.stop();
+});
+
+test("a code that is still open ends when other keys are typed, or the phone is unpaired, on the computer", async () => {
+  const stop = spyOn(RelayPairings.prototype, "stop");
+  try {
+    for (const next of [{ ...keys(), apiKey: "another" }, keys()]) {
+      saveRelay({ ...keys(), pairing: newRelayPairing() });
+      initConfig({ bind: "127.0.0.1", project: "/tmp", relay: true, force: true });
+      const { c } = await rig();
+      stop.mockClear();
+      look(c);
+      expect(stop).not.toHaveBeenCalled();
+      saveRelay(next);
+      look(c);
+      expect(stop).toHaveBeenCalledTimes(1);
+      await c.stop();
+    }
+  } finally {
+    stop.mockRestore();
+  }
 });
 
 test("a code of the relay's that is still open ends when the phone comes another way", async () => {

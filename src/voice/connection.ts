@@ -229,6 +229,8 @@ export class PhoneConnection {
       return; // half written, or broken: `doctor` says so
     }
     if (JSON.stringify(saved) === JSON.stringify(this.now.spec)) return;
+    // whoever scanned a code from before would bring the old keys back
+    void this.pairings.stop();
     this.phone.send({ t: "error", text: SAYS.unpaired });
     setTimeout(() => void this.replace(saved), 500);
   }
