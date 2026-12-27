@@ -96,7 +96,9 @@ final class AudioSessionController {
             do {
                 try activate()
             } catch {
+                // another call may hold it: the microphone stays off until the app is opened or the owner unmutes
                 log.add(.error, "audio session: reactivate failed: \(error.localizedDescription)")
+                return
             }
             onInterruptionEnded()
         @unknown default:

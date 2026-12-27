@@ -167,7 +167,11 @@ final class AppModel: ObservableObject {
     /// The owner's own action.
     func send(_ m: FromPhone) {
         // Their mic choice during an interruption is the one its end restores.
-        if case .mic(let on) = m, micBeforeInterruption != nil { micBeforeInterruption = on }
+        if case .mic(let on) = m, micBeforeInterruption != nil {
+            micBeforeInterruption = on
+            // its end may have passed without the microphone coming back
+            if on, endInterruption() { return }
+        }
         deliver(m)
     }
 
