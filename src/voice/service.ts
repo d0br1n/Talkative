@@ -89,8 +89,8 @@ export function runVoice(config: Config, blocked: (bind: string) => string | nul
     await connection.start();
     const linked = `link on ws://${v.bind}:${link.port}`;
     if (connection.way instanceof DirectWay) {
-      const { code, port } = connection.way.pairs;
-      console.log(`voice: ready. pairing code: ${code}`);
+      const { port } = connection.way.pairs;
+      console.log("voice: ready. `talkative pair` shows the code for the iPhone");
       console.log(`voice: pair at http://${v.bind}:${port}/pair, ${linked}`);
     } else {
       console.log("voice: ready. The phone comes by a relay; `talkative pair` shows a code");

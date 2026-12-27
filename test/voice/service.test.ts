@@ -3,9 +3,10 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { initConfig, loadConfig, type Config } from "../../src/config";
+import { codePath, initConfig, loadConfig, type Config } from "../../src/config";
 import { modelsFolder } from "../../src/setup/parts";
-import { runVoice } from "../../src/voice/service";
+import { Room } from "../../src/voice/room";
+import { EXIT_ROOM_LOST, runVoice } from "../../src/voice/service";
 
 let dir = "";
 const mocks: { mockRestore(): void }[] = [];
@@ -38,4 +39,40 @@ test("the speech worker is told where the models are, and which engines to load"
   expect(readFileSync(told, "utf8").trim().split("\n")).toEqual([
     modelsFolder(existsSync), "-m", "bench.worker", "--stt", c.voice.stt, "--tts", c.voice.tts,
   ]);
+});
+
+/** A voice side that is ready, in a room that is none. `end` ends it. */
+async function ready() {
+  const c = config(`exec "${process.execPath}" "${join(import.meta.dir, "../fixtures/fake-worker.ts")}"`);
+  const lines: string[] = [];
+  let up = () => {};
+  const isUp = new Promise<void>((yes) => (up = yes));
+  const log = (...words: unknown[]) => {
+    lines.push(words.join(" "));
+    if (lines.some((l) => l.startsWith("voice: ready"))) up();
+  };
+  let lost = () => {};
+  mocks.push(
+    spyOn(console, "log").mockImplementation(log), spyOn(console, "error").mockImplementation(log),
+    spyOn(Room.prototype, "join").mockResolvedValue(undefined),
+    spyOn(Room.prototype, "onLost").mockImplementation((cb) => void (lost = cb)),
+  );
+  const run = runVoice(c, () => null);
+  await Promise.race([isUp, run]);
+  return {
+    lines,
+    end: async () => {
+      lost();
+      expect(await run).toBe(EXIT_ROOM_LOST);
+    },
+  };
+}
+
+test("the pairing code is not in the log: whoever has it can listen and speak here", async () => {
+  const v = await ready();
+  const code = readFileSync(codePath(), "utf8").trim();
+  expect(code.split(" ")).toHaveLength(3);
+  await v.end();
+  expect(v.lines.join("\n")).not.toContain(code);
+  expect(v.lines).toContain("voice: ready. `talkative pair` shows the code for the iPhone");
 });
