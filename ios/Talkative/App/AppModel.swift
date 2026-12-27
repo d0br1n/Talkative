@@ -380,12 +380,15 @@ final class AppModel: ObservableObject {
         room.onVoiceLeft = { [weak self] in self?.dispatch(.voiceLeft) }
         room.onMessage = { [weak self] m in self?.received(m) }
         room.onUnsent = { [weak self] m in self?.dispatch(.unsent(m)) }
-        room.onMicFailed = { [weak self] in
+        room.onMicFailed = { [weak self] isDenied in
             guard let self else { return }
             let trying = self.state.tryOut?.isListening == true
             self.dispatch(.sent(.mic(on: false)))
             // the computer has not heard of it, and would take the next words for the phrase
             if trying { self.room.send(.listen()) }
+            if isDenied {
+                self.dispatch(.received(.error(text: "Talkative may not use the microphone. Allow it in the Settings app, under Talkative.")))
+            }
         }
         room.greeting = { [weak self] in
             guard let self else { return [] }

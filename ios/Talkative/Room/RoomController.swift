@@ -12,8 +12,8 @@ final class RoomController {
     var onMessage: @MainActor (ToPhone) -> Void = { _ in }
     /// A message that could not be sent because the room is not connected, or nobody is there to get it.
     var onUnsent: @MainActor (FromPhone) -> Void = { _ in }
-    /// Publishing the microphone failed (e.g. no permission): the mic is off.
-    var onMicFailed: @MainActor () -> Void = {}
+    /// Publishing the microphone failed: the mic is off. `isDenied`: the owner has not allowed it.
+    var onMicFailed: @MainActor (_ isDenied: Bool) -> Void = { _ in }
     /// A voice side joined the room this phone is in; called before it is greeted.
     var onVoiceJoined: @MainActor () -> Void = {}
     /// No voice side is in the room. Not by a relay: that is `connected` only with the computer.
@@ -91,7 +91,7 @@ final class RoomController {
         onConnection = { _ in }
         onMessage = { _ in }
         onUnsent = { _ in }
-        onMicFailed = {}
+        onMicFailed = { _ in }
         onVoiceJoined = {}
         onVoiceLeft = {}
         stop(.left, keepAudio: true)
@@ -376,7 +376,7 @@ final class RoomController {
     private func micFailed(_ error: Error) {
         micOn = false
         log.add(.error, "microphone: could not turn on, so it is off: \(RoomController.describe(error))")
-        onMicFailed()
+        onMicFailed((error as? LiveKitError)?.type == .deviceAccessDenied)
         if connection == .connected { _ = transmit(.mic(on: false)) }
     }
 
