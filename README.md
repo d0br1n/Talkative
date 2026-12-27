@@ -132,7 +132,8 @@ of this repository, with [Bun](https://bun.sh) and [uv](https://docs.astral.sh/u
 - `bun test/harness/<name>.ts` runs an agent's real program, with the plugin and a scripted model, through every
   scenario ([docs/harnesses.md](docs/harnesses.md#checking-a-harness)). It needs `tmux` and that program, and no login.
 - [test/e2e/README.md](test/e2e/README.md) runs the whole system end to end, with a fake Claude.
-- `scripts/swift-test` runs the tests of the app's core on Linux, in Docker. The app itself is built on a Mac by
+- `scripts/swift-test` runs the tests of the app's core on Linux, in Docker. `scripts/app-test` does the same for
+  its connection and microphone, against stand-ins for LiveKit and Apple's frameworks. The app itself is built on a Mac by
   [GitHub Actions](.github/workflows/ios.yml).
 - `uv sync` installs the Python environment of the benchmark, and `uv run pytest -q` runs its tests.
 
