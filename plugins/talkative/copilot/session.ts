@@ -1,7 +1,7 @@
 // Copilot: links the session in this terminal to Talkative.
 // It adds no /talkative-qr: what an extension shows loses its colours, and with them the QR code. Copilot's `$` keeps them.
 // Copilot's own Node drops the types as it loads this: only syntax that can be dropped, and imports with their ending.
-import { Bridge, cut, type Command, type Session } from "../bridge/core.ts";
+import { Bridge, cut, plainValue, type Command, type Session } from "../bridge/core.ts";
 import { http, hub, sleep } from "../bridge/node.ts";
 
 // The part of Copilot's SDK that is used here: its package is there only inside Copilot.
@@ -99,8 +99,8 @@ const choices = (f: Field): Choice[] =>
 function filled(f: Field, answer: string): unknown {
   const said = (s: string) => choices(f).find((c) => [c.title, c.const].some((x) => x?.toLowerCase() === s.trim().toLowerCase()))?.const ?? s.trim();
   switch (f.type) {
-    case "boolean": return said(answer) === "true";
-    case "number": case "integer": return Number(answer);
+    case "boolean": return plainValue("boolean", answer);
+    case "number": case "integer": return plainValue("number", answer);
     case "array": return choices(f).some((c) => c.const === said(answer)) ? [said(answer)] : answer.split(/,| and /).map(said).filter(Boolean);
     default: return said(answer);
   }

@@ -1,5 +1,5 @@
 // One session that is open in an OpenCode 2 terminal, linked to Talkative. OpenCode's own events say what happens in it.
-import { Bridge, card, cut, detail, titleOf, type Command, type Ports, type Session } from "../bridge/core";
+import { Bridge, card, cut, detail, plainValue, titleOf, type Command, type Ports, type Session } from "../bridge/core";
 
 /** What OpenCode's server tells its terminals. */
 export interface Happening { type: string; id?: string; created?: number; data: any }
@@ -44,8 +44,8 @@ const HOW = { succeeded: "ok", failed: "failed", interrupted: "stopped" } as con
 export function valueOf(f: Field, said: string): string | number | boolean | string[] {
   const option = (s: string) => f.options?.find((o) => o.label.toLowerCase() === s.trim().toLowerCase())?.value;
   switch (f.type) {
-    case "boolean": return /^\W*(yes|true|yeah|yep|sure|ok)/i.test(said);
-    case "number": case "integer": return Number(said.replace(/[^\d.-]/g, ""));
+    case "boolean": return plainValue("boolean", said);
+    case "number": case "integer": return plainValue("number", said);
     case "multiselect": {
       const whole = option(said);
       if (whole !== undefined) return [whole];

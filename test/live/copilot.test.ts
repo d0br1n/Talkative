@@ -411,6 +411,29 @@ test("a form is filled in as Copilot wants it", async () => {
   expect(copilot.answers[0].result.content).toEqual({ size: "l", push: true, count: 3, parts: ["app", "docs"], name: "trunk" });
 });
 
+test("a yes is a yes in other words too, and what is neither yes nor no is never taken for a no", async () => {
+  const { a, copilot } = await linked();
+  const answers = { yeah: true, "Sure, go on.": true, "Okay": true, "No.": false, nope: false, "Don't.": false, "no idea": "no idea", "go ahead": "go ahead" };
+  for (const [i, [words, push]] of Object.entries(answers).entries()) {
+    copilot.emit("elicitation.requested", { requestId: `f-${i}`, message: "Shall I push it?", requestedSchema: { properties: { push: { type: "boolean" } } } });
+    await until(() => a.all("question").length === i + 1);
+    a.c.turn(`o-${i}`, words, "brief", ID, `f-${i}`);
+    await until(() => copilot.answers.length === i + 1);
+    expect([words, copilot.answers[i].result.content]).toEqual([words, { push }]);
+    copilot.emit("elicitation.completed", { requestId: `f-${i}`, action: "accept" });
+    await until(() => a.all("questionDone").length === i + 1);
+  }
+});
+
+test("when Copilot does not take the words for a yes or no, the owner is sent to the desk", async () => {
+  const { a, copilot } = await linked({ counts: false });
+  copilot.emit("elicitation.requested", { requestId: "f-1", message: "Shall I push it?", requestedSchema: { properties: { push: { type: "boolean" } } } });
+  await until(() => a.all("question").length === 1);
+  a.c.turn("o-1", "go ahead", "brief", ID, "f-1");
+  await until(() => a.all("notice").some((n) => n.text.endsWith("needs something you can only give in its terminal.")));
+  expect(copilot.answers[0].result.content).toEqual({ push: "go ahead" });
+});
+
 test("a subagent's words are not read out, but what it asks is asked", async () => {
   const { a, copilot, say } = await linked();
   copilot.begins(await say("o-1", "look into it"));

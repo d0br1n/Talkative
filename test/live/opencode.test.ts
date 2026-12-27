@@ -249,7 +249,11 @@ test("a spoken answer becomes what the field takes", () => {
   expect(valueOf({ key: "k", type: "multiselect", options }, "red and green")).toEqual(["red and green"]);
   expect(valueOf({ key: "k", type: "boolean" }, "Yes, do it")).toBe(true);
   expect(valueOf({ key: "k", type: "boolean" }, "no")).toBe(false);
-  expect(valueOf({ key: "k", type: "integer" }, "about 42")).toBe(42);
+  expect(valueOf({ key: "k", type: "boolean" }, "go ahead")).toBe("go ahead");
+  const number = (said: string) => valueOf({ key: "k", type: "number" }, said);
+  expect(["about 42", "1,500 files", "-2.5"].map(number)).toEqual([42, 1_500, -2.5]);
+  // OpenCode refuses words where it wants a number, and the owner is sent to the desk
+  for (const said of ["ten", "forty-two", "between 3 and 5", "3,5", "5 million", "minus 5"]) expect(number(said)).toBe(said);
 });
 
 test("one terminal at a time links a session, and another takes over from one that is gone", async () => {
