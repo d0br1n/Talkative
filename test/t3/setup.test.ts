@@ -102,6 +102,29 @@ test("with a full disk the saved focus still counts, and sessions can be switche
   }
 });
 
+test("after a restart the agent's turns have ids of their own: the phone writes into the reply it knows by that id", async () => {
+  const thread = { id: "billing", projectId: "p", title: "Billing", modelSelection: { instanceId: "claudeAgent", model: "m" }, status: "running", activityRunStatus: "running", updatedAt: new Date().toISOString() };
+  t3.first["orchestration.subscribeShell"] = () => ({ kind: "snapshot", snapshot: { projects: [{ id: "p", title: "shop" }], threads: [thread] } });
+  writeFileSync(join(home, "tok"), "good", { mode: 0o600 });
+  writeFileSync(join(home, "state"), '{"focus":"billing","followed":["billing"]}');
+  const ids: string[] = [];
+  for (const n of [1, 2]) {
+    const c = openConnector({ t3: { url: t3.url, mode: "auto" } }, {
+      tokenPath: join(home, "tok"), statePath: join(home, "state"), livePath: join(home, "live.json"),
+      emit: (m) => { if (m.t === "delta") ids.push(m.turnId); },
+    });
+    c.start();
+    c.resend(); // a voice is there
+    await until(() => t3.sent("orchestration.subscribeThread").length === n);
+    t3.push("orchestration.subscribeThread", { kind: "event", event: { type: "message.updated", payload: { id: `m${n}`, role: "assistant", runId: "r", text: "Done.", streaming: false } } });
+    await until(() => ids.length === n);
+    c.stop();
+  }
+  expect(ids[0]).toMatch(/^agent-.+-1$/);
+  expect(ids[1]).toMatch(/^agent-.+-1$/);
+  expect(ids[1]).not.toBe(ids[0]);
+});
+
 test("a broken state file is a fresh start, and a bad config is refused", () => {
   writeFileSync(join(home, "state"), "{oops");
   expect(readSaved(join(home, "state"))).toEqual({ focus: null, followed: [] });

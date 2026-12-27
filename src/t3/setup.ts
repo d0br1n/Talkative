@@ -102,6 +102,7 @@ export function openConnector(
     client: (events) => (t3 && live ? new Sources(events, { t3, live }) : (t3 || live!)(events)),
     emit: o.emit,
     mode: from.t3?.mode ?? "auto-accept-edits",
+    turnPrefix: `agent-${crypto.randomUUID().slice(0, 8)}`,
     saved: readSaved(o.statePath),
     save: (s) => {
       // it only matters after a restart: a full disk must not stop the work now

@@ -80,6 +80,8 @@ export interface ConnectorOptions {
   stopWaitMs?: number;
   refreshMs?: number;
   now?: () => number;
+  /** What the ids of the agents' own turns begin with: another one for each start, for the phone still has the old ones. */
+  turnPrefix?: string;
 }
 
 /** The agent side with many sessions: one focused session talks to the voice, the others only report. */
@@ -676,7 +678,7 @@ export class Connector implements AgentHost {
   }
 
   private agentTurn(): string {
-    return `agent-${++this.agentTurns}`;
+    return `${this.o.turnPrefix ?? "agent"}-${++this.agentTurns}`;
   }
 
   /** The drafted session exists after all: its launch went through and only the answer was lost. */

@@ -59,6 +59,7 @@ export class Coordinator implements AgentHost {
   /** said while a turn was open; `uuid` is what Claude calls the message */
   private queued: { turnId: string; uuid: string }[] = [];
   private agentTurns = 0;
+  private readonly turnPrefix: string;
   private block = 0;
   private open = new Map<number, { block: number; type: string; name: string; id: string; json: string }>();
   private tools = new Map<string, { name: string; summary: string }>();
@@ -84,6 +85,8 @@ export class Coordinator implements AgentHost {
     sleep?: (ms: number) => Promise<void>;
     /** After a failure, a respawned process that stays up this long, silent or not, is ready. */
     readyAfterMs?: number;
+    /** What the ids of Claude's own turns begin with: another one for each start, for the phone still has the old ones. */
+    turnPrefix?: string;
   }) {
     this.spawn = o.spawn;
     this.cwd = o.cwd;
@@ -94,6 +97,7 @@ export class Coordinator implements AgentHost {
     this.now = o.now ?? Date.now;
     this.tickMs = o.tickMs ?? 1000;
     this.readyAfterMs = o.readyAfterMs ?? 3000;
+    this.turnPrefix = o.turnPrefix ?? "agent";
     this.supervisor = new Supervisor({
       start: () => this.launch(),
       onCrash: (code, stderr) => this.crashed(code, stderr),
@@ -276,7 +280,7 @@ export class Coordinator implements AgentHost {
     if (this.openTurn === null) {
       const next = this.queued.shift();
       if (next) this.beginTurn(next.turnId, "owner");
-      else this.beginTurn(`agent-${++this.agentTurns}`, "agent");
+      else this.beginTurn(`${this.turnPrefix}-${++this.agentTurns}`, "agent");
     }
     return this.openTurn!;
   }
