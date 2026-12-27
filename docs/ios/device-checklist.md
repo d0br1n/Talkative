@@ -351,6 +351,18 @@ Expect:
 
 Result:
 
+### 25. The licences
+
+Do: Open Settings, scroll to the end, and tap Licences. Scroll fast to the end of the text and back. Tap the
+address. Hold a finger on a paragraph and copy it. Repeat once with VoiceOver on, and once with the largest text
+size.
+
+Expect: Talkative's own licence comes first, then a list of what is in the app, then the texts. Scrolling does not
+stick. The address opens the project in the browser. VoiceOver reads paragraph by paragraph and announces the headings.
+At the largest text size no line is cut off.
+
+Result:
+
 ## Failures
 
 For each check that fails, write it up as a follow-up: the check number, what you did, what

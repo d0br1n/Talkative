@@ -25,6 +25,11 @@ targets:
         excludes:
           - Info.plist
           - Talkative.entitlements
+      # what Settings > Licences shows
+      - path: ../LICENSE
+        buildPhase: resources
+      - path: ../THIRD_PARTY_NOTICES.md
+        buildPhase: resources
     dependencies:
       - package: TalkativeCore
         product: TalkativeCore
