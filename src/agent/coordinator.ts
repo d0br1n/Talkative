@@ -56,7 +56,8 @@ export class Coordinator implements AgentHost {
 
   // turn state
   private openTurn: string | null = null;
-  private queued: string[] = [];
+  /** said while a turn was open; `uuid` is what Claude calls the message */
+  private queued: { turnId: string; uuid: string }[] = [];
   private agentTurns = 0;
   private block = 0;
   private open = new Map<number, { block: number; type: string; name: string; id: string; json: string }>();
@@ -135,9 +136,10 @@ export class Coordinator implements AgentHost {
       this.emit({ t: "turnEnd", turnId, ok: false, error: "the agent is not running" });
       return;
     }
-    this.cur.write({ type: "user", message: { role: "user", content: withVerbosity(text, v) } });
+    const uuid = crypto.randomUUID();
+    this.cur.write({ type: "user", uuid, message: { role: "user", content: withVerbosity(text, v) } });
     if (this.openTurn === null) this.beginTurn(turnId, "owner");
-    else this.queued.push(turnId);
+    else this.queued.push({ turnId, uuid });
   }
 
   interrupt(): void {
@@ -250,7 +252,7 @@ export class Coordinator implements AgentHost {
   private resetState(why: string): void {
     for (const id of [...this.pending.keys()]) this.resolve(id, false, "timeout", false);
     if (this.openTurn !== null) this.emit({ t: "turnEnd", turnId: this.openTurn, ok: false, error: why });
-    for (const t of this.queued) this.emit({ t: "turnEnd", turnId: t, ok: false, error: why });
+    for (const { turnId } of this.queued) this.emit({ t: "turnEnd", turnId, ok: false, error: why });
     this.openTurn = null;
     this.queued = [];
     this.open.clear();
@@ -273,7 +275,7 @@ export class Coordinator implements AgentHost {
   private ensureTurn(): string {
     if (this.openTurn === null) {
       const next = this.queued.shift();
-      if (next) this.beginTurn(next, "owner");
+      if (next) this.beginTurn(next.turnId, "owner");
       else this.beginTurn(`agent-${++this.agentTurns}`, "agent");
     }
     return this.openTurn!;
@@ -306,15 +308,19 @@ export class Coordinator implements AgentHost {
         if (ev.isReplay === true || ev.parent_tool_use_id) return;
         return this.toolResults(ev.message);
       case "result": {
-        const turnId = this.openTurn ?? this.queued.shift();
+        const turnId = this.openTurn ?? this.queued.shift()?.turnId;
         if (turnId === undefined) return;
         const ok = ev.is_error !== true && !(this.failed && turnId === this.openTurn);
         const why = (typeof ev.result === "string" && ev.result) || (turnId === this.openTurn && this.unstreamed) || String(ev.subtype ?? "error");
         this.emit({ t: "turnEnd", turnId, ok, ...(!ok ? { error: oneLine(why, 300) } : {}) });
         this.openTurn = null;
         this.open.clear();
+        // Claude may take several waiting messages into one turn: they get no result of their own
+        const answered = new Set(Array.isArray(ev.user_message_uuids) ? ev.user_message_uuids : []);
+        for (const q of this.queued) if (answered.has(q.uuid)) this.emit({ t: "turnEnd", turnId: q.turnId, ok });
+        this.queued = this.queued.filter((q) => !answered.has(q.uuid));
         const next = this.queued.shift();
-        if (next) this.beginTurn(next, "owner");
+        if (next) this.beginTurn(next.turnId, "owner");
         return;
       }
       case "control_request":

@@ -3,7 +3,7 @@ import { claudeArgs, spawnCommand, type Spawn } from "../../src/agent/claude";
 import { Coordinator } from "../../src/agent/coordinator";
 import { DENIED_BY_OWNER, DENIED_BY_TIMEOUT, SPOKEN_STYLE, withVerbosity } from "../../src/agent/prompt";
 import type { AgentToVoice } from "../../src/shared/link";
-import { fakeSpawn, has, readLog, until } from "./helpers";
+import { fakeSpawn, has, readLog, scriptedClaude, until } from "./helpers";
 
 const live: Coordinator[] = [];
 function make(fixture: string, extra: Partial<ConstructorParameters<typeof Coordinator>[0]> = {}) {
@@ -41,7 +41,7 @@ describe("turns", () => {
     await until(() => c.sessionId === "sess-1");
     c.turn("t1", "hi", "brief");
     await until(() => has(out, { t: "turnEnd" }));
-    expect(readLog(log).find((e) => e.stdin?.type === "user")!.stdin).toEqual({ type: "user", message: { role: "user", content: "[verbosity: brief]\nhi" } });
+    expect(readLog(log).find((e) => e.stdin?.type === "user")!.stdin).toEqual({ type: "user", uuid: expect.any(String), message: { role: "user", content: "[verbosity: brief]\nhi" } });
     expect(out.slice(2)).toEqual([
       { t: "turnStart", turnId: "t1", origin: "owner" },
       { t: "blockStart", turnId: "t1", block: 0 },
@@ -85,6 +85,68 @@ describe("turns", () => {
     await until(() => has(out, { t: "turnEnd" }));
     expect(out.find((m) => m.t === "turnStart")).toEqual({ t: "turnStart", turnId: "agent-1", origin: "agent" });
     expect(has(out, { t: "delta", text: "Job finished." })).toBe(true);
+  });
+
+  describe("words said while Claude works", () => {
+    function working() {
+      const claude = scriptedClaude();
+      const out: AgentToVoice[] = [];
+      const c = new Coordinator({ spawn: claude.spawn, cwd: process.cwd(), model: "sonnet", effort: "default", emit: (m) => out.push(m) });
+      live.push(c);
+      c.start();
+      return {
+        c, out,
+        ids: () => claude.sent.map((m) => m.uuid),
+        replies: (text: string) => {
+          claude.says({ type: "stream_event", event: { type: "content_block_start", index: 0, content_block: { type: "text" } } });
+          claude.says({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } } });
+        },
+        result: (o: object = {}) => claude.says({ type: "result", subtype: "success", is_error: false, result: "done", ...o }),
+        told: () => out.flatMap((m) => (m.t === "turnStart" ? [`start ${m.turnId}`] : m.t === "delta" ? [`${m.turnId}: ${m.text}`] : m.t === "turnEnd" ? [`${m.ok ? "end" : "failed"} ${m.turnId}`] : [])),
+      };
+    }
+
+    test("what Claude answers in one turn ends with it, and the next reply has its own turn", async () => {
+      const x = working();
+      for (const id of ["o-1", "o-2", "o-3"]) x.c.turn(id, "go", "brief");
+      expect(new Set(x.ids()).size).toBe(3);
+      x.replies("Both done.");
+      x.result({ user_message_uuids: x.ids().slice(0, 2) });
+      x.replies("The third.");
+      x.result({ user_message_uuids: x.ids().slice(2) });
+      x.c.turn("o-4", "and now", "brief");
+      await until(() => has(x.out, { t: "turnEnd", turnId: "o-3" }));
+      x.c.turn("o-5", "fail", "brief");
+      x.c.turn("o-6", "fail too", "brief");
+      x.result({ is_error: true, user_message_uuids: x.ids().slice(-3) });
+      await until(() => has(x.out, { t: "turnEnd", turnId: "o-6" }));
+      expect(x.told()).toEqual([
+        "start o-1", "o-1: Both done.", "end o-1", "end o-2",
+        "start o-3", "o-3: The third.", "end o-3",
+        "start o-4", "failed o-4", "failed o-5", "failed o-6",
+      ]);
+    });
+
+    test("words taken into a turn Claude began by itself end with that turn", async () => {
+      const x = working();
+      x.replies("The job is done.");
+      await until(() => has(x.out, { t: "turnStart", turnId: "agent-1" }));
+      x.c.turn("o-1", "and the linter", "brief");
+      x.result({ user_message_uuids: x.ids() });
+      await until(() => has(x.out, { t: "turnEnd", turnId: "o-1" }));
+      expect(x.told()).toEqual(["start agent-1", "agent-1: The job is done.", "end agent-1", "end o-1"]);
+    });
+
+    test("a Claude that does not name the words it answered is taken to answer one at a time", async () => {
+      const x = working();
+      x.c.turn("o-1", "go", "brief");
+      x.c.turn("o-2", "go on", "brief");
+      x.result();
+      await until(() => has(x.out, { t: "turnStart", turnId: "o-2" }));
+      x.result();
+      await until(() => has(x.out, { t: "turnEnd", turnId: "o-2" }));
+      expect(x.told()).toEqual(["start o-1", "end o-1", "start o-2", "end o-2"]);
+    });
   });
 
   test("interrupt writes a control_request", async () => {
