@@ -205,6 +205,18 @@ describe("questions", () => {
     expect((await r.news()).slice(-3)).toEqual([...ASKED, LINES.cutOff]);
   });
 
+  test("one that was heard is not asked again when the phone is back, and is answered at once", async () => {
+    const r = await on();
+    r.agentSays(QUESTION);
+    expect((await r.news()).slice(-2)).toEqual(ASKED);
+    r.conv.onPhoneGone();
+    r.conv.onPhoneJoined();
+    r.conv.onPhone({ t: "hello", protocol: 3 });
+    r.conv.onPhone({ t: "said", text: "Blue" });
+    expect(await r.news()).toEqual([]);
+    expect(r.agent.of("turn").at(-1)).toMatchObject({ text: "Blue", question: "q1" });
+  });
+
   test("one never heard is told of when the owner goes elsewhere", async () => {
     const r = await on();
     r.speaker.auto = false;

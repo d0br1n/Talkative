@@ -184,7 +184,7 @@ export class SessionMode {
   resume(): void {
     const q = this.on && !this.switching ? this.questions.of(this.sessions.focus) : undefined;
     if (!q) return;
-    if (!this.listener) this.missed = true;
+    if (!this.listener && !this.questions.answers(q, this.questions.heard)) this.missed = true;
     this.questions.askAgain(q);
   }
 
