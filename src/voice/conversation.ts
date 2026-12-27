@@ -136,6 +136,8 @@ export class VoiceConversation {
   /** settings went to the agent: its states until the restart they cause still carry the old values */
   private settingsInFlight = false;
   private readonly agentPhase = new AgentPhase();
+  /** a phone is there: what the voice announces waits for one */
+  private here = false;
   private audio = true;
   private mic = true;
   private lines = 0;
@@ -211,7 +213,7 @@ export class VoiceConversation {
       say: (turnId, text) => (this.audio ? this.gate.say({ turnId, index: 0, text }, true) : this.say(text)),
       unsay,
       coming,
-      ownerBusy: () => this.ear.inUtterance || this.transcribing > 0,
+      ownerBusy: () => !this.here || this.ear.inUtterance || this.transcribing > 0,
       replying: () => this.replying(),
     });
     this.tryOuts = new TryOuts({
@@ -246,6 +248,7 @@ export class VoiceConversation {
 
   /** One 48 kHz mono frame of the owner's microphone. */
   onFrame(frame48k: Int16Array): void {
+    this.phoneHere();
     if (!this.mic) return;
     this.ear.push(frame48k);
     if (this.ear.inUtterance) return;
@@ -482,7 +485,7 @@ export class VoiceConversation {
   private setAudio(on: boolean): void {
     this.audio = on;
     if (!on) {
-      const waiting = this.announcements.take();
+      const waiting = this.here ? this.announcements.take() : [];
       this.gate.clear();
       this.replies.clear();
       this.sessions.silent();
@@ -624,8 +627,8 @@ export class VoiceConversation {
       case "notice":
         this.o.phone.send({ t: "narration", text: m.text });
         if (m.refused !== undefined && this.sessions.refused(m.refused, unmarked(m.text))) return;
-        // with the audio off that was all
-        if (this.audio) this.announcements.add(unmarked(m.text), false);
+        // with the audio off that was all, when there was a phone to show it
+        if (this.audio || !this.here) this.announcements.add(unmarked(m.text), false);
         return;
     }
   }
@@ -713,13 +716,13 @@ export class VoiceConversation {
   private approval(m: Extract<AgentToVoice, { t: "approval" }>): void {
     // a re-send after a reconnect replaces the entry by id, keeps its deadline, and is not announced again
     if (!this.approvals.add(m)) return;
-    if (m.session === undefined) this.say(LINES.needApproval);
-    else this.announcements.add(approvalLine(m.session), false, approvalKey(m.id));
+    this.announcements.add(m.session === undefined ? LINES.needApproval : approvalLine(m.session), false, approvalKey(m.id));
   }
 
   // ---- the phone ----
 
   onPhone(m: FromPhone): void {
+    if (m.t !== "hello") this.phoneHere();
     switch (m.t) {
       case "hello":
         this.protocol = m.protocol;
@@ -820,10 +823,21 @@ export class VoiceConversation {
     if (hello) this.tellPhrases();
     // last: the phone takes it for the end of what is pending
     this.sendSettings();
+    this.phoneHere();
   }
 
-  /** The phone went away: a half-recorded utterance will never end, so drop it and say what waited. */
+  /** Anything from the phone tells: one that only published its microphone again was gone, and does not join. */
+  private phoneHere(): void {
+    if (this.here) return;
+    this.here = true;
+    this.announcements.shorten();
+    this.announcements.release();
+  }
+
+  /** The phone went away: a half-recorded utterance will never end, so drop it. What was to be announced waits for the next one. */
   onPhoneGone(): void {
+    this.here = false;
+    this.announcements.putBack();
     this.tryOuts.forget();
     this.toldSessions = undefined;
     this.unhear();

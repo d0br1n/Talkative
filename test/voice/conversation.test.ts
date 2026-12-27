@@ -329,6 +329,7 @@ describe("8. approvals in the app (Review Focus 6)", () => {
   test("approvalDone clears the entry, reaches the phone, and says how it ended", async () => {
     const r = rig();
     for (const id of ["a", "b", "c"]) r.agentSays({ ...APPROVAL, id });
+    await settle(); // one that is over before it is said is not said
     r.agentSays(
       { t: "approvalDone", id: "a", allow: true, by: "owner" },
       { t: "approvalDone", id: "b", allow: false, by: "owner" },
@@ -514,13 +515,16 @@ describe("fix round 1", () => {
     expect(r.phone.of("approval").map((m) => m.id)).toEqual(["req-1"]);
   });
 
-  test("onPhoneGone drops the half-recorded utterance and releases held lines", async () => {
+  test("onPhoneGone drops the half-recorded utterance; what needs the owner is said when the phone is back", async () => {
     const r = rig();
     r.talk(200);
     r.agentSays(APPROVAL);
     await settle();
     expect(r.spoken()).toEqual([]);
     r.conv.onPhoneGone();
+    await settle();
+    expect(r.spoken()).toEqual([]);
+    r.conv.onPhoneJoined();
     await settle();
     expect(r.spoken()).toEqual([LINES.needApproval]);
     expect(r.stt.calls).toBe(0);
