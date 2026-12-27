@@ -1,11 +1,11 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { flag, UsageError } from "../cli";
-import { homeDir, initConfig, loadConfig, setBind, setPython, setTerminals } from "../config";
+import { homeDir, initConfig, leaveResearchVoice, loadConfig, setBind, setPython, setTerminals } from "../config";
 import { loadOrCreateKeys, writeLivekitConfig } from "../voice/livekit";
 import { loadRelay } from "../relay";
 import { doctor, voicePage, voiceSays } from "./doctor";
-import { fetchLivekit, fetchModels, hasAddress, installSpeech, isVoiceSide, paths, program, speechWorks } from "./parts";
+import { fetchLivekit, fetchModels, hasAddress, installSpeech, isVoiceSide, modelDir, paths, program, RESEARCH_MODEL, speechWorks } from "./parts";
 import { byHand, foreign, manager, SERVICES, unitFile, write, type Service } from "./services";
 import type { Sys } from "./system";
 import { tailscale } from "./tailscale";
@@ -43,10 +43,14 @@ export async function setup(sys: Sys, args: string[], say: Say = console.log): P
     else writeLivekitConfig(voice.bind);
     // ours is brought up to date too, for a new version of the program; another one only has to work
     const speech = async () => (voice.python !== join(paths().venv, "bin", "python") && (await speechWorks(sys, voice.python)) ? null : installSpeech(sys, say));
+    const models = async () => {
+      await fetchModels(sys, say);
+      if (leaveResearchVoice(modelDir(sys, RESEARCH_MODEL) !== null)) say(`The voice is Kristin from the next start on, because the old one, Lessac, is for research only. Run \`${program(sys)} start\` to hear it.`);
+    };
     // one that fails does not cut the others short: what they get stays
-    const [python, models, livekit] = await Promise.allSettled([speech(), fetchModels(sys, say), voice.relay ? true : fetchLivekit(sys, say)]);
+    const [python, got, livekit] = await Promise.allSettled([speech(), models(), voice.relay ? true : fetchLivekit(sys, say)]);
     if (python.status === "fulfilled" && python.value) setPython(python.value);
-    for (const r of [python, models, livekit]) if (r.status === "rejected") throw r.reason;
+    for (const r of [python, got, livekit]) if (r.status === "rejected") throw r.reason;
     if (livekit.status === "fulfilled" && !livekit.value) say("LiveKit has no build for this computer that could be downloaded here: `brew install livekit`.");
   } else say(`The voice side is on another computer, ${voice.bind}, and so are the speech engine and LiveKit.`);
   say("");

@@ -34,12 +34,13 @@ export const isVoiceSide = (sys: Sys, bind: string): boolean => hasAddress(sys, 
 interface Download { url: string; sha256: string; mb: number }
 
 const SHERPA = "https://github.com/k2-fsa/sherpa-onnx/releases/download";
+/** The folders of `VOICE`, and of `RESEARCH_VOICE`, which is not downloaded any more. */
+export const VOICE_MODEL = "vits-piper-en_US-kristin-medium";
+export const RESEARCH_MODEL = "vits-piper-en_US-lessac-medium";
 /** The two the voice side uses, by the folder each unpacks to. */
 export const MODELS: Record<string, Download> = {
   "sherpa-onnx-moonshine-base-en-int8": { url: `${SHERPA}/asr-models/sherpa-onnx-moonshine-base-en-int8.tar.bz2`, sha256: "21870cecaa2e44e4e2bf63e02d1072bed183ccd10284871353bd9d24dad14e5e", mb: 251 },
-  "vits-piper-en_US-lessac-medium": {
-    url: `${SHERPA}/tts-models/vits-piper-en_US-lessac-medium.tar.bz2`, sha256: "9e3febfacf0abf4270172d2958bcec246032b7e88efc2720840cc80c93de334e", mb: 67,
-  },
+  [VOICE_MODEL]: { url: `${SHERPA}/tts-models/${VOICE_MODEL}.tar.bz2`, sha256: "c2206f572df2956c50b1ae3367eebce3853c663e890cba8048cd62b1e4dbe6c7", mb: 67 },
 };
 
 const LIVEKIT = "https://github.com/livekit/livekit/releases/download/v1.13.11/livekit_1.13.11_linux_";
@@ -49,9 +50,14 @@ const LIVEKIT_BUILDS: Record<string, Download> = {
   "linux-arm64": { url: `${LIVEKIT}arm64.tar.gz`, sha256: "2af6ce091d6b3c79d1677f8ff1bbb91a8007f40b2325c059b52d38383c0830b6", mb: 18 },
 };
 
-/** The model's folder: beside the configuration, or in a checkout that has it already. */
+/** The one folder with the models, for the setup and the voice side: beside the configuration, or in a checkout that has one. */
+export const modelsFolder = (exists: (path: string) => boolean): string =>
+  [paths().models, join(APP, "models")].find(exists) ?? paths().models;
+
+/** The model's folder, where the voice side finds it. */
 export function modelDir(sys: Sys, name: string): string | null {
-  return [join(paths().models, name), join(APP, "models", name)].find((d) => sys.exists(d)) ?? null;
+  const dir = join(modelsFolder(sys.exists), name);
+  return sys.exists(dir) ? dir : null;
 }
 
 /** The server that carries the sound: ours, or one installed otherwise. */
@@ -90,9 +96,10 @@ async function unpack(sys: Sys, d: Download, member: string, target: string): Pr
 }
 
 export async function fetchModels(sys: Sys, say: (s: string) => void): Promise<void> {
+  const folder = modelsFolder(sys.exists);
   await Promise.all(Object.entries(MODELS).filter(([name]) => !modelDir(sys, name)).map(async ([name, d]) => {
     say(`Downloading ${name} (${d.mb} MB)`);
-    await unpack(sys, d, name, join(paths().models, name));
+    await unpack(sys, d, name, join(folder, name));
     say(`Got ${name}`);
   }));
 }

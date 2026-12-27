@@ -44,7 +44,7 @@ function computer(o: { tailscale?: boolean; answer?: Answer; pages?: Record<stri
   const sys: Sys = {
     platform: "linux", arch: "arm64", home, addresses: () => ["192.168.1.5", ...(o.tailscale ? [IP] : [])],
     which: (n) => (n === "tailscale" && o.tailscale ? "/usr/bin/tailscale" : n === "livekit-server" && o.livekit ? "/usr/bin/livekit-server" : n === "uv" ? "/usr/bin/uv" : null),
-    exists: (p) => existsSync(p) || ["moonshine-base-en-int8", "lessac-medium", "/bin/python"].some((t) => p.endsWith(t)),
+    exists: (p) => existsSync(p) || ["moonshine-base-en-int8", "kristin-medium", "/bin/python"].some((t) => p.endsWith(t)),
     run: async (argv) => {
       const line = argv.join(" ");
       ran.push(line);

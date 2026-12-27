@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { initConfig, loadConfig, setBind, setHarnessesOff, setTerminals, writePaired } from "../../src/config";
+import { initConfig, loadConfig, setBind, setHarnessesOff, setSpeech, setTerminals, writePaired } from "../../src/config";
 import type { Answer } from "../../src/relay";
 import { doctor, examine, table } from "../../src/setup/doctor";
+import { APP, fetchModels, modelDir, MODELS as DOWNLOADS, modelsFolder, RESEARCH_MODEL, VOICE_MODEL } from "../../src/setup/parts";
 import { foreign, manager, plist, SERVICES, unit, write } from "../../src/setup/services";
 import { live, setup, start, uninstall } from "../../src/setup/setup";
 import type { Sys } from "../../src/setup/system";
@@ -43,7 +45,7 @@ function computer(o: { status?: string; pages?: string[]; there?: string[]; plat
   };
   return { sys, ran, pages };
 }
-const MODELS = ["sherpa-onnx-moonshine-base-en-int8", "vits-piper-en_US-lessac-medium"];
+const MODELS = ["sherpa-onnx-moonshine-base-en-int8", "vits-piper-en_US-kristin-medium"];
 const RUNNING = [`http://${IP}:7880/`, `http://${IP}:7890/`];
 
 test("a bare computer: everything is listed in the order it has to happen, and nothing is changed", async () => {
@@ -112,6 +114,97 @@ test("setup installs the engine with the pinned versions into a place of its own
   await setup(sys, [], () => {});
   expect(ran.find((r) => r.startsWith("/usr/bin/uv"))).toContain("--frozen --no-default-groups --no-install-project");
   expect(loadConfig().voice.python).toBe(join(process.env.TALKATIVE_HOME!, "venv", "bin", "python"));
+});
+
+/** Downloads that work when `ok` says so of their address. Each unpacks to its folder, with nothing of worth in it. */
+function downloads(sys: Sys, ok: (url: string) => boolean): Disposable {
+  const { run } = sys;
+  const sums = Object.values(DOWNLOADS).map((d) => [d, d.sha256] as const);
+  for (const [d] of sums) d.sha256 = createHash("sha256").update(d.url).digest("hex");
+  sys.run = async (argv, o) => {
+    const url = argv.at(-1)!;
+    if (argv[0] === "curl" && !ok(url)) return { code: 6, out: "", err: "could not resolve host" };
+    if (argv[0] === "curl") writeFileSync(argv[argv.indexOf("-o") + 1]!, url);
+    if (argv[0] === "tar") mkdirSync(join(argv[argv.indexOf("-C") + 1]!, Object.keys(DOWNLOADS).find((n) => argv[2]!.includes(n))!));
+    return run(argv, o);
+  };
+  return { [Symbol.dispose]: () => { for (const [d, sum] of sums) d.sha256 = sum; } };
+}
+const tts = () => loadConfig().voice.tts;
+/** As 0.7.0 wrote it, which did not say whether the owner had chosen it. */
+function had(voice: string): void {
+  const path = join(process.env.TALKATIVE_HOME!, "config.json");
+  writeFileSync(path, readFileSync(path, "utf8").replace(/"tts": "[^"]+"/, `"tts": "${voice}"`));
+}
+/** Set up by 0.7.0: the voice for research only, and these models. */
+function older(...there: string[]): string {
+  initConfig({ bind: IP, project: home, live: true });
+  had("piper-medium");
+  const models = join(process.env.TALKATIVE_HOME!, "models");
+  for (const name of there) mkdirSync(join(models, name), { recursive: true });
+  return models;
+}
+
+test("a computer with the voice for research only changes to the free one, and keeps a choice made after that", async () => {
+  const models = older(MODELS[0]!, RESEARCH_MODEL);
+  const { sys } = computer({ status: UP, there: ["livekit-server", "/bin/python"] });
+  let online = false;
+  using _ = downloads(sys, () => online);
+  expect((await examine(sys)).find((s) => s.id === "models")).toMatchObject({ state: "todo", detail: "67 MB to download" });
+  // without the new one, the old one stays
+  await expect(setup(sys, [], () => {})).rejects.toThrow("could not download");
+  expect(tts()).toBe("piper-medium");
+  online = true;
+  const said: string[] = [];
+  expect(await setup(sys, [], (s) => said.push(s))).toBe(0);
+  expect(tts()).toBe("piper-kristin");
+  expect(said.join("\n")).toContain("Kristin");
+  expect(existsSync(join(models, RESEARCH_MODEL))).toBe(true);
+  setSpeech({ tts: "piper-medium" });
+  expect(await setup(sys, [], () => {})).toBe(0);
+  expect(tts()).toBe("piper-medium");
+  // once its files are gone it cannot speak, whoever chose it
+  rmSync(join(models, RESEARCH_MODEL), { recursive: true });
+  expect((await examine(sys)).find((s) => s.id === "models")!.state).toBe("todo");
+  expect(await setup(sys, [], () => {})).toBe(0);
+  expect(tts()).toBe("piper-kristin");
+});
+
+test("it changes too when the free voice came before the rest did, and leaves another voice alone", async () => {
+  older(RESEARCH_MODEL);
+  const { sys } = computer({ status: UP, there: ["livekit-server", "/bin/python"] });
+  let all = false;
+  using _ = downloads(sys, (url) => all || url.includes(VOICE_MODEL));
+  await expect(setup(sys, [], () => {})).rejects.toThrow("could not download");
+  await Bun.sleep(50);
+  expect(modelDir(sys, VOICE_MODEL)).not.toBeNull();
+  all = true;
+  expect(await setup(sys, [], () => {})).toBe(0);
+  expect(tts()).toBe("piper-kristin");
+  had("kokoro");
+  expect(await setup(sys, [], () => {})).toBe(0);
+  expect(tts()).toBe("kokoro");
+});
+
+test("a model goes where the others are: the voice side looks in one folder", async () => {
+  const beside = join(process.env.TALKATIVE_HOME!, "models");
+  const checkout = join(APP, "models");
+  expect(modelsFolder(() => false)).toBe(beside);
+  expect(modelsFolder((p) => p === checkout)).toBe(checkout);
+  expect(modelsFolder(() => true)).toBe(beside);
+  // what only the other folder has does not count
+  const { sys, ran } = computer();
+  sys.exists = (p) => p === beside || p === join(checkout, VOICE_MODEL);
+  expect(modelDir(sys, VOICE_MODEL)).toBeNull();
+  // a checkout with models gets the next one there. This one may have none
+  const none = !existsSync(checkout);
+  sys.exists = (p) => p === checkout || p === join(checkout, MODELS[0]!);
+  const run = sys.run;
+  sys.run = async (argv, o) => (await run(argv, o), { code: 1, out: "", err: "no" });
+  await expect(fetchModels(sys, () => {})).rejects.toThrow("could not download");
+  if (none) rmdirSync(checkout);
+  expect(ran.at(-1)).toContain(`-o ${checkout}/.fetch-`);
+  expect(existsSync(beside)).toBe(false);
 });
 
 test("start installs and starts the services, and leaves alone what the owner wrote or runs already", async () => {

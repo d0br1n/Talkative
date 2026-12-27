@@ -30,12 +30,13 @@ class TtsEngine(Protocol):
 
 class SherpaTts:
     def __init__(self, name: str, directory: str, required: tuple[str, ...],
-                 build: Callable[[Path], object], sid: int = 0):
+                 build: Callable[[Path], object], sid: int = 0, gain: float = 1.0):
         self.name = name
         self.dir = MODELS / directory
         self.required = required
         self._build = build
         self.sid = sid
+        self.gain = gain
         self.device = "cpu"
         self._tts = None
 
@@ -81,7 +82,7 @@ class SherpaTts:
     def synth(self, text: str) -> tuple[np.ndarray, int]:
         """The whole utterance as float32 samples and its sample rate."""
         audio = self._run(text)[1]
-        return np.asarray(audio.samples, dtype=np.float32), int(audio.sample_rate)
+        return np.asarray(audio.samples, dtype=np.float32) * self.gain, int(audio.sample_rate)
 
 
 def _kokoro(d: Path):
@@ -98,17 +99,22 @@ def _kokoro(d: Path):
         )))
 
 
-def _piper(d: Path):
-    import sherpa_onnx
+def _piper(name: str, voice: str, gain: float = 1.0) -> Callable[[], TtsEngine]:
+    model = f"{voice}.onnx"
 
-    return sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(
-        model=sherpa_onnx.OfflineTtsModelConfig(
-            vits=sherpa_onnx.OfflineTtsVitsModelConfig(
-                model=str(d / "en_US-lessac-medium.onnx"), tokens=str(d / "tokens.txt"),
-                data_dir=str(d / "espeak-ng-data"),  # sherpa-onnx 1.13.x phonemises with its own copy
-            ),
-            num_threads=4, provider="cpu",
-        )))
+    def build(d: Path):
+        import sherpa_onnx
+
+        return sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(
+            model=sherpa_onnx.OfflineTtsModelConfig(
+                vits=sherpa_onnx.OfflineTtsVitsModelConfig(
+                    model=str(d / model), tokens=str(d / "tokens.txt"),
+                    data_dir=str(d / "espeak-ng-data"),  # sherpa-onnx 1.13.x phonemises with its own copy
+                ),
+                num_threads=4, provider="cpu",
+            )))
+
+    return lambda: SherpaTts(name, f"vits-piper-{voice}", (model, "tokens.txt", "espeak-ng-data"), build, gain=gain)
 
 
 TTS_ENGINES: dict[str, Callable[[], TtsEngine]] = {
@@ -116,9 +122,11 @@ TTS_ENGINES: dict[str, Callable[[], TtsEngine]] = {
         "kokoro", "kokoro-int8-multi-lang-v1_0",
         ("model.int8.onnx", "voices.bin", "tokens.txt", "espeak-ng-data", "dict", "lexicon-us-en.txt"),
         _kokoro, sid=KOKORO_SPEAKER_ID),
-    "piper-medium": lambda: SherpaTts(
-        "piper-medium", "vits-piper-en_US-lessac-medium",
-        ("en_US-lessac-medium.onnx", "tokens.txt", "espeak-ng-data"), _piper),
+    # The default. Its recordings are in the public domain. The gain makes it as loud as lessac was.
+    "piper-kristin": _piper("piper-kristin", "en_US-kristin-medium", gain=1.4),
+    # lessac, the default up to 0.7.0: its recordings are for research only, so nothing downloads it any more. Computers
+    # that have it need it until `talkative setup` has got the other one.
+    "piper-medium": _piper("piper-medium", "en_US-lessac-medium"),
 }
 
 

@@ -22,7 +22,7 @@ type Change = Extract<FromPhone, { t: "setup" }>;
 
 /** As the owner reads them. One that is not here is shown by its id. */
 const NAMES: Record<string, string> = {
-  "piper-medium": "Piper", kokoro: "Kokoro",
+  "piper-kristin": "Kristin", "piper-medium": "Lessac (research only)", kokoro: "Kokoro",
   "moonshine-base": "Moonshine", "parakeet-tdt-0.6b": "Parakeet",
   "whisper-tiny.en": "Whisper tiny", "whisper-base.en": "Whisper base", "whisper-small.en": "Whisper small", "whisper-medium.en": "Whisper medium",
 };

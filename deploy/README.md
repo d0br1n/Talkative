@@ -40,7 +40,12 @@ who will run the services.
    `uv sync` makes `.venv/`, the Python the voice runs (`voice.python` in `config.json`).
    `fetch_models.sh` downloads every benchmark model into `models/` (a few GB; it skips what is
    there). The voice needs two of them: `models/sherpa-onnx-moonshine-base-en-int8`
-   (`moonshine-base`, STT) and `models/vits-piper-en_US-lessac-medium` (`piper-medium`, TTS).
+   (`moonshine-base`, STT) and `models/vits-piper-en_US-kristin-medium` (`piper-kristin`, TTS).
+
+   Up to 0.7.0 the voice was `piper-medium` (Lessac), whose recordings are for research only. To change
+   an installation from then, run `fetch_models.sh` again, restart `voice`, and choose Kristin in the
+   app, under Settings > This computer. If `voice` does not start because Lessac is not there, set
+   `voice.tts` in `config.json` to `piper-kristin`.
 
 2. Write the config. `--project` is the (existing) directory Claude Code works in; `--bind` is this host's
    Tailscale IP (or `127.0.0.1` for a local test):

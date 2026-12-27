@@ -11,7 +11,7 @@ ARCHIVES=(
   "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8 $SHERPA/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2"
   "sherpa-onnx-moonshine-base-en-int8 $SHERPA/asr-models/sherpa-onnx-moonshine-base-en-int8.tar.bz2"
   "kokoro-int8-multi-lang-v1_0 $SHERPA/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2"
-  "vits-piper-en_US-lessac-medium $SHERPA/tts-models/vits-piper-en_US-lessac-medium.tar.bz2"
+  "vits-piper-en_US-kristin-medium $SHERPA/tts-models/vits-piper-en_US-kristin-medium.tar.bz2"
 )
 
 # "<destination under models/> <url>"

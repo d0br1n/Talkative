@@ -140,8 +140,13 @@ of this repository, with [Bun](https://bun.sh) and [uv](https://docs.astral.sh/u
 
 Talkative's own code is [MIT licensed](LICENSE). It adapts code from other projects, which
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists. The speech engine and the models that the setup downloads have
-licences of their own. The recordings behind the standard voice, Piper's "lessac", were
-[released for research](https://www.cstr.ed.ac.uk/projects/blizzard/2013/lessac_blizzard2013/license.html), so check
-those terms before you use it commercially.
+licences of their own:
+
+- sherpa-onnx is under the Apache License 2.0, and contains espeak-ng, which is under the GPL-3.
+- Moonshine is under the MIT licence.
+- Kristin, the Piper voice, was made from recordings in the public domain. Version 0.7.0 and older downloaded another
+  one, Lessac, whose recordings are
+  [for research only](https://www.cstr.ed.ac.uk/projects/blizzard/2013/lessac_blizzard2013/license.html). After an
+  update, the setup changes to Kristin.
 
 It is an independent project, not affiliated with or endorsed by the makers of the agents and services named here.

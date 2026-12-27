@@ -23,7 +23,7 @@ test("initConfig writes defaults, mode 600, dir 700", () => {
   expect(c.linkSecret).toMatch(/^[0-9a-f]{64}$/);
   expect(c.voice).toMatchObject({
     bind: "100.64.0.1", pairPort: 7890, linkPort: 7891, livekitUrl: "ws://100.64.0.1:7880", room: "talkative",
-    stt: "moonshine-base", tts: "piper-medium", memoryMaxMb: 3072, verbosity: "normal",
+    stt: "moonshine-base", tts: "piper-kristin", memoryMaxMb: 3072, verbosity: "normal",
   });
   expect(c.voice.python.endsWith("/.venv/bin/python")).toBe(true);
   expect(c.agent).toEqual({ voiceUrl: "ws://100.64.0.1:7891", project: "/tmp/p", model: "sonnet", effort: "default" });

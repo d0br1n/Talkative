@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { clearCode, homeDir, setSpeech, type Config } from "../config";
 import { runService } from "../lifecycle";
-import { hasAddress } from "../setup/parts";
+import { hasAddress, modelsFolder } from "../setup/parts";
 import { system } from "../setup/system";
 import { VERSION, waitingVersion } from "../setup/version";
 import { PhoneConnection, SAYS as CONNECTION_SAYS } from "./connection";
@@ -37,8 +37,7 @@ export function runVoice(config: Config, blocked: (bind: string) => string | nul
     const keys = loadOrCreateKeys();
     const worker = new SpeechSwap({
       python: v.python, stt: v.stt, tts: v.tts, memoryMaxMb: v.memoryMaxMb, cwd: join(import.meta.dir, "..", ".."),
-      // an installed one keeps its models beside the configuration, a checkout has its own
-      env: existsSync(join(homeDir(), "models")) ? { TALKATIVE_MODELS: join(homeDir(), "models") } : {},
+      env: { TALKATIVE_MODELS: modelsFolder(existsSync) },
     });
     cleanup.add("speech worker", () => worker.stop());
     const link = new LinkServer({ host: v.bind, port: v.linkPort, secret: config.linkSecret });
