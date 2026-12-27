@@ -55,6 +55,8 @@ final class RoomController {
     /// Sends the log's new lines every 2 s while connected.
     private var drainTask: Task<Void, Never>?
     private static let drainInterval: UInt64 = 2_000_000_000
+    /// The computer keeps 20 lines a second, and the greeting can fall into the same second as the lines after it.
+    private static let drainLines = 10
     private var tappedOutput: RemoteAudioTrack?
     private var tappedOutputSid: String?
 
@@ -276,7 +278,7 @@ final class RoomController {
         var out: [FromPhone] = [.hello(protocol: phoneProtocolVersion)]
         if !isTrial {
             out += greeting()
-            out += log.drain()
+            out += log.drain(atMost: RoomController.drainLines)
         }
         for m in out { _ = transmit(m) }
     }
@@ -467,14 +469,14 @@ final class RoomController {
         onConnection(c)
     }
 
-    /// The log reaches the voice side at connect (in the greeting) and then every 2 s.
+    /// The log reaches the voice side at connect (in the greeting) and then every 2 s, a few lines at a time.
     private func startDraining() {
         drainTask?.cancel()
         drainTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: RoomController.drainInterval)
                 guard !Task.isCancelled, let self, self.connection == .connected else { return }
-                for m in self.log.drain() { _ = self.transmit(m) }
+                for m in self.log.drain(atMost: RoomController.drainLines) { _ = self.transmit(m) }
             }
         }
     }
