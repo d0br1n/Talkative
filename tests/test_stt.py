@@ -15,13 +15,12 @@ def fixture_clip():
 
 
 @pytest.mark.parametrize("name", list(ENGINES))
-def test_engine_transcribes_fixture(name, fixture_clip):
+def test_engine_transcribes_fixture(name, request):
     eng = ENGINES[name]()
-    try:
-        eng.load()
-    except ModelMissing:
+    if not eng.installed():  # load() would download it
         pytest.skip(f"{name} not downloaded")
-    text = eng.transcribe(fixture_clip, VOCAB_PROMPT)
+    eng.load()
+    text = eng.transcribe(request.getfixturevalue("fixture_clip"), VOCAB_PROMPT)
     assert "stop" in normalise(text)
 
 
