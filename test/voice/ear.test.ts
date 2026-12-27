@@ -31,7 +31,7 @@ function rig(over: Partial<typeof DEFAULT_EAR_SETTINGS> = {}) {
 describe("defaults", () => {
   test("the levels fit an iPhone's microphone; the times are sidetone's", () => {
     expect(DEFAULT_EAR_SETTINGS).toMatchObject({
-      endOfTurnPauseMs: 1500, earlyTranscribeMs: 400, bargeInLevel: 0.02, bargeInMs: 400, bargeInGapMs: 200,
+      endOfTurnPauseMs: 1500, bargeInLevel: 0.02, bargeInMs: 400, bargeInGapMs: 200,
       minSpeechPeak: 0.025, speechLevel: 0.01, speechMs: 50, interruptOnSpeech: true,
     });
   });

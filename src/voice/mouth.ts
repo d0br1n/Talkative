@@ -46,8 +46,6 @@ export class Mouth {
   private queue: Queued[] = [];
   private pumping = false;
   private playing = false;
-  /** a sentence taken off the queue and not yet finished, in this generation */
-  private active = false;
   /** the turn of the sentence being made, until it plays */
   private making: string | null = null;
   /** the turn of the sentence being made or played */
@@ -72,15 +70,9 @@ export class Mouth {
   stop(): void {
     this.generation++;
     this.queue = [];
-    this.active = false;
     this.making = this.current = null;
     this.o.speaker.stop();
     this.setSpeaking(false);
-  }
-
-  /** Whether anything is queued, being made, or playing. */
-  get busy(): boolean {
-    return this.active || this.queue.length > 0;
   }
 
   /** Whether a sentence of this turn has yet to start playing. */
@@ -104,7 +96,6 @@ export class Mouth {
     try {
       for (let next = this.queue.shift(); next; next = this.queue.shift()) {
         const generation = this.generation;
-        this.active = true;
         this.making = this.current = next.turnId;
         const pcm = await this.made(next);
         if (generation !== this.generation) continue;
@@ -124,7 +115,6 @@ export class Mouth {
       }
     } finally {
       this.pumping = false;
-      this.active = false;
       this.current = null;
       this.setSpeaking(false);
     }

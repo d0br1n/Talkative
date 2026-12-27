@@ -3,7 +3,6 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Bridge, type Command, type Session } from "../../plugins/talkative/bridge/core";
-import { openConnector } from "../../src/t3/setup";
 import type { AgentToVoice } from "../../src/shared/link";
 import { LiveClient } from "../../src/live/client";
 import { LiveServer } from "../../src/live/server";

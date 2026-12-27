@@ -62,7 +62,6 @@ def main(argv=None, stdin=None, stdout=None) -> int:
     stt.load()
     tts.load()
     stt.transcribe(np.zeros(8000, dtype=np.float32), stt_mod.VOCAB_PROMPT)  # warm-up
-    tts.synth(tts_mod.WARMUP_SENTENCE)
     _emit(stdout, {"ready": True, "stt": args.stt, "tts": args.tts})
 
     for line in stdin:

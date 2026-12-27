@@ -168,11 +168,6 @@ export class Bridge {
     this.o = o;
   }
 
-  /** The agent side listens: an approval may wait for the phone. */
-  get linked(): boolean {
-    return this.known && this.n > 0;
-  }
-
   start(): void {
     if (this.running) return;
     this.running = true;

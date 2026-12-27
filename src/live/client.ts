@@ -78,23 +78,12 @@ export function projectOf(cwd: string, isRepo = isRepository, home = homedir()):
   return basename(cwd) || "home";
 }
 
-const alive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
-};
-
 export interface LiveClientOptions extends Pick<ClientEvents, "onUp" | "onConfig" | "onShell"> {
   /** A session came or went, also one that is left out. */
   onOpen?: () => void;
   settleMs?: number;
   pickupMs?: number;
   agentAskMs?: number;
-  now?: () => number;
-  alive?: (pid: number) => boolean;
 }
 
 /**
@@ -186,7 +175,7 @@ export class LiveClient implements Client {
     const fresh = !s || s.boot !== b.boot;
     if (fresh && b.n !== 1) return false;
     if (s && !fresh) {
-      s.seenAt = this.now();
+      s.seenAt = Date.now();
       if (b.n <= s.n) return true; // sent again
       if (b.n > s.n + 1) return false;
     }
@@ -196,7 +185,7 @@ export class LiveClient implements Client {
       if (this.sessions.size >= MAX_SESSIONS) return true;
       s = {
         info: b.session, boot: b.boot, n: 0, project: projectOf(b.session.cwd), runs: [], messages: [], items: [], requests: [], background: [],
-        lastError: "", orders: [], ordered: 0, stopped: "", poll: null, seenAt: 0, changedAt: this.now(), endedAt: 0, askedAt: 0, told: "", waiting: new Set(), direct: new Map(), quiet: false,
+        lastError: "", orders: [], ordered: 0, stopped: "", poll: null, seenAt: 0, changedAt: Date.now(), endedAt: 0, askedAt: 0, told: "", waiting: new Set(), direct: new Map(), quiet: false,
       };
       this.sessions.set(b.session.id, s);
       this.o.onOpen?.();
@@ -204,7 +193,7 @@ export class LiveClient implements Client {
     if (s.info.cwd !== b.session.cwd) s.project = projectOf(b.session.cwd);
     s.info = b.session;
     s.n = b.n;
-    s.seenAt = this.now();
+    s.seenAt = Date.now();
     if (!this.harnesses.has(s.info.harness)) {
       this.harnesses.set(s.info.harness, harnessIn(s.info.id));
       this.config();
@@ -302,7 +291,7 @@ export class LiveClient implements Client {
   async down(id: string, boot: string, after: number, waitMs: number, signal?: AbortSignal): Promise<{ n: number; command: LiveCommand }[] | null> {
     const s = this.sessions.get(id);
     if (!s || s.boot !== boot) return null;
-    s.seenAt = this.now();
+    s.seenAt = Date.now();
     for (const o of s.orders.filter((x) => x.n <= after)) o.done();
     s.orders = s.orders.filter((x) => x.n > after);
     s.poll?.([]); // an older poll of the same bridge
@@ -313,7 +302,7 @@ export class LiveClient implements Client {
         clearTimeout(timer);
         signal?.removeEventListener("abort", none);
         if (s.poll === answer) s.poll = null;
-        s.seenAt = this.now();
+        s.seenAt = Date.now();
         resolve(c);
       };
       const none = () => answer([]);
@@ -353,7 +342,7 @@ export class LiveClient implements Client {
   }
 
   private apply(s: Live, e: Exclude<LiveEvent, { t: "bye" }>, past = false): void {
-    s.changedAt = this.now();
+    s.changedAt = Date.now();
     const run = (id: string) => s.runs.find((r) => r.id === id);
     switch (e.t) {
       case "turn": {
@@ -418,7 +407,7 @@ export class LiveClient implements Client {
         r.status = ENDED[e.how];
         // kept until the next one: the connector reads it a moment after the failure
         if (e.how === "failed") s.lastError = e.error || "the agent's turn failed";
-        s.endedAt = this.now();
+        s.endedAt = Date.now();
         if (e.how === "failed") this.tell(s);
         return this.pass(s, { kind: "run", run: { ...r } });
       }
@@ -464,7 +453,7 @@ export class LiveClient implements Client {
     const r: T3Request = { id, kind, status: "pending", decision: null };
     s.requests.push(r);
     s.items.push({ id: `ask-${id}`, runId: "", type: "", status: "completed", providerTurnId: null, raw });
-    s.askedAt = this.now();
+    s.askedAt = Date.now();
     this.pass(s, { kind: "request", request: { ...r } });
   }
 
@@ -528,9 +517,7 @@ export class LiveClient implements Client {
 
   private tick(): void {
     for (const s of [...this.sessions.values()]) {
-      if (s.poll || this.now() - s.seenAt < GONE_MS) continue;
-      if (s.info.pid !== undefined && (this.o.alive ?? alive)(s.info.pid)) continue;
-      this.gone(s);
+      if (!s.poll && Date.now() - s.seenAt >= GONE_MS) this.gone(s);
     }
   }
 
@@ -612,10 +599,6 @@ export class LiveClient implements Client {
   async refreshConfig(): Promise<void> {}
 
   async recheck(): Promise<void> {}
-
-  private now(): number {
-    return (this.o.now ?? Date.now)();
-  }
 }
 
 const instanceId = (harness: string): string => `live:${harness}`;

@@ -460,7 +460,7 @@ test("words that their turn's first hook does not know yet are its own, and a st
 });
 
 test("a stop that is sent again by itself does not take back what was said after it", async () => {
-  const { a, agy, link, id, say } = await linked();
+  const { a, agy, id, say } = await linked();
   agy.text = "half a thought";
   agy.draw();
   const o = say("said after the stop");
@@ -471,7 +471,6 @@ test("a stop that is sent again by itself does not take back what was said after
   agy.text = "";
   agy.draw();
   await until(() => agy.got.includes("\x1bm"));
-  void link;
 });
 
 test("a reply that was stopped is not said again with the next one", async () => {
@@ -719,7 +718,7 @@ test("a dialog nobody can read, such as a subagent's, is announced and not asked
 });
 
 test("an Esc at the desk ends the turn although no hook tells of it, but not the one that has just begun", async () => {
-  const { a, agy, link, mine } = await linked();
+  const { agy, link, mine } = await linked();
   const state = () => mine()!.state;
   agy.busy = true;
   agy.draw();
@@ -746,7 +745,7 @@ test("an Esc at the desk ends the turn although no hook tells of it, but not the
 });
 
 test("a session whose hooks are off is not listed, and one whose first hook only comes late stays", async () => {
-  const { a, link, mine, id } = await linked();
+  const { link, mine, id } = await linked();
   const path = join(process.env.TALKATIVE_HOME!, "transcript.jsonl");
   const told = (agent_state: string) => link.tell({ agent_state, conversation_id: ID, transcript_path: path });
   told("working");

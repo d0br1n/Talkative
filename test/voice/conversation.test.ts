@@ -412,11 +412,11 @@ describe("Mouth", () => {
     const phone = new FakePhone();
     speaker.auto = false;
     const mouth = new Mouth({ tts, speaker, phone });
-    expect(mouth.busy).toBe(false);
+    expect(mouth.has(() => true)).toBe(false);
     mouth.say("t", 0, "One two three.");
     mouth.say("t", 1, "Four five six.");
     mouth.say("t", 2, "Seven eight nine.");
-    expect(mouth.busy).toBe(true);
+    expect(mouth.has(() => true)).toBe(true);
     await settle();
     expect(phone.got).toEqual([{ t: "speaking", turnId: "t", index: 0 }]);
     expect(tts.synthed).toEqual(["One two three.", "Four five six."]);
@@ -425,7 +425,7 @@ describe("Mouth", () => {
     expect(phone.got.at(-1)).toEqual({ t: "speaking", turnId: "t", index: 1 });
     mouth.stop();
     await settle();
-    expect(mouth.busy).toBe(false);
+    expect(mouth.has(() => true)).toBe(false);
     expect(speaker.played.map((p) => tts.textOf(p))).toEqual(["One two three.", "Four five six."]);
     mouth.say("u", 0, "After the stop.");
     await settle();

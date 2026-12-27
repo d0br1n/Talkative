@@ -50,11 +50,10 @@ class SherpaTts:
             if not (self.dir / filename).exists():
                 raise ModelMissing(self.dir / filename)
         self._tts = self._build(self.dir)
-        self._generate(WARMUP_SENTENCE)  # untimed warm-up
+        self._run(WARMUP_SENTENCE)  # untimed warm-up
 
     def _run(self, sentence: str):
-        """Generate once; returns (seconds to first callback, generated audio)."""
-        """Seconds from the call to the first callback.
+        """Generate once; returns (seconds to first callback, generated audio).
 
         The offline engines call back only after the whole sentence is synthesised, so this
         equals full-sentence synthesis time. The callback still returns 1 (keep going): stopping
@@ -73,11 +72,8 @@ class SherpaTts:
             raise RuntimeError(f"no audio produced for {sentence!r}")
         return first[0], audio
 
-    def _generate(self, sentence: str) -> float:
-        return self._run(sentence)[0]
-
     def first_audio_s(self, sentence: str) -> float:
-        return self._generate(sentence)
+        return self._run(sentence)[0]
 
     def synth(self, text: str) -> tuple[np.ndarray, int]:
         """The whole utterance as float32 samples and its sample rate."""

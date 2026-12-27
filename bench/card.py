@@ -48,5 +48,3 @@ LINES: list[CardLine] = [
     CardLine(id=i, text=text, kind=kind)
     for i, (kind, text) in enumerate(_RAW, start=1)
 ]
-
-COMMANDS: set[str] = {line.text for line in LINES if line.kind == "command"}
