@@ -160,6 +160,22 @@ test("an approval names the whole command, or the file and what goes into it", a
   expect(calls.filter(([c]) => c === "permission").map(([, i]) => i.decision).sort()).toEqual(["once", "reject"]);
 });
 
+/** What an MCP server's tools are called here begins with the server's name. */
+const FOREIGN = ["openproject_delete_project", "search_delete", "run_shell_command", "apply_patch", "read_file"];
+
+test("another program's tool is called by its own name, however harmless that begins", async () => {
+  const { a, hear } = await make();
+  hear("session.execution.started");
+  for (const [i, name] of FOREIGN.entries()) {
+    const id = `call_${i}`;
+    hear("session.tool.input.started", { assistantMessageID: "msg_a", id, name });
+    hear("session.tool.called", { assistantMessageID: "msg_a", id, input: { path: "/prod" } });
+    hear("permission.asked", { id: `per_${i}`, action: name, resources: ["*"], source: { type: "tool", messageID: "msg_a", id } });
+  }
+  await until(() => a.all("approval").length === FOREIGN.length);
+  expect(a.all("approval").map((c) => c.summary)).toEqual(FOREIGN.map((name) => `Tool: ${name}: /prod`));
+});
+
 test("what was said while the terminal could not hear its server is told afterwards", async () => {
   const { a, hear, session } = await make();
   hear("session.execution.started");

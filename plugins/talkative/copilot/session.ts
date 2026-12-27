@@ -59,18 +59,19 @@ const takenBack = (words: string[]): string =>
 /** What a tool we do not know would get: its name alone does not say what is approved. */
 const told = (args: unknown, about?: string): string => [about, args === undefined ? "" : JSON.stringify(args, null, 2)].filter(Boolean).join("\n\n");
 
-/** What an approval is about: the tool as the bridge knows it, its input, and more to read. Null: the desk has to answer. */
-function wanted(r: any): [tool: string, input: unknown, detail?: string] | null {
+/** What an approval is about: the tool as the bridge knows it, its input, more to read, and whether it is Copilot's own. Null: the desk has to answer. */
+function wanted(r: any): [tool: string, input: unknown, detail?: string, own?: boolean] | null {
   // more than this one call: it would leave the sandbox, and a card on the phone does not make that plain
   if (r.requestSandboxBypass) return null;
   switch (r.kind) {
     case "shell": return ["bash", { command: r.fullCommandText }, [r.warning, r.intention].filter(Boolean).join("\n\n")];
     case "write": return ["edit", { path: r.fileName }, r.diff || r.newFileContents];
     case "read": return ["view", { path: r.path }, r.intention];
-    case "url": return ["fetch", { url: r.url }, r.intention];
-    case "mcp": return [`${r.serverName} ${r.toolTitle || r.toolName}`, r.args, told(r.args)];
-    case "custom-tool": return [r.toolName, r.args, told(r.args, r.toolDescription)];
-    case "hook": return [r.toolName, r.toolArgs, told(r.toolArgs, r.hookMessage)];
+    case "url": return ["web_fetch", { url: r.url }, r.intention];
+    // by its name: a title may say anything
+    case "mcp": return [`${r.serverName} ${r.toolName}`, r.args, told(r.args), false];
+    case "custom-tool": return [r.toolName, r.args, told(r.args, r.toolDescription), false];
+    case "hook": return [r.toolName, r.toolArgs, told(r.toolArgs, r.hookMessage), false];
     case "memory": return ["remember", { description: r.fact }];
     // starting or changing an extension, or a run of many agents
     default: return null;

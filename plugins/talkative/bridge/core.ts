@@ -56,17 +56,21 @@ export function titleOf(prompt: string): string {
   return cut(line, 60);
 }
 
-const STEPS: [RegExp, Step][] = [
-  [/^(bash|shell|run|exec|terminal|powershell|local_shell|run_shell_command|execute)/i, "run"],
-  [/^(edit|write|multiedit|notebookedit|apply_?patch|patch|replace|create|str_replace)/i, "edit"],
-  [/^(websearch|webfetch|web_?fetch|web_?search|google_web_search|fetch)/i, "search"],
-  [/^(grep|glob|find|search|ls|list)/i, "find"],
-  [/^(read|view|cat|open)/i, "read"],
-];
+/** The tools each harness brings itself, by their whole names. One that only begins like these may do anything. */
+const OWN: Record<string, { [step in Step]?: string[] }> = {
+  Claude: { run: ["Bash", "BashOutput", "PowerShell"], edit: ["Edit", "MultiEdit", "Write", "NotebookEdit"], read: ["Read", "NotebookRead"], find: ["Grep", "Glob", "LS"], search: ["WebFetch", "WebSearch"] },
+  Copilot: { run: ["bash", "powershell"], edit: ["edit", "create", "str_replace_editor", "apply_patch"], read: ["view"], find: ["grep", "glob"], search: ["web_fetch", "web_search"] },
+  OpenCode: { run: ["bash", "shell", "execute"], edit: ["edit", "multiedit", "write", "patch", "apply_patch"], read: ["read"], find: ["grep", "glob", "list"], search: ["webfetch", "websearch", "codesearch"] },
+  Pi: { run: ["bash", "powershell"], edit: ["edit", "write"], read: ["read"], find: ["grep", "find", "ls"] },
+  Qwen: { run: ["run_shell_command"], edit: ["edit", "write_file", "notebook_edit"], read: ["read_file", "read_many_files"], find: ["grep_search", "glob", "list_directory"], search: ["web_fetch", "web_search"] },
+  Antigravity: { run: ["run_command"], edit: ["edit_file", "write_file"], read: ["read_file"], search: ["search_web", "read_url"] },
+};
 
-/** What a tool call does, in the owner's words: a kind, and the one argument that says most. */
-export function describe(tool: string, input: unknown): { step: Step; what: string } {
-  const step = STEPS.find(([name]) => name.test(tool))?.[1] ?? "other";
+const stepOf = (harness: string, tool: string): Step => (Object.entries(OWN[harness] ?? {}).find(([, names]) => names.includes(tool))?.[0] ?? "other") as Step;
+
+/** What a tool call does, in the owner's words: a kind, and the one argument that says most. A tool that is not the harness's own has its name there. */
+export function describe(harness: string, tool: string, input: unknown): { step: Step; what: string } {
+  const step = stepOf(harness, tool);
   const args = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
   const pick = ["command", "cmd", "file_path", "filePath", "path", "absolute_path", "pattern", "query", "url", "description"].map((k) => args[k]).find((v) => typeof v === "string" && v)
     ?? (Array.isArray(args.command) ? args.command.join(" ") : undefined);
@@ -175,7 +179,7 @@ export class Bridge {
   }
 
   tool(turn: string, id: string, phase: "start" | "end", tool: string, input: unknown): void {
-    this.add({ t: "tool", turn, id, phase, ...describe(tool, input) });
+    this.add({ t: "tool", turn, id, phase, ...describe(this.o.session().harness, tool, input) });
   }
 
   done(turn: string, how: "ok" | "stopped" | "failed", error?: string): void {
@@ -189,8 +193,9 @@ export class Bridge {
     this.send(this.background);
   }
 
-  approval(id: string, tool: string, input: unknown, detail?: string): void {
-    const e = { t: "approval", id, ...describe(tool, input), ...(detail ? { detail: cut(detail, 4_000) } : {}) };
+  /** `own`: not where the harness says that another program brought the tool, whatever that is called. */
+  approval(id: string, tool: string, input: unknown, detail?: string, own = true): void {
+    const e = { t: "approval", id, ...describe(own ? this.o.session().harness : "", tool, input), ...(detail ? { detail: cut(detail, 4_000) } : {}) };
     this.asks.set(id, e);
     this.send(e);
   }

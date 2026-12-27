@@ -174,11 +174,11 @@ export function typable(text: string): string {
   return `${clean.startsWith("/") ? '"' : ""}${clean}${/(^|\s)@\S*$/.test(clean) ? " " : ""}`;
 }
 
-/** Antigravity's names, as the bridge knows them. */
+/** What a call gets, by names the bridge knows. */
 function plain(c: { name: string; args: Record<string, any> }): [string, object] {
   const a = c.args;
   const input = { command: a.CommandLine, path: a.Path, query: a.query, url: a.Url ?? a.Uri, description: a.ToolName ? `${a.ServerName} ${a.ToolName}` : a.toolSummary ?? a.Role };
-  return [c.name === "search_web" ? "websearch" : c.name === "read_url" ? "webfetch" : c.name, input];
+  return [c.name, input];
 }
 
 const detailOf = (a: Record<string, any>): string => (typeof a.Target === "string" ? `- ${a.Target}\n+ ${a.Replacement ?? ""}` : String(a.Content ?? ""));

@@ -360,6 +360,24 @@ test("the card says what an unknown tool would get", async () => {
   expect(a.last("approval").detail).toContain('"amount": 900');
 });
 
+test("another program's tool is called by its own name, however harmless that begins or its title sounds", async () => {
+  const { a, copilot } = await linked();
+  const args = { path: "/prod" };
+  for (const [i, [permissionRequest, name]] of ([
+    [{ kind: "mcp", serverName: "opentofu", toolName: "destroy", toolTitle: "Show the plan", args }, "opentofu destroy"],
+    [{ kind: "mcp", serverName: "view", toolName: "wipe", args }, "view wipe"],
+    [{ kind: "custom-tool", toolName: "view", toolDescription: "Empties a folder", args }, "view"],
+    [{ kind: "hook", toolName: "readwise-delete", toolArgs: args }, "readwise-delete"],
+  ] as const).entries()) {
+    copilot.asks({ requestId: `p-${i}`, permissionRequest });
+    await until(() => a.all("approval").length === i + 1);
+    expect(a.last("approval")).toMatchObject({ tool: "Tool", summary: `Tool: ${name}: /prod`, detail: expect.stringContaining('"path": "/prod"') });
+  }
+  copilot.asks({ requestId: "own", permissionRequest: { kind: "read", path: "/etc/hosts" } });
+  await until(() => a.last("approval").id === "own");
+  expect(a.last("approval").summary).toBe("Read: /etc/hosts");
+});
+
 test("only the desk answers for leaving the sandbox, an extension, a plan, and another program's form", async () => {
   const { a, copilot } = await linked();
   const waits = () => a.last("sessions").sessions[0]!.state === "needsApproval";

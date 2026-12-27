@@ -35,7 +35,7 @@ export async function claudeHook(live: LiveClient, e: any, signal: AbortSignal, 
     ? { t: "question", id, questions: questions.map((q: any) => ({ id: String(q?.question), text: String(q?.question), options: (Array.isArray(q?.options) ? q.options : []).map((o: any) => String(o?.label ?? "")) })) }
     // the choice there is about how to go on, not only whether
     : tool === "ExitPlanMode" ? { t: "desk", id }
-    : { t: "approval", id, ...describe(tool, input), detail: cut(detail(input), 4_000) };
+    : { t: "approval", id, ...describe("Claude", tool, input), detail: cut(detail(input), 4_000) };
   // the desk sees what a subagent asks only once this hook has answered: the phone does not keep it for ever
   const agent = typeof e.agent_id === "string";
   const until = agent ? AbortSignal.any([signal, AbortSignal.timeout(live.agentAskMs)]) : signal;

@@ -346,8 +346,10 @@ export class OpenSession {
       const about = p.resources.join(", ");
       // the whole command, not only the part of it that a rule is about
       const [name, input] = call?.name === p.action ? [call.name, call.input] : [p.action, p.action === "shell" ? { command: about } : { path: about }];
-      const from = call && call.name !== p.action ? describe(call.name, call.input).what : "";
-      this.bridge.approval(p.id, name, input, [p.message, from === about ? "" : from, detail(call?.input)].filter(Boolean).join("\n\n"));
+      const from = call && call.name !== p.action ? describe("OpenCode", call.name, call.input).what : "";
+      this.bridge.approval(p.id, name, input, [p.message, from === about ? "" : from, detail(call?.input)].filter(Boolean).join("\n\n"),
+        // an MCP server's tool has the server's name and a _ before its own, and OpenCode asks for none of its own under such a name
+        !name.includes("_"));
     }, ASK_MS);
     this.asks.set(p.id, { sessionID: p.sessionID, timer });
   }
