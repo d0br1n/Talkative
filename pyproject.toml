@@ -7,7 +7,7 @@ name = "talkative-bench"
 version = "0.1.0"
 description = "Benchmarks for choosing self-hosted speech engines for Talkative"
 readme = "README.md"
-license = "MIT"
+license = "GPL-3.0-only"
 requires-python = ">=3.11"
 # What the voice side runs with. The benchmarks need the `bench` group too, which a plain `uv sync` includes.
 dependencies = [

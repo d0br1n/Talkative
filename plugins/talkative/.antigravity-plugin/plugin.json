@@ -7,6 +7,6 @@
   "author": { "name": "d0br1n" },
   "homepage": "https://github.com/d0br1n/Talkative",
   "repository": "https://github.com/d0br1n/Talkative",
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "keywords": ["voice", "speech", "iphone", "agents"]
 }

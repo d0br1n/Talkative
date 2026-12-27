@@ -62,6 +62,9 @@ The targets assume Claude Sonnet at default effort, which is the model sidetone 
 **Acceptable accuracy** (my call): on the owner's own clips (milestone 8.1), every spoken command and the gate word "continue" must be recognised in at least 95% of clips, and word error rate on ordinary sentences must be at most 10%. If no CPU engine meets both the accuracy bar and the latency target, the project continues on the single-machine GPU shape while the split shape is revisited. The owner decides at that point.
 
 5.4 **Licences.**
+
+> **The licence has changed (2026-12-27).** Talkative's own licence is the GNU GPL, version 3, no longer MIT. So the rule for the iOS app no longer holds for Talkative's own code, and a speech engine under the GPL, version 3, no longer needs a process of its own.
+
 - Code taken from sidetone and Happy is MIT: keep their copyright notices.
 - Nothing GPL may be linked into the iOS app, because App Store terms conflict with GPL (VLC was pulled in 2011).
 - GPL speech engines (the current Piper, `piper1-gpl`) are acceptable only as separate server processes reached over HTTP or a pipe, never linked into the project's own code.

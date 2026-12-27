@@ -1,7 +1,7 @@
 ---
 name: talkative-setup
 description: Set up Talkative on this computer, so that the user can talk to their coding agents from an iPhone. Also repairs and updates it. Use when they want to install, set up, fix, update or remove Talkative.
-license: MIT
+license: GPL-3.0-only
 compatibility: Linux, macOS, or Windows inside WSL2. Needs a network connection and a shell on the user's own computer.
 ---
 

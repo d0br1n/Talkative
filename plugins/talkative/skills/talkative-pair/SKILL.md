@@ -1,7 +1,7 @@
 ---
 name: talkative-pair
 description: Pair an iPhone with Talkative on this computer, by QR code. Use when the user wants to pair, connect or add a phone, or to show the pairing code or QR code.
-license: MIT
+license: GPL-3.0-only
 ---
 
 # Pair an iPhone
