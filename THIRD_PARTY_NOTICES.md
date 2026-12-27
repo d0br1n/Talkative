@@ -19,7 +19,7 @@ What is in WebRTC and in RustLiveKitFFI was read from the debug symbols that Liv
 | G.711 and G.722 by Steve Underwood, in WebRTC | public domain | https://github.com/webrtc-sdk/webrtc/tree/7c1a802ab4e0d74f28ee997678346b3e753ef42a/modules/third_party |
 | libaom, in WebRTC | BSD-2-Clause, with the AOM Patent License 1.0 | https://aomedia.googlesource.com/aom |
 | vector by Peter Goldsborough, in libaom | MIT | https://aomedia.googlesource.com/aom |
-| libc++ and libc++abi, in WebRTC | Apache-2.0 WITH LLVM-exception | https://chromium.googlesource.com/external/github.com/llvm/llvm-project |
+| libc++, libc++abi and compiler-rt, in WebRTC | Apache-2.0 WITH LLVM-exception | https://chromium.googlesource.com/external/github.com/llvm/llvm-project |
 | libsrtp, in WebRTC | BSD-3-Clause | https://chromium.googlesource.com/chromium/deps/libsrtp |
 | libvpx, in WebRTC | BSD-3-Clause, with a patent grant | https://chromium.googlesource.com/webm/libvpx |
 | libyuv, in WebRTC | BSD-3-Clause, with a patent grant | https://chromium.googlesource.com/libyuv/libyuv |
@@ -288,6 +288,8 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+Two files, `strong_alias.h` and `types.h` of dcsctp, also say "Copyright 2019 The Chromium Authors. All rights reserved." and are under the same licence.
 
 Its PATENTS file:
 
@@ -618,9 +620,9 @@ Alliance for Open Media Patent License 1.0
 
 It contains vector, Copyright (c) 2016 Peter Goldsborough, under the MIT License.
 
-## libc++ and libc++abi (Apache License 2.0 with LLVM Exceptions)
+## libc++, libc++abi and compiler-rt (Apache License 2.0 with LLVM Exceptions)
 
-The text of the Apache License 2.0 is at the end. The rest of the licence file of libc++ follows; the one of libc++abi differs from it only in the name.
+The text of the Apache License 2.0 is at the end. The rest of the licence file of libc++ follows. The one of libc++abi differs from it only in the name, and the one of compiler-rt in the name and in its last copyright line, which says 2009-2015.
 
 ```text
 ---- LLVM Exceptions to the Apache 2.0 License ----
