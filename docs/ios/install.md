@@ -39,7 +39,10 @@ Whether a refresh leaves background audio working is not known until the device 
 
 ## 4. Start the voice side
 
-On the laptop or server that runs Talkative, with Tailscale up:
+If the plugin's setup skill has set up your computer, it runs already: go on with step 5. The skill is described in
+[docs/harnesses.md](../harnesses.md).
+
+Otherwise, in a checkout on the laptop or server that runs Talkative, with Tailscale up:
 
     bun src/main.ts voice
 
@@ -47,7 +50,7 @@ It prints `voice: ready. pairing code: ...` when it is ready. To read the code a
 
     bun src/main.ts code
 
-The setup skill of the plugin does all this for you: see [docs/harnesses.md](../harnesses.md). Setting up the voice side from a clean clone is in [deploy/README.md](../../deploy/README.md).
+Setting up the voice side from a clean clone is in [deploy/README.md](../../deploy/README.md).
 Both the phone and the voice side must be on the same tailnet, unless they meet at
 [a relay](../../deploy/README.md#a-relay-instead-of-tailscale).
 

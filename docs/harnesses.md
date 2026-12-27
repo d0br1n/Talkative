@@ -58,7 +58,8 @@ Good to know:
   phone waits until nobody has typed at the desk for two seconds. Words are refused while something is half typed there.
   Other requests than commands and files are announced and answered at the desk. A session is not linked with
   `sharedServer` set to attach or auto-start, with `agentViewOnStart`, or with options the script does not know.
-- `TALKATIVE_LIVE=off` before the command keeps a session out.
+- `TALKATIVE_LIVE=off` before the command keeps a session out. Not in Codex, where nothing of ours runs in the session:
+  start that one with `--no-daemon`.
 - `claude -p`, `codex exec` and the like, and subagents, are not in the list: nobody sits at them.
 
 ## Harnesses that can do the setup
