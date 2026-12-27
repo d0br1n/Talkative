@@ -424,6 +424,19 @@ test("something this agent side does not know costs only itself: the rest of the
   await until(() => b.last("sessions").sessions[0]?.state !== "working");
 });
 
+test("a refused first batch still names all that is open", async () => {
+  const { a, bridge } = await make();
+  bridge.began("t1");
+  for (const id of ["p1", "p2"]) bridge.approval(id, "Bash", { command: id });
+  await until(() => a.all("approval").length === 2);
+  (bridge as any).add({ t: "tool", turn: "t1", id: "c1", phase: "start", step: "paint", what: "x" });
+  // as after a request that failed: it tells the same agent side everything once more
+  const { boot } = bridge as any;
+  (bridge as any).known = false;
+  await until(() => (bridge as any).boot !== boot && (bridge as any).n > 0 && (bridge as any).out.length === 0);
+  expect(a.all("approvalDone")).toEqual([]);
+});
+
 test("an agent side that refuses the session itself is asked again after a pause, not at once", async () => {
   let posts = 0;
   const waits: number[] = [];

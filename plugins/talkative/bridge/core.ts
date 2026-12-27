@@ -66,9 +66,10 @@ export function titleOf(prompt: string): string {
 export const takenBack = (words: string): string =>
   `The user stopped this request: "${cut(words.split("\n\n[")[0]!, 500)}". Do not act on it and do not go on with that work, although it is still in the conversation. It counts again only if they ask for it once more after that.`;
 
-const YES = /^\W*(yes|true|yeah|yep|sure|ok|okay)\b/i;
+/** Not with a doubt behind it, as in "Okay, don't push it". */
+const YES = /^\W*(yes|true|yeah|yep|sure|ok|okay)\b(?!.*(\b(no|not|but|wait|hold|stop|don['’]?t)\b|\?))/is;
 const NO = /^\W*(no(?=\W*$|[,.;!]|\s+(thank|please|don))|nope\b|nah\b|false\b|don['’]?t\b(?!\s+(know|care|mind)))/i;
-const MORE_THAN_A_FIGURE = /\b(minus|half|point|hundred|thousand|[mb]illion)\b|\dk\b/i;
+const MORE_THAN_A_FIGURE = /\b(minus|negative|half|point|dozen|hundred|thousand|(m|b|tr)illion)\b|\dk\b/i;
 
 /**
  * What was said to a field of a form that takes a yes or no, or a number. When it is not plainly one, it stays as it was
@@ -372,7 +373,9 @@ export class Bridge {
     // it is older than this plugin, and does not know something in here. It says of which kind that is: half of the batch
     // each time, until there is only that one, and it is left out
     if (r.status === 400 && events.some((e) => r.text.startsWith(`${e.t}: `))) {
-      this.most = events.length > 1 ? Math.ceil(events.length / 2) : BATCH;
+      // the first one has to name all that is open, or the agent side takes the rest for over
+      const least = this.n === 0 ? Math.min(events.length - 1, 1 + this.asks.size + (this.background ? 1 : 0)) : 1;
+      this.most = events.length > 1 ? Math.max(least, Math.ceil(events.length / 2)) : BATCH;
       if (events.length === 1) this.out.shift();
       this.stale = true;
       return;

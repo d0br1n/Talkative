@@ -428,7 +428,7 @@ test("a yes is a yes in other words too, and so is a no", async () => {
 test("what is neither a yes nor a no, or no number, is not guessed: the owner is sent to the desk", async () => {
   const { a, copilot } = await linked();
   const told = () => a.all("notice").filter((n) => n.text.endsWith("needs something you can only give in its terminal.")).length;
-  for (const [i, [type, words]] of ([["boolean", "no idea"], ["boolean", "go ahead"], ["integer", "between 3 and 5"]] as const).entries()) {
+  for (const [i, [type, words]] of ([["boolean", "no idea"], ["boolean", "go ahead"], ["boolean", "Okay, don't push it"], ["integer", "between 3 and 5"]] as const).entries()) {
     copilot.emit("elicitation.requested", { requestId: `f-${i}`, message: "Shall I push it?", requestedSchema: { properties: { push: { type } } } });
     await until(() => a.all("question").length === i + 1);
     a.c.turn(`o-${i}`, words, "brief", ID, `f-${i}`);

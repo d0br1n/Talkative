@@ -263,9 +263,10 @@ test("a spoken answer becomes what the field takes", () => {
   expect(valueOf({ key: "k", type: "boolean" }, "Yes, do it")).toBe(true);
   expect(valueOf({ key: "k", type: "boolean" }, "no")).toBe(false);
   expect(valueOf({ key: "k", type: "boolean" }, "go ahead")).toBe("go ahead");
+  for (const said of ["Okay, don't push it.", "OK, hold on", "Yeah, no, don't do that", "Sure, but not yet", "Okay, wait a second", "yes?", "OK, stop"]) expect(valueOf({ key: "k", type: "boolean" }, said)).toBe(said);
   const number = (said: string) => valueOf({ key: "k", type: "number" }, said);
   expect(["about 42", "1,500 files", "-2.5"].map(number)).toEqual([42, 1_500, -2.5]);
-  for (const said of ["ten", "forty-two", "between 3 and 5", "3,5", "5 million", "minus 5"]) expect(number(said)).toBe(said);
+  for (const said of ["ten", "forty-two", "between 3 and 5", "3,5", "5 million", "minus 5", "negative 5", "10 trillion", "2 dozen"]) expect(number(said)).toBe(said);
 });
 
 test("one terminal at a time links a session, and another takes over from one that is gone", async () => {
