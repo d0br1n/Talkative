@@ -254,9 +254,11 @@ export class VoiceConversation {
       try {
         text = (await this.o.stt.transcribe(pcm16k)).trim();
       } catch (e) {
-        this.resume(barged);
+        if (this.taps === taps) this.resume(barged);
+        this.fail(`transcription failed: ${(e as Error).message}`);
         if (tryOut) this.tryOuts.answer(tryOut);
-        return this.fail(`transcription failed: ${(e as Error).message}`);
+        else this.announcements.now(LINES.notSent);
+        return;
       }
       const { reached } = this;
       try {

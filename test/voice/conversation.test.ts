@@ -955,6 +955,16 @@ describe("nothing the owner said is lost without a word", () => {
         expect(r.spoken()).not.toContain(LINES.notSent);
       });
     }
+    test(`${kind}: words that could not be transcribed are missed aloud`, async () => {
+      const r = await make();
+      const quiet = spyOn(console, "error").mockImplementation(() => {});
+      r.stt.transcribe = () => Promise.reject(new Error("speech worker exited (137)"));
+      await r.utter("");
+      quiet.mockRestore();
+      expect(r.spoken().at(-1)).toBe(LINES.notSent);
+      expect(r.phone.of("error")).toEqual([{ t: "error", text: "transcription failed: speech worker exited (137)" }]);
+      expect(r.agent.sent).toEqual([]);
+    });
     test(`${kind}: words still being spoken when Stop is tapped are sent`, async () => {
       const r = await make();
       r.stt.texts.push("Delete the old branches");
@@ -967,18 +977,23 @@ describe("nothing the owner said is lost without a word", () => {
     });
   }
 
-  test("a reply that Stop silenced stays silent, whatever the owner's sound was", async () => {
-    const r = await sessionRig({ list: [session("login", "Fix the login redirect")], focus: "login" });
-    r.speaker.auto = false;
-    r.said("Tell me a story");
-    r.agentSays({ t: "turnStart", turnId: "o-1", origin: "owner", session: "login" }, { t: "delta", turnId: "o-1", block: 0, text: "Once upon a time there was a fox. " });
-    await settle();
-    r.talk(600); // cuts the reply
-    r.pause(); // the transcription brings no words
-    r.conv.onPhone({ t: "command", name: "stop" });
-    r.speaker.auto = true;
-    await settle();
-    r.agentSays({ t: "delta", turnId: "o-1", block: 0, text: "It ran into the woods. " });
-    expect(await r.news()).not.toContain("It ran into the woods.");
-  });
+  for (const [what, transcribed] of Object.entries({ "no words": () => Promise.resolve(""), "a failure": () => Promise.reject(new Error("too slow")) })) {
+    test(`a reply that Stop silenced stays silent, when the owner's sound brings ${what}`, async () => {
+      const quiet = spyOn(console, "error").mockImplementation(() => {});
+      const r = await sessionRig({ list: [session("login", "Fix the login redirect")], focus: "login" });
+      r.speaker.auto = false;
+      r.said("Tell me a story");
+      r.agentSays({ t: "turnStart", turnId: "o-1", origin: "owner", session: "login" }, { t: "delta", turnId: "o-1", block: 0, text: "Once upon a time there was a fox. " });
+      await settle();
+      r.stt.transcribe = transcribed;
+      r.talk(600); // cuts the reply
+      r.pause();
+      r.conv.onPhone({ t: "command", name: "stop" });
+      r.speaker.auto = true;
+      await settle();
+      r.agentSays({ t: "delta", turnId: "o-1", block: 0, text: "It ran into the woods. " });
+      quiet.mockRestore();
+      expect(await r.news()).not.toContain("It ran into the woods.");
+    });
+  }
 });
