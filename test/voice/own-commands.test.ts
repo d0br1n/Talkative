@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentToVoice } from "../../src/shared/link.js";
+import type { AgentToVoice, SessionInfo } from "../../src/shared/link.js";
 import type { FromPhone, Phrase } from "../../src/shared/phone.js";
 import { MUTED } from "../../src/voice/conversation.js";
 import { LINES } from "../../src/voice/lines.js";
@@ -23,7 +23,7 @@ const TEXT = "Run the tests.\nIf they pass, push.";
 const SHIP = say("Ship it", TEXT, { heard: ["Chip it"] });
 const WORK: Phrase = { id: "work", phrase: "Work mode", heard: [], does: "new", project: "docs", harness: "Codex" };
 const FRESH: Phrase = { id: "fresh", phrase: "Start fresh", heard: [], does: "new" };
-const BACK: Phrase = { id: "back", phrase: "Back to the notes", heard: [], does: "switch", session: "notes", title: "Old title" };
+const BACK: Phrase = { id: "back", phrase: "Back to the notes", heard: [], does: "switch", session: "notes", title: "Write release notes" };
 const OWN = [SHIP, WORK, FRESH, BACK];
 
 let dir: string;
@@ -307,6 +307,31 @@ describe("telling the phone", () => {
     r.conv.onPhoneGone();
     r.agentSays({ t: "sessions", sessions: LIST, focus: "login", projects: [], harnesses: [] });
     expect(r.phone.of("phrases")).toHaveLength(2);
+  });
+  test("a command that switches to a session goes by its title of now, also once that session is gone", () => {
+    const r = alone();
+    const list = (...sessions: SessionInfo[]) => r.agentSays({ t: "sessions", sessions, focus: "login", projects: [], harnesses: [] });
+    list(...LIST);
+    hello(r);
+    r.phone.got = [];
+    list(LOGIN, { ...NOTES, title: " Notes for 0.8 " });
+    const now = [SHIP, WORK, FRESH, { ...BACK, title: "Notes for 0.8" }];
+    expect(r.phone.of("phrases")).toEqual([{ t: "phrases", own: now, builtIn: own.builtIn(true) }]);
+    list(LOGIN, { ...NOTES, title: "" });
+    list(LOGIN, { ...NOTES, title: "Notes for 0.8" });
+    list(LOGIN);
+    expect(r.phone.of("phrases")).toHaveLength(1);
+    expect(new Phrases(join(dir, "phrases.json")).own).toEqual(now);
+  });
+  test("a title that cannot be kept in the file is told all the same, and complained of once", () => {
+    const r = alone();
+    hello(r);
+    chmodSync(dir, 0o500);
+    const complaints = spyOn(console, "error").mockImplementation(() => {});
+    complaints.mockClear();
+    for (let i = 0; i < 3; i++) r.agentSays({ t: "sessions", sessions: [LOGIN, { ...NOTES, title: "Notes for 0.8" }], focus: "login", projects: [], harnesses: [] });
+    expect(r.phone.last("phrases")!.own).toContainEqual({ ...BACK, title: "Notes for 0.8" });
+    expect(complaints.mock.calls).toHaveLength(1);
   });
   test("the sessions of an agent side that says hello after the phone does", () => {
     const r = alone();

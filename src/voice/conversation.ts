@@ -601,6 +601,7 @@ export class VoiceConversation {
       case "sessions":
         if (m.waiting) this.stillWaiting(new Set(m.waiting));
         this.sessions.update(m);
+        if (this.o.phrases?.retitle(m.sessions) && this.toldSessions !== undefined) this.tellPhrases();
         this.tellBuiltIn();
         this.status();
         // a reply that waits for the owner's answer no longer holds the news back
