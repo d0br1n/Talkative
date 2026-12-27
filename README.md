@@ -141,7 +141,7 @@ of this repository, with [Bun](https://bun.sh) and [uv](https://docs.astral.sh/u
 
 Copyright (C) 2026 Talkative contributors
 
-From the release after 0.7.0 on, Talkative is free software under the [GNU GPL, version 3](LICENSE), without any
+From version 0.7.1 on, Talkative is free software under the [GNU GPL, version 3](LICENSE), without any
 warranty. Version 0.7.0 and older stay under the MIT licence.
 
 It adapts code from other projects, which [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists. The speech engine and

@@ -8,6 +8,7 @@ Found in the review of 2026-12-27 and left as they are, because they are rare, o
 - "Audio on", said while the phone is reconnecting and after reading aloud had been off, is lost. Saying it again works.
 - After `talkative unpair` on the computer over Tailscale, the phone stays in the old, empty room and says "Connecting". A line in the conversation says that it was unpaired.
 - Unmute during a phone call says "Listening" although nobody can be heard until the call ends.
+- A few seconds of reception in the middle of a long outage, at a station for example, can put the app to sleep until it is opened.
 - When a call ends with the phone locked and iOS does not give the sound back, the microphone stays off until the app is opened.
 
 ## The voice side
