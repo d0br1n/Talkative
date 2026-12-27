@@ -882,7 +882,7 @@ export class VoiceConversation {
 
   /** A line in the voice's own words, held like an unprompted reply. */
   private say(line: string): void {
-    if (!this.audio) return this.t3 ? this.show(line) : undefined;
+    if (!this.audio) return this.show(line);
     this.gate.say({ turnId: VOICE_TURN, index: this.lines++, text: line }, true);
   }
 

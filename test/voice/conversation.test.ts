@@ -886,3 +886,27 @@ describe("the owner changed what the agent side runs on", () => {
     expect(r.phone.last("settings")).toEqual({ t: "settings", verbosity: "normal", model: "opus", effort: "default" });
   });
 });
+
+describe("nothing the owner said is lost without a word", () => {
+  const down = (r: ReturnType<typeof rig>) => {
+    r.conv.onAgentConnection(false);
+    r.agent.up = false;
+  };
+
+  test("with reading aloud off, what was not sent is on the screen, also with a single Claude", async () => {
+    const r = rig();
+    r.conv.onPhone({ t: "audio", on: false });
+    down(r);
+    await settle();
+    r.phone.got = [];
+    for (const text of ["Run the tests", "Continue"]) {
+      r.conv.onPhone({ t: "said", text });
+      await settle();
+    }
+    expect(r.phone.got).toEqual([
+      { t: "heard", text: "Run the tests" }, { t: "narration", text: LINES.notConnected },
+      { t: "heard", text: "Continue" }, { t: "narration", text: LINES.nothingWaiting },
+    ]);
+    expect(r.spoken()).toEqual([]);
+  });
+});
