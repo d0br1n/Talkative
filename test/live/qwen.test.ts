@@ -542,6 +542,20 @@ test("the hooks answer this session only, and nobody without a link", () => {
   expect(hook("Stop", "7", {}, { TALKATIVE_QWEN: join(dir, "gone") })).toBe("");
 });
 
+test("a long prompt or reply does not hold Qwen Code up", () => {
+  const dir = scratch();
+  const long = "one more line of a log\n".repeat(13_000);
+  const took = (event: string, more: object) => {
+    const from = performance.now();
+    sh([join(PLUGIN, "qwen", "hook.sh"), event, String(OURS)], { TALKATIVE_QWEN: dir, LC_ALL: "C.UTF-8" }, JSON.stringify({ session_id: "7", hook_event_name: event, ...more }));
+    return performance.now() - from;
+  };
+  expect(took("UserPromptSubmit", { prompt: long })).toBeLessThan(2_000);
+  expect(took("Stop", { last_assistant_message: long })).toBeLessThan(2_000);
+  expect(took("PostToolUse", { tool_name: "read_file", tool_input: {}, tool_response: { llmContent: long }, tool_call_id: "c", duration_ms: 1 })).toBeLessThan(2_000);
+  expect(readFileSync(join(dir, "hooks.jsonl"), "utf8").length).toBeGreaterThan(long.length);
+}, 60_000);
+
 /** A `qwen` that says how it was started, in a terminal. */
 async function started(args: string[], o: { env?: Record<string, string>; bun?: boolean; tty?: boolean } = {}) {
   const home = scratch();

@@ -15,13 +15,18 @@ id=${id%%'"'*}
 own=
 { read -r own <"$dir/own-$id"; } 2>/dev/null
 [ -n "$from" ] && [ "$own" = "$from" ] && mine=1 || mine=
-# a subagent's step says whose it is, before anything that comes from a tool
-agent=${in%%'"tool_'*}
-case $agent in
-  *'"agent_id":"'*)
-    agent=${agent#*'"agent_id":"'}
-    agent=${agent%%'"'*} ;;
-  *) agent= ;;
+# a subagent's step says whose it is, before anything that comes from a tool. Only a step is looked at: in a long event
+# without a tool, bash would look for a minute
+agent=
+case $event in
+  PreToolUse | PostToolBatch)
+    agent=${in%%'"tool_'*}
+    case $agent in
+      *'"agent_id":"'*)
+        agent=${agent#*'"agent_id":"'}
+        agent=${agent%%'"'*} ;;
+      *) agent= ;;
+    esac ;;
 esac
 
 tell() { printf '{"from":%s,"h":%s}\n' "${from:-0}" "$1" >>"$dir/hooks.jsonl"; }
