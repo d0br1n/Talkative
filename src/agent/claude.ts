@@ -1,4 +1,5 @@
 // Portions adapted from crsmithdev/sidetone, Copyright (c) 2026 Chris Smith, MIT License.
+import { existsSync } from "node:fs";
 import type { Effort } from "../shared/link";
 import { SPOKEN_STYLE } from "./prompt";
 
@@ -52,6 +53,8 @@ async function* jsonLines(stream: ReadableStream<Uint8Array>): AsyncGenerator<an
 
 /** Spawn an arbitrary command as a stream-json process (the seam tests use to run the fake). */
 export function spawnCommand(cmd: string[], cwd: string, env?: Record<string, string>): ClaudeProcess {
+  // Bun's own error would name the program, as if that were missing
+  if (!existsSync(cwd)) throw new Error(`the project folder ${cwd} is not there`);
   const proc = Bun.spawn(cmd, { cwd, ...(env ? { env: { ...process.env, ...env } } : {}), stdin: "pipe", stdout: "pipe", stderr: "pipe" });
   let tail = "";
   void (async () => {

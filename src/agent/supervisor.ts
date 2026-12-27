@@ -70,11 +70,11 @@ export class Supervisor {
       let p: ClaudeProcess;
       try {
         p = this.start();
-      } catch {
+      } catch (e) {
         // could not even spawn: treat as an instant crash
         this.failures++;
         const d = this.backoffMs(this.failures);
-        this.onCrash(127, "failed to spawn", d);
+        this.onCrash(127, `failed to spawn: ${(e as Error).message}`, d);
         await this.sleep(d);
         continue;
       }
