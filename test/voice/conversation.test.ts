@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { encodePhone } from "../../src/shared/phone.js";
 import { SETTINGS_NOT_SENT } from "../../src/voice/conversation.js";
 import { LINES } from "../../src/voice/lines.js";
 import { Mouth } from "../../src/voice/mouth.js";
@@ -119,6 +120,30 @@ describe("2. agent deltas", () => {
     expect(r.spoken()).toEqual(["I will look at the logs now."]);
     expect(r.phone.of("blockStart")).toEqual([{ t: "blockStart", turnId: "o-1", block: 0 }]);
     expect(r.phone.of("blockEnd")).toEqual([{ t: "blockEnd", turnId: "o-1", block: 0 }]);
+  });
+});
+
+describe("a text too long for one message to the phone", () => {
+  // control characters and quotes grow in JSON; one emoji lies across the first cut
+  const LONG = `${"x".repeat(8_999)}\u{1F600}${"\u0001".repeat(9_000)}${'"'.repeat(3_000)}`;
+  const whole = (r: ReturnType<typeof rig>, turnId: string) => {
+    const deltas = r.phone.of("delta").filter((d) => d.turnId === turnId);
+    for (const d of deltas) {
+      expect(() => encodePhone(d)).not.toThrow();
+      expect(d.text.isWellFormed()).toBe(true);
+    }
+    return deltas.map((d) => d.text).join("");
+  };
+
+  test("a reply arrives in pieces, whole", () => {
+    const r = rig();
+    r.agentSays({ t: "turnStart", turnId: "o-1", origin: "owner" }, { t: "delta", turnId: "o-1", block: 0, text: LONG });
+    expect(whole(r, "o-1") === LONG).toBe(true);
+  });
+  test("a question too", async () => {
+    const r = await sessionRig({ list: [session("login", "Fix the login redirect")], focus: "login" });
+    r.agentSays({ t: "question", id: "q1", session: "login", text: LONG, options: [] });
+    expect(whole(r, "question-1") === LONG).toBe(true);
   });
 });
 

@@ -93,6 +93,17 @@ export const MUTED = "Muted before the end of your turn, so your last words were
 const VOICE_TURN = "voice";
 const isReply = (turnId: string) => !turnId.startsWith(VOICE_TURN) && !turnId.startsWith("question-");
 
+/** One message to the phone may be 60,000 bytes, and a character can take six of them. */
+const PIECE = 9_000;
+function* pieces(text: string): Generator<string> {
+  for (let at = 0, end: number; at < text.length; at = end) {
+    end = at + PIECE;
+    // not between the two halves of an emoji
+    if (/[\uD800-\uDBFF]/.test(text[end - 1] ?? "")) end--;
+    yield text.slice(at, end);
+  }
+}
+
 const approvalKey = (id: string) => `approval ${id}`;
 const questionKey = (id: string) => `question ${id}`;
 
@@ -523,7 +534,7 @@ export class VoiceConversation {
         this.o.phone.send({ t: "blockStart", turnId: m.turnId, block: m.block });
         return;
       case "delta": {
-        this.o.phone.send({ t: "delta", turnId: m.turnId, block: m.block, text: m.text });
+        for (const text of pieces(m.text)) this.o.phone.send({ t: "delta", turnId: m.turnId, block: m.block, text });
         const turn = this.turn(m.turnId);
         this.speakUnits(m.turnId, turn, turn.collector.push(m.text));
         return;
@@ -846,7 +857,7 @@ export class VoiceConversation {
   private aside(turnId: string, text: string): Turn {
     const turn = this.newTurn("agent");
     this.o.phone.send({ t: "blockStart", turnId, block: 0 });
-    this.o.phone.send({ t: "delta", turnId, block: 0, text });
+    for (const piece of pieces(text)) this.o.phone.send({ t: "delta", turnId, block: 0, text: piece });
     this.o.phone.send({ t: "blockEnd", turnId, block: 0 });
     this.speakUnits(turnId, turn, [...turn.collector.push(text), ...turn.collector.flush()]);
     return turn;
