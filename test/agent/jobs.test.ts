@@ -44,6 +44,8 @@ describe("JobTracker", () => {
     expect((a as any).label).toBe("y".repeat(80));
     const [b] = t.observe({ type: "system", subtype: "task_started", task_id: "z" });
     expect((b as any).label).toBe("background job");
+    const [c] = t.observe({ type: "system", subtype: "task_started", task_id: "w", description: `${"y".repeat(79)}\u{1F389}` });
+    expect((c as any).label).toBe("y".repeat(79));
   });
 
   test("unknown or nested notifications emit nothing; nested starts ignored", () => {

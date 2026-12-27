@@ -6,6 +6,8 @@
 //   from T3: {_tag:"Chunk", requestId, values}  {_tag:"Exit", requestId, exit}  {_tag:"Pong"}  {_tag:"Defect", defect}
 // A stream sends its next chunk only after the last one was acknowledged.
 
+import { oneLine } from "./transcript";
+
 /** T3 Code answered a request with a failure. */
 export class RpcError extends Error {}
 /** The socket closed, or T3 Code did not answer in time: whether the request ran is unknown. */
@@ -175,4 +177,4 @@ function failure(exit: any): string {
 }
 
 const line = (v: unknown): string =>
-  typeof v === "string" && v.trim() ? v.replace(/\s+/g, " ").trim().slice(0, 300) : "T3 Code refused the request";
+  typeof v === "string" && v.trim() ? oneLine(v, 300) : "T3 Code refused the request";

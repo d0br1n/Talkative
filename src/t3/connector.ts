@@ -1,3 +1,4 @@
+import { fit } from "../../plugins/talkative/bridge/core";
 import { plainChoice } from "../shared/choice";
 import type { AgentToVoice, Effort, Mode, ModeChoice, SessionInfo, Verbosity } from "../shared/link";
 import type { AgentHost } from "../agent/link-client";
@@ -890,9 +891,10 @@ export class Connector implements AgentHost {
   private approve(id: string, t: T3Thread, kind: string, raw: any): void {
     const what = [raw.prompt, raw.reason].filter((x) => typeof x === "string" && x);
     const tool = KIND[kind] ?? "Tool";
+    const card = fit(what[0] ?? "", what[1]);
     const msg: Approval = {
       t: "approval", id, tool, summary: oneLine(`${tool}: ${what[0] ?? raw.appName ?? "see T3 Code"}`),
-      detail: cut(what.join("\n\n"), DETAIL_CAP), session: oneLine(t.title || "Untitled", TITLE_CAP), waits: true,
+      detail: [card.what, card.detail].filter(Boolean).join("\n\n"), session: oneLine(t.title || "Untitled", TITLE_CAP), waits: true,
     };
     this.approvals.set(id, { threadId: t.id, msg });
     this.o.emit(msg);

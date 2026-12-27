@@ -629,6 +629,15 @@ describe("final review fixes", () => {
     expect(r.spoken()).toEqual([LINES.restarting, LINES.cantStart, LINES.back]);
   });
 
+  test("a failure that ends several messages is said once", async () => {
+    const r = rig();
+    for (const text of ["hi", "and more"]) r.conv.onPhone({ t: "said", text });
+    r.agentSays({ t: "turnStart", turnId: "o-1", origin: "owner" }, { t: "turnEnd", turnId: "o-1", ok: false, error: "overloaded" }, { t: "turnEnd", turnId: "o-2", ok: false });
+    await settle();
+    expect(r.spoken()).toEqual([LINES.turnFailed]);
+    expect(r.phone.last("status")).toMatchObject({ thinking: false });
+  });
+
   test("a failed turn that spoke nothing says so and the phone gets the error", async () => {
     const r = rig();
     r.conv.onPhone({ t: "said", text: "hi" });

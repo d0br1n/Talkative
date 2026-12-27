@@ -1,13 +1,13 @@
 // Portions adapted from crsmithdev/sidetone, Copyright (c) 2026 Chris Smith, MIT License.
 import type { AgentToVoice, Effort, Verbosity } from "../shared/link";
-import { cut, oneLine } from "../t3/transcript";
+import { fit } from "../../plugins/talkative/bridge/core";
+import { oneLine } from "../t3/transcript";
 import { claudeArgs, type ClaudeProcess, type Spawn } from "./claude";
 import type { AgentHost } from "./link-client";
 import { JobTracker } from "./jobs";
 import { DENIED_BY_OWNER, DENIED_BY_TIMEOUT, withVerbosity } from "./prompt";
 import { Supervisor } from "./supervisor";
 
-const DETAIL_CAP = 4000;
 
 type Pending = { msg: Extract<AgentToVoice, { t: "approval" }>; input: Record<string, unknown>; deadline: number };
 type AgentState = Extract<AgentToVoice, { t: "agent" }>;
@@ -64,6 +64,8 @@ export class Coordinator implements AgentHost {
   private unstreamed = "";
   /** an assistant message of the open turn was claude's synthetic error */
   private failed = false;
+  /** the owner stopped the open turn */
+  private stopped = false;
 
   private pending = new Map<string, Pending>();
   private readonly jobs = new JobTracker();
@@ -142,6 +144,7 @@ export class Coordinator implements AgentHost {
   }
 
   interrupt(): void {
+    this.stopped = this.openTurn !== null;
     // Shape from sidetone session.ts: no request_id.
     this.cur?.write({ type: "control_request", request: { subtype: "interrupt" } });
   }
@@ -268,6 +271,7 @@ export class Coordinator implements AgentHost {
     this.streamed = false;
     this.unstreamed = "";
     this.failed = false;
+    this.stopped = false;
     this.emit({ t: "turnStart", turnId, origin });
   }
 
@@ -311,7 +315,9 @@ export class Coordinator implements AgentHost {
         if (turnId === undefined) return;
         const ok = ev.is_error !== true && !(this.failed && turnId === this.openTurn);
         const why = (typeof ev.result === "string" && ev.result) || (turnId === this.openTurn && this.unstreamed) || String(ev.subtype ?? "error");
-        this.emit({ t: "turnEnd", turnId, ok, ...(!ok ? { error: oneLine(why, 300) } : {}) });
+        // the owner's stop is no failure to tell them of
+        const byOwner = this.stopped && why === "error_during_execution";
+        this.emit({ t: "turnEnd", turnId, ok, ...(!ok && !byOwner ? { error: oneLine(why, 300) } : {}) });
         this.openTurn = null;
         this.open.clear();
         // Claude may take several waiting messages into one turn: they get no result of their own
@@ -395,7 +401,7 @@ export class Coordinator implements AgentHost {
       id,
       tool,
       summary: summarize(tool, input),
-      detail: cut(JSON.stringify(input, null, 2), DETAIL_CAP),
+      detail: fit("", JSON.stringify(input, null, 2)).detail!,
     };
     this.pending.set(id, { msg, input, deadline: this.now() + this.approvalTimeoutMs });
     this.emit(msg);

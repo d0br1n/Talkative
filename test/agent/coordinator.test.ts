@@ -137,6 +137,20 @@ describe("turns", () => {
       expect(x.told()).toEqual(["start agent-1", "agent-1: The job is done.", "end agent-1", "end o-1"]);
     });
 
+    test("what the owner stopped ends without an error; a failure of its own has one", async () => {
+      const x = working();
+      x.c.turn("o-1", "go", "brief");
+      x.replies("I begin.");
+      x.c.interrupt();
+      x.result({ subtype: "error_during_execution", is_error: true, result: undefined });
+      x.c.turn("o-2", "go", "brief");
+      x.result({ subtype: "error_during_execution", is_error: true, result: undefined });
+      await until(() => has(x.out, { t: "turnEnd", turnId: "o-2" }));
+      expect(x.out.filter((m) => m.t === "turnEnd")).toEqual([
+        { t: "turnEnd", turnId: "o-1", ok: false }, { t: "turnEnd", turnId: "o-2", ok: false, error: "error_during_execution" },
+      ]);
+    });
+
     test("a Claude that does not name the words it answered is taken to answer one at a time", async () => {
       const x = working();
       x.c.turn("o-1", "go", "brief");
@@ -305,13 +319,15 @@ describe("approvals", () => {
     live.push(c);
     c.start();
     // the two places where it is cut
-    for (const [id, n] of [["summary", 112], ["detail", 3983]] as const) {
+    for (const [id, n] of [["summary", 112], ["detail", 3931]] as const) {
       claude.says({ type: "control_request", request_id: id, request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: `${"a".repeat(n)}\u{1F389} and more, ${"b".repeat(5000)}` } } });
     }
     await until(() => has(out, { t: "approval", id: "detail" }));
     const asked = out.filter((m) => m.t === "approval");
     expect(asked[0]!.summary).toBe(`Bash: ${"a".repeat(112)}…`);
-    expect(asked[1]!.detail).toBe(`{\n  "command": "${"a".repeat(3983)}`);
+    // what does not fit is never left out without a word
+    expect(asked[1]!.detail).toStartWith("Too long for this card: some of it is left out.\n\n{\n");
+    expect([asked[1]!.detail.isWellFormed(), asked[1]!.detail.length <= 4000]).toEqual([true, true]);
   });
 
   test("allow answers with the original input", async () => {

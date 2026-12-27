@@ -590,8 +590,9 @@ export class VoiceConversation {
           if (m.refused) this.announcements.now(LINES.notSent);
           // a session's run can fail long after its first words
           else if (this.sessions.on) this.sessions.speaks(turn?.session) && this.announcements.now(failedLine(m.error));
-          // a failure is never silent: unless the owner cut it, or it said something already
-          else if (!turn?.silenced && !turn?.sentences && this.sessions.speaks(turn?.session)) this.say(LINES.turnFailed);
+          // a failure is never silent: unless the owner cut it, or it said something already. Without an error it
+          // ended with another one, which has told it, or by the owner's stop
+          else if (m.error && !turn?.silenced && !turn?.sentences && this.sessions.speaks(turn?.session)) this.say(LINES.turnFailed);
         }
         this.status();
         this.announcements.release();
@@ -853,8 +854,8 @@ export class VoiceConversation {
     this.announcements.putBack();
     this.tryOuts.forget();
     this.toldSessions = undefined;
+    this.sessions.left(); // first: nobody hears what is asked again
     this.unhear();
-    this.sessions.left();
   }
 
   private now(): number {

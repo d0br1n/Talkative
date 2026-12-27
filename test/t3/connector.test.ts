@@ -1145,6 +1145,8 @@ test("a text cut for the phone never ends in half an emoji", async () => {
   await until(() => x.all("approval").length > 0);
   const { summary, detail } = x.last("approval");
   expect([summary.isWellFormed(), detail.isWellFormed()]).toEqual([true, true]);
+  expect(detail).toContain("Too long for this card: some of it is left out.");
+  expect(detail.length).toBeLessThanOrEqual(4000);
 });
 
 const RUN = { id: "r1", status: "running" };
