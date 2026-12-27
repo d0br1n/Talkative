@@ -43,6 +43,8 @@ export interface VoiceConversationOptions {
   agent: AgentPort;
   phone: PhonePort;
   verbosity?: Verbosity;
+  /** Keep the one the owner chose for the next start. */
+  saveVerbosity?: (v: Verbosity) => void;
   ear?: Partial<EarSettings>;
   /** Epoch-ms clock for approval deadlines. */
   now?: () => number;
@@ -367,13 +369,13 @@ export class VoiceConversation {
       if (change.model !== undefined) this.model = change.model;
       if (change.effort !== undefined) this.effort = change.effort;
     }
-    if (m.verbosity !== undefined) this.verbosity = m.verbosity;
+    if (m.verbosity !== undefined) this.setVerbosity(m.verbosity);
     this.sendSettings();
   }
 
   /** They act on the focused session, or not at all: the agent's next state says which. No restart follows. */
   private sessionSettings({ verbosity, model, effort, mode }: Extract<FromPhone, { t: "settings" }>): void {
-    if (verbosity !== undefined) this.verbosity = verbosity;
+    if (verbosity !== undefined) this.setVerbosity(verbosity);
     if (model !== undefined || effort !== undefined || mode !== undefined) {
       const m: VoiceToAgent = {
         t: "settings", ...(model !== undefined && { model }), ...(effort !== undefined && { effort }), ...(mode !== undefined && { mode }),
@@ -383,6 +385,16 @@ export class VoiceConversation {
       if (!this.linkUp || !this.o.agent.send(m)) this.o.phone.send({ t: "error", text: mode === "ask" ? ASK_NOT_SENT : SETTINGS_NOT_SENT });
     }
     this.sendSettings();
+  }
+
+  private setVerbosity(v: Verbosity): void {
+    if (v === this.verbosity) return;
+    this.verbosity = v;
+    try {
+      this.o.saveVerbosity?.(v);
+    } catch (e) {
+      console.error(`voice: the reply length couldn't be saved: ${(e as Error).message}`);
+    }
   }
 
   /** The choice to be asked that the last link may have lost goes out once on this one, before any words. */

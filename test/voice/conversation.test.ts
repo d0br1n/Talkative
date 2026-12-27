@@ -718,6 +718,24 @@ describe("9. phone settings and commands", () => {
     expect(r.phone.last("settings")?.verbosity).toBe("brief");
   });
 
+  test("a verbosity is saved when it changes; one that cannot be saved still counts", () => {
+    for (const backend of ["claude", "t3"] as const) {
+      const saved: string[] = [];
+      const r = rig({ saveVerbosity: (v) => {
+        saved.push(v);
+        if (v === "full") throw new Error("disk full");
+      } });
+      const errs = spyOn(console, "error").mockImplementation(() => {});
+      r.agentSays({ t: "agent", state: "ready", backend });
+      for (const verbosity of ["normal", "brief", "brief", "full"] as const) r.conv.onPhone({ t: "settings", verbosity });
+      const logged = errs.mock.calls.map((c) => c.join(" "));
+      errs.mockRestore();
+      expect(saved).toEqual(["brief", "full"]);
+      expect(r.phone.last("settings")?.verbosity).toBe("full");
+      expect(logged).toEqual(["voice: the reply length couldn't be saved: disk full"]);
+    }
+  });
+
   test("a model change goes to the agent and its restart is not announced", async () => {
     const r = rig();
     r.conv.onPhone({ t: "settings", model: "opus" });

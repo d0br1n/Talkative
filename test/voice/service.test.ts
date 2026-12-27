@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { codePath, initConfig, loadConfig, type Config } from "../../src/config";
 import { modelsFolder } from "../../src/setup/parts";
+import type { FromPhone } from "../../src/shared/phone";
 import { Room } from "../../src/voice/room";
 import { EXIT_ROOM_LOST, runVoice } from "../../src/voice/service";
 
@@ -52,15 +53,17 @@ async function ready() {
     if (lines.some((l) => l.startsWith("voice: ready"))) up();
   };
   let lost = () => {};
+  let phone: (m: FromPhone) => void = () => {};
   mocks.push(
     spyOn(console, "log").mockImplementation(log), spyOn(console, "error").mockImplementation(log),
     spyOn(Room.prototype, "join").mockResolvedValue(undefined),
     spyOn(Room.prototype, "onLost").mockImplementation((cb) => void (lost = cb)),
+    spyOn(Room.prototype, "onPhone").mockImplementation((cb) => void (phone = cb)),
   );
   const run = runVoice(c, () => null);
   await Promise.race([isUp, run]);
   return {
-    lines,
+    lines, phone: (m: FromPhone) => phone(m),
     end: async () => {
       lost();
       expect(await run).toBe(EXIT_ROOM_LOST);
@@ -75,4 +78,11 @@ test("the pairing code is not in the log: whoever has it can listen and speak he
   await v.end();
   expect(v.lines.join("\n")).not.toContain(code);
   expect(v.lines).toContain("voice: ready. `talkative pair` shows the code for the iPhone");
+});
+
+test("the reply length chosen on the phone is still there after a restart", async () => {
+  const v = await ready();
+  v.phone({ t: "settings", verbosity: "brief" });
+  await v.end();
+  expect(loadConfig().voice.verbosity).toBe("brief");
 });
