@@ -10,12 +10,14 @@ import TalkativeCore
 final class RoomController {
     var onConnection: @MainActor (Connection) -> Void = { _ in }
     var onMessage: @MainActor (ToPhone) -> Void = { _ in }
-    /// A message that could not be sent because the room is not connected.
+    /// A message that could not be sent because the room is not connected, or nobody is there to get it.
     var onUnsent: @MainActor (FromPhone) -> Void = { _ in }
     /// Publishing the microphone failed (e.g. no permission): the mic is off.
     var onMicFailed: @MainActor () -> Void = {}
     /// A voice side joined the room this phone is in; called before it is greeted.
     var onVoiceJoined: @MainActor () -> Void = {}
+    /// No voice side is in the room. Not by a relay: that is `connected` only with the computer.
+    var onVoiceLeft: @MainActor () -> Void = {}
     /// The `mic` and `audio` messages that follow `hello` on every connect, the phone's or a voice's.
     var greeting: @MainActor () -> [FromPhone] = { [] }
     var onMicLevels: @MainActor ([Double], Double) -> Void = { _, _ in }
@@ -91,6 +93,7 @@ final class RoomController {
         onUnsent = { _ in }
         onMicFailed = {}
         onVoiceJoined = {}
+        onVoiceLeft = {}
         stop(.left, keepAudio: true)
     }
 
@@ -116,10 +119,9 @@ final class RoomController {
     /// Sends on the reliable channel, in order. `mic` also turns the local microphone on or off.
     func send(_ m: FromPhone) {
         if case .mic(let on) = m { setMicrophone(on) }
-        if !transmit(m) {
-            log.add(.info, "not sent while \(connection): \(RoomController.kind(m))")
-            onUnsent(m)
-        }
+        if hasListener || RoomController.isGreeting(m), transmit(m) { return }
+        log.add(.info, "not sent while \(connection): \(RoomController.kind(m))")
+        onUnsent(m)
     }
 
     // MARK: - Joining
@@ -188,6 +190,7 @@ final class RoomController {
         relay?.joined()
         // by a relay the computer may have been there before the microphone was
         if connection == .connected, relay == nil || !greeted { greet() }
+        lookForVoice()
     }
 
     /// By a relay nothing is said before the computer is there, and all of it again when it is there anew.
@@ -278,9 +281,30 @@ final class RoomController {
         var out: [FromPhone] = [.hello(protocol: phoneProtocolVersion)]
         if !isTrial {
             out += greeting()
-            out += log.drain(atMost: RoomController.drainLines)
+            if hasListener { out += log.drain(atMost: RoomController.drainLines) }
         }
         for m in out { _ = transmit(m) }
+    }
+
+    /// Somebody gets what is sent. LiveKit fills the list of the others on its own time after a join, and tells nobody.
+    private var hasListener: Bool {
+        relay != nil || room?.remoteParticipants.keys.contains { $0.stringValue.hasPrefix("voice-") } ?? false
+    }
+
+    /// What the greeting says as well. It goes out also when nobody seems to be there: if the list was only late, the
+    /// answer to it is what shows that the voice is there.
+    private static func isGreeting(_ m: FromPhone) -> Bool {
+        switch m {
+        case .hello, .mic, .audio: return true
+        default: return false
+        }
+    }
+
+    /// While LiveKit connects anew it reports everybody as gone; `joined()` looks again after that.
+    private func lookForVoice() {
+        guard !hasListener, room?.connectionState == .connected else { return }
+        log.add(.info, "no voice in the room")
+        onVoiceLeft()
     }
 
     /// Queues `m` behind earlier sends so the voice side sees them in order.
@@ -387,6 +411,7 @@ final class RoomController {
     fileprivate func participantLeft(_ r: Room, identity: String?) {
         guard r === room else { return }
         relay?.left(identity)
+        lookForVoice()
     }
 
     fileprivate func trackAppeared(_ r: Room) {
@@ -476,6 +501,7 @@ final class RoomController {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: RoomController.drainInterval)
                 guard !Task.isCancelled, let self, self.connection == .connected else { return }
+                guard self.hasListener else { continue }
                 for m in self.log.drain(atMost: RoomController.drainLines) { _ = self.transmit(m) }
             }
         }

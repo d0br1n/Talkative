@@ -251,6 +251,14 @@ final class ConversationStoreTests: XCTestCase {
         XCTAssertFalse(run([.sent(.audio(on: false)), .connection(.connecting), .connection(.connected), reading(true)]).audio, "before the first join")
     }
 
+    func testReadingAloudStaysOffWhenANewVoiceSpeaksBeforeItIsAnnounced() {
+        let off = run([.connection(.connected), reading(true), settings, .sent(.audio(on: false)), reading(false)])
+        let left: [[StoreAction]] = [[.voiceLeft], [.voiceLeft, .connection(.reconnecting), .connection(.connected), .voiceLeft]]
+        for away in left {
+            XCTAssertFalse(run(away + [reading(true), .voiceJoined, reading(true)], from: off).audio)
+        }
+    }
+
     func testAnAppThatWasStartedAnewTakesWhatTheVoiceHas() {
         XCTAssertFalse(run([.connection(.connecting), .connection(.connected), reading(false)]).audio)
     }
@@ -436,6 +444,23 @@ final class ConversationStoreTests: XCTestCase {
     func testANewVoiceMayNotHaveTheDecision() {
         let s = run([rx(waiting()), rx(approval()), .sent(.decide(id: "w1", allow: true)), .voiceJoined])
         XCTAssertEqual(s.approvals.map(\.answer), [nil, nil])
+    }
+
+    func testAVoiceThatLeftIsWaitedForAndItsAnswerIsEnough() {
+        let there = run([.connection(.connected), rx(waiting()), rx(.status(agent: .ready, thinking: true, jobs: 2, audio: true)), list("a"), settings,
+                         .sent(.decide(id: "w1", allow: true)), .sent(.settings(verbosity: .full, model: nil, effort: nil))])
+        XCTAssertEqual(StatusLine(there, speaking: false).title, "Waiting for you")
+        let s = run([.voiceLeft], from: there)
+        XCTAssertEqual(s.connection, .connected)
+        let line = StatusLine(s, speaking: false)
+        XCTAssertEqual(line.title, "Connecting"); XCTAssertNil(line.detail)
+        XCTAssertFalse(s.busy); XCTAssertTrue(s.wish.isEmpty)
+        XCTAssertEqual(s.approvals.map(\.answer), [nil], "it may have taken the answer with it")
+        XCTAssertEqual(s.sessions, there.sessions); XCTAssertEqual(s.entries, there.entries)
+        // it was there all along, and nobody announces it: LiveKit was only late to say so
+        let back = run(replay([waiting()], list("a")), from: s)
+        XCTAssertEqual(StatusLine(back, speaking: false).title, "Waiting for you")
+        XCTAssertEqual(back.settings, there.settings); XCTAssertEqual(back.approvals.count, 1)
     }
 
     func testAWaitingApprovalNeverTimesOut() {

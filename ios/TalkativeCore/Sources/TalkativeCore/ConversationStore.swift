@@ -279,6 +279,8 @@ public enum StoreAction {
     case connection(Connection)
     /// A voice side joined the room the phone is in: it may have restarted, and then it sends only what it knows.
     case voiceJoined
+    /// No voice side is in the room the phone is in.
+    case voiceLeft
     case sent(FromPhone)
     /// A message the phone could not send (not connected, or the send failed).
     case unsent(FromPhone)
@@ -320,6 +322,13 @@ public func reduce(_ state: inout ConversationState, _ action: StoreAction) {
         state.wish = SettingsWish()
         joined(&state)
         parted(&state)
+    case .voiceLeft:
+        unanswer(&state)
+        state.wish = SettingsWish()
+        parted(&state)
+        state.agent = .down; state.thinking = false; state.jobs = 0
+        // as before its first word: the status line then says that it is waited for
+        state.settings = nil
     case .sent(let m):
         switch m {
         case .decide(let id, let allow):

@@ -377,6 +377,7 @@ final class AppModel: ObservableObject {
     private func wire() {
         room.onConnection = { [weak self] c in self?.connectionChanged(c) }
         room.onVoiceJoined = { [weak self] in self?.dispatch(.voiceJoined) }
+        room.onVoiceLeft = { [weak self] in self?.dispatch(.voiceLeft) }
         room.onMessage = { [weak self] m in self?.received(m) }
         room.onUnsent = { [weak self] m in self?.dispatch(.unsent(m)) }
         room.onMicFailed = { [weak self] in
