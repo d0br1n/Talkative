@@ -345,6 +345,7 @@ export class Bridge {
     this.hubInfo = { url: hub.url, token: hub.token };
     this.boot = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     this.n = 0;
+    this.most = BATCH;
     this.after = 0;
     // what is open comes early: the agent side takes for over what the first batch does not mention
     const open = [...(this.background ? [this.background] : []), ...this.asks.values()];
@@ -355,16 +356,25 @@ export class Bridge {
   }
 
   private posting: Promise<void> | null = null;
+  /** how many events go into the next batch */
+  private most = BATCH;
 
   private async post(timeoutMs: number): Promise<void> {
     let [count, letters] = [0, 0];
-    while (count < Math.min(BATCH, this.out.length) && letters < BATCH_LETTERS) letters += JSON.stringify(this.out[count++]).length;
+    while (count < Math.min(this.most, this.out.length) && letters < BATCH_LETTERS) letters += JSON.stringify(this.out[count++]).length;
     const events = this.out.slice(0, count);
     this.stale = false;
     const r = await this.call("POST", "/v1/up", timeoutMs, JSON.stringify({ v: VERSION, boot: this.boot, n: this.n + 1, session: this.o.session(), events }));
     if (r.status === 410) return this.sleep();
-    // a batch it cannot read would be refused for ever
-    if (r.status !== 200 && r.status !== 400) throw new Error(`answered ${r.status}`);
+    // it is older than this plugin, and does not know something in here. It says of which kind that is: half of the batch
+    // each time, until there is only that one, and it is left out
+    if (r.status === 400 && events.some((e) => r.text.startsWith(`${e.t}: `))) {
+      this.most = events.length > 1 ? Math.ceil(events.length / 2) : BATCH;
+      if (events.length === 1) this.out.shift();
+      this.stale = true;
+      return;
+    }
+    if (r.status !== 200) throw new Error(`answered ${r.status}`);
     this.n++;
     this.out.splice(0, events.length);
   }

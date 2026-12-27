@@ -399,6 +399,46 @@ test("a long turn that is too much for one request is told in several after a re
   expect(a.text(turnId)).toBe("Done with all of it.");
 });
 
+test("something this agent side does not know costs only itself: the rest of the turn is heard, and words arrive", async () => {
+  const { a, bridge, said } = await make();
+  await a.c.turn("o-1", "make it", "normal");
+  await until(() => !!said("make it"));
+  // as a newer plugin might say it
+  const odd = (id: string) => (bridge as any).add({ t: "tool", turn: "t1", id, phase: "start", step: "paint", what: "x" });
+  bridge.began("t1", [said("make it")!.id]);
+  odd("c1");
+  odd("c2");
+  bridge.text("t1", "m1", "All ");
+  odd("c3");
+  bridge.text("t1", "m1", "done.", true);
+  bridge.approval("p1", "Bash", { command: "make" });
+  await until(() => a.all("approval").length === 1);
+  expect(a.text("o-1")).toBe("All done.");
+  a.c.turn("o-2", "and push it", "normal");
+  await until(() => !!said("and push it"));
+  // the same again in what it tells an agent side that starts anew
+  a.stop();
+  const b = agentSide(join(a.path, ".."), { saved: a.saves.at(-1) });
+  await until(() => b.all("approval").length === 1);
+  bridge.done("t1", "ok");
+  await until(() => b.last("sessions").sessions[0]?.state !== "working");
+});
+
+test("an agent side that refuses the session itself is asked again after a pause, not at once", async () => {
+  let posts = 0;
+  const waits: number[] = [];
+  const bridge = new Bridge({
+    hub: async () => JSON.stringify({ v: 1, url: "http://127.0.0.1:1", token: "x" }), http: async () => (posts++, { status: 400, text: "bad field mode" }),
+    sleep: async (ms) => { waits.push(ms); await Bun.sleep(1); }, session: () => ({ id: ID, harness: "Claude", title: "", cwd: "/" }), act: () => {},
+  });
+  bridge.began("t1");
+  for (let i = 0; i < 50; i++) bridge.text("t1", `m${i}`, "word", true);
+  bridge.start();
+  await until(() => posts > 3);
+  await bridge.stop();
+  expect(posts).toBeLessThanOrEqual(waits.length + 2);
+});
+
 test("stop takes back words that began no turn yet, however long they would wait", async () => {
   const { a, got, said } = await make();
   a.c.turn("o-1", "wait for it", "normal");
