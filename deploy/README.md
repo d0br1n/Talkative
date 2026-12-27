@@ -225,4 +225,5 @@ has no Tailscale. `relay off` goes back: run `setup`, `start` and `pair` after i
 What the iPhone app reports (its `log` messages) is appended to `~/.talkative/phone.log` (mode 600),
 one line each: `<UTC time> <info|error> <text>`, with newlines and control characters escaped. Lines
 are cut at 2 KB, at most 20 a second are kept (the rest are counted in a `dropped N lines` line), and
-at 5 MB the file moves to `phone.log.1`. Read it with `tail -f ~/.talkative/phone.log`.
+at 5 MB the file moves to `phone.log.1`. The time is when a line arrived; one that had to wait for the
+connection says how old it is: `74 s ago: ...`. Read it with `tail -f ~/.talkative/phone.log`.

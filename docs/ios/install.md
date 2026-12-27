@@ -73,7 +73,8 @@ By a relay there is nothing to type: the app shows the relay's address in step 2
 the code as a link while `talkative pair` shows it. Open that link on the phone.
 
 The code changes after every successful pair and each time `voice` starts, so read it again before
-you pair a second phone. Five wrong codes lock pairing for 60 seconds.
+you pair a second phone. Five wrong codes lock pairing for 60 seconds. Use one phone at a time: tap Disconnect on
+the first before you go on with the second, or it takes the connection back when its network returns.
 
 The phone keeps its pairing for 30 days. If the app says that the pairing doesn't work any more, pair
 again. To pair with a different voice side, open Settings (at the top right) and tap "Unpair this iPhone".
