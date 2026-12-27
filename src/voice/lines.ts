@@ -5,6 +5,7 @@ export const LINES = {
   restarting: "The agent is restarting.",
   cantStart: "The agent can't start.",
   notConnected: "The agent isn't connected.",
+  notStopped: "The agent isn't connected, so I couldn't stop it.",
   newConversation: "Starting a new conversation.",
   needApproval: "I need your approval on your phone.",
   approveOnPhone: "Please approve that on your phone.",

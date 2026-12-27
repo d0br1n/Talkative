@@ -397,7 +397,7 @@ export class VoiceConversation {
         this.replies.clear();
         this.cut();
         this.sessions.stop();
-        this.o.agent.send({ t: "interrupt" });
+        if (!this.o.agent.send({ t: "interrupt" })) this.announcements.now(LINES.notStopped);
         this.announcements.release();
         return;
       case "new conversation":

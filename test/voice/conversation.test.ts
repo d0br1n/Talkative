@@ -965,6 +965,17 @@ describe("nothing the owner said is lost without a word", () => {
       expect(r.phone.of("error")).toEqual([{ t: "error", text: "transcription failed: speech worker exited (137)" }]);
       expect(r.agent.sent).toEqual([]);
     });
+    test(`${kind}: a Stop that does not reach the agent is no silent one, said or tapped`, async () => {
+      const r = await make();
+      down(r);
+      await settle();
+      for (const stop of [() => r.utter("Stop"), () => r.conv.onPhone({ t: "command", name: "stop" })]) {
+        const before = r.spoken().length;
+        await stop();
+        await settle();
+        expect(r.spoken().slice(before)).toEqual(["The agent isn't connected, so I couldn't stop it."]);
+      }
+    });
     test(`${kind}: words still being spoken when Stop is tapped are sent`, async () => {
       const r = await make();
       r.stt.texts.push("Delete the old branches");
