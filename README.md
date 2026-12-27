@@ -1,5 +1,8 @@
+<p align="center">
+  <img src="docs/assets/icon.svg" alt="" width="88" height="88">
+</p>
+
 <h1 align="center">
-  <img src="docs/assets/icon.svg" alt="" width="88" height="88"><br>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wordmark-dark.svg">
     <img src="docs/assets/wordmark-light.svg" alt="Talkative" width="340">
