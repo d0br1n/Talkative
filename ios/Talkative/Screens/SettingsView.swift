@@ -28,6 +28,7 @@ struct SettingsView: View {
                     if s.sessions.isEmpty { conversation }
                     computer
                     connection
+                    SettingsSection("About") { LicencesRow() }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
