@@ -227,6 +227,42 @@ final class ConversationStoreTests: XCTestCase {
         XCTAssertFalse(s.mic); XCTAssertFalse(s.audio)
     }
 
+    // MARK: - Reading aloud
+
+    /// A voice that restarted begins with it on, and says so before it has heard from the phone.
+    private func reading(_ on: Bool) -> StoreAction { rx(.status(agent: .ready, thinking: false, jobs: 0, audio: on)) }
+
+    func testReadingAloudStaysOffWhenTheVoiceRestarted() {
+        let off = run([.connection(.connected), reading(true), settings, .sent(.audio(on: false)), reading(false)])
+        for away in [[.connection(.reconnecting), .connection(.connected)], [.voiceJoined]] as [[StoreAction]] {
+            var s = run(away + [reading(true), settings], from: off)
+            XCTAssertFalse(s.audio, "the voice has not heard the greeting yet")
+            s = run([reading(true), settings], from: s)
+            XCTAssertFalse(s.audio, "its answer to the hello, just before it hears of the choice")
+            s = run([reading(false)], from: s)
+            XCTAssertFalse(s.audio)
+            XCTAssertTrue(run([reading(true)], from: s).audio, "from here on the owner can turn it on by voice")
+        }
+    }
+
+    func testReadingAloudCanBeChosenWhileAway() {
+        let on = run([.connection(.connected), reading(true), settings, .connection(.reconnecting)])
+        XCTAssertFalse(run([.sent(.audio(on: false)), .unsent(.audio(on: false)), .connection(.connected), reading(true)], from: on).audio)
+        XCTAssertFalse(run([.sent(.audio(on: false)), .connection(.connecting), .connection(.connected), reading(true)]).audio, "before the first join")
+    }
+
+    func testReadingAloudStaysOffWhenANewVoiceSpeaksBeforeItIsAnnounced() {
+        let off = run([.connection(.connected), reading(true), settings, .sent(.audio(on: false)), reading(false)])
+        let left: [[StoreAction]] = [[.voiceLeft], [.voiceLeft, .connection(.reconnecting), .connection(.connected), .voiceLeft]]
+        for away in left {
+            XCTAssertFalse(run(away + [reading(true), .voiceJoined, reading(true)], from: off).audio)
+        }
+    }
+
+    func testAnAppThatWasStartedAnewTakesWhatTheVoiceHas() {
+        XCTAssertFalse(run([.connection(.connecting), .connection(.connected), reading(false)]).audio)
+    }
+
     func testKeepsNewest500() {
         let s = run((0..<600).map { rx(.heard(text: "\($0)")) })
         XCTAssertEqual(s.entries.count, 500)
@@ -408,6 +444,23 @@ final class ConversationStoreTests: XCTestCase {
     func testANewVoiceMayNotHaveTheDecision() {
         let s = run([rx(waiting()), rx(approval()), .sent(.decide(id: "w1", allow: true)), .voiceJoined])
         XCTAssertEqual(s.approvals.map(\.answer), [nil, nil])
+    }
+
+    func testAVoiceThatLeftIsWaitedForAndItsAnswerIsEnough() {
+        let there = run([.connection(.connected), rx(waiting()), rx(.status(agent: .ready, thinking: true, jobs: 2, audio: true)), list("a"), settings,
+                         .sent(.decide(id: "w1", allow: true)), .sent(.settings(verbosity: .full, model: nil, effort: nil))])
+        XCTAssertEqual(StatusLine(there, speaking: false).title, "Waiting for you")
+        let s = run([.voiceLeft], from: there)
+        XCTAssertEqual(s.connection, .connected)
+        let line = StatusLine(s, speaking: false)
+        XCTAssertEqual(line.title, "Connecting"); XCTAssertNil(line.detail)
+        XCTAssertFalse(s.busy); XCTAssertTrue(s.wish.isEmpty)
+        XCTAssertEqual(s.approvals.map(\.answer), [nil], "it may have taken the answer with it")
+        XCTAssertEqual(s.sessions, there.sessions); XCTAssertEqual(s.entries, there.entries)
+        // it was there all along, and nobody announces it: LiveKit was only late to say so
+        let back = run(replay([waiting()], list("a")), from: s)
+        XCTAssertEqual(StatusLine(back, speaking: false).title, "Waiting for you")
+        XCTAssertEqual(back.settings, there.settings); XCTAssertEqual(back.approvals.count, 1)
     }
 
     func testAWaitingApprovalNeverTimesOut() {

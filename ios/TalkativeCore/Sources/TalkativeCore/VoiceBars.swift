@@ -39,9 +39,6 @@ public enum VoiceBars {
         }
     }
 
-    /// Nothing in this mode moves by itself or with a voice.
-    public static func isStill(_ mode: Mode) -> Bool { mode == .waiting || mode == .muted || mode == .down }
-
     private static func follow(_ levels: [Double]) -> [Double] {
         shape.indices.map { b in
             let level = bands[b].filter { $0 < levels.count }.map { levels[$0] }.max() ?? 0

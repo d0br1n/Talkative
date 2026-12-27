@@ -24,7 +24,7 @@ struct PairView: View {
                 .padding(.bottom, 8)
 
                 if model.state.connection == .expired {
-                    Text(verbatim: "Your pairing ended after 30 days. Pair again to go on.")
+                    Text(verbatim: "Your pairing doesn't work any more. Pair again to go on.")
                         .font(.subheadline)
                         .foregroundStyle(tokens.danger)
                         .multilineTextAlignment(.center)

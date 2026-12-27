@@ -167,7 +167,11 @@ final class AppModel: ObservableObject {
     /// The owner's own action.
     func send(_ m: FromPhone) {
         // Their mic choice during an interruption is the one its end restores.
-        if case .mic(let on) = m, micBeforeInterruption != nil { micBeforeInterruption = on }
+        if case .mic(let on) = m, micBeforeInterruption != nil {
+            micBeforeInterruption = on
+            // its end may have passed without the microphone coming back
+            if on, endInterruption() { return }
+        }
         deliver(m)
     }
 
@@ -283,8 +287,8 @@ final class AppModel: ObservableObject {
     }
 
     /// The scene's phase, from the root view. In the background the level taps stop posting;
-    /// back in the foreground, overdue approvals end and an interruption whose end never came
-    /// is treated as ended.
+    /// back in the foreground, overdue approvals end, an interruption whose end never came is
+    /// treated as ended, and a rejoin waits no longer.
     func setActive(_ on: Bool) {
         guard on != active else { return }
         active = on
@@ -293,6 +297,7 @@ final class AppModel: ObservableObject {
         guard on else { return }
         expireApprovals()
         endInterruption()
+        room.hurry()
     }
 
     /// Ends an interruption whose end never came. False while something still holds the microphone.
@@ -377,14 +382,18 @@ final class AppModel: ObservableObject {
     private func wire() {
         room.onConnection = { [weak self] c in self?.connectionChanged(c) }
         room.onVoiceJoined = { [weak self] in self?.dispatch(.voiceJoined) }
+        room.onVoiceLeft = { [weak self] in self?.dispatch(.voiceLeft) }
         room.onMessage = { [weak self] m in self?.received(m) }
         room.onUnsent = { [weak self] m in self?.dispatch(.unsent(m)) }
-        room.onMicFailed = { [weak self] in
+        room.onMicFailed = { [weak self] isDenied in
             guard let self else { return }
             let trying = self.state.tryOut?.isListening == true
             self.dispatch(.sent(.mic(on: false)))
             // the computer has not heard of it, and would take the next words for the phrase
             if trying { self.room.send(.listen()) }
+            if isDenied {
+                self.dispatch(.received(.error(text: "Talkative may not use the microphone. Allow it in the Settings app, under Talkative.")))
+            }
         }
         room.greeting = { [weak self] in
             guard let self else { return [] }
