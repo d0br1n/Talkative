@@ -1,8 +1,9 @@
-import { expect, test } from "bun:test";
+import { expect, setSystemTime, test } from "bun:test";
 import { RoomEvent } from "@livekit/rtc-node";
 import { encodePhone } from "../../src/shared/phone";
 import { newPairKey, SealedEnd } from "../../src/shared/sealed";
 import { Room, type LkRoomLike } from "../../src/voice/room";
+import { rig } from "./harness";
 
 class FakeLk {
   handlers = new Map<string, ((...a: any[]) => void)[]>();
@@ -71,24 +72,71 @@ test("the phone joining fires onPhoneJoined, whether it arrives after the voice 
   expect(joined).toBe(2);
 });
 
-test("a hello that comes before its sender is known is given once the phone is there", async () => {
+/** What the app says when it comes, and the voice's end. The first of it can come before the library knows who sent it. */
+async function greeted() {
   const lk = new FakeLk(0);
   const room = new Room({ url: "ws://x", token: async () => "t", lk: lk as unknown as LkRoomLike });
   const got: unknown[] = [];
   room.onPhone((m) => got.push(m));
   room.onPhoneJoined(() => got.push("joined"));
   await room.join();
-  const data = (m: Parameters<typeof encodePhone>[0]) => new TextEncoder().encode(encodePhone(m));
-  lk.emit(RoomEvent.DataReceived, data({ t: "hello", protocol: 2 }), undefined);
-  lk.emit(RoomEvent.DataReceived, data({ t: "said", text: "hi" }), undefined);
+  const give = (from: string | undefined, ...ms: Parameters<typeof encodePhone>[0][]) => {
+    for (const m of ms) lk.emit(RoomEvent.DataReceived, json(m), from ? { identity: from } : undefined);
+  };
+  const comes = (identity: string) => lk.emit(RoomEvent.ParticipantConnected, { identity });
+  return { room, got, give, comes };
+}
+const HELLO = { t: "hello", protocol: 3 } as const;
+const MUTED = { t: "mic", on: false } as const;
+const UNMUTED = { t: "mic", on: true } as const;
+const ALOUD = { t: "audio", on: true } as const;
+const SILENT = { t: "audio", on: false } as const;
+
+test("a hello that comes before its sender is known is given once the phone is there, with the microphone and the audio behind it", async () => {
+  const { got, give, comes } = await greeted();
+  give(undefined, MUTED); // behind no hello
+  give(undefined, HELLO, MUTED, SILENT, { t: "log", level: "info", text: "joined" }, { t: "said", text: "hi" }, { t: "decide", id: "a", allow: true }, UNMUTED);
+  give("other", ALOUD);
+  comes("voice-old");
   expect(got).toEqual([]);
-  lk.emit(RoomEvent.ParticipantConnected, { identity: "voice-old" });
-  expect(got).toEqual([]);
-  lk.emit(RoomEvent.ParticipantConnected, { identity: "phone" });
-  expect(got).toEqual(["joined", { t: "hello", protocol: 2 }]);
+  comes("phone");
+  expect(got.splice(0)).toEqual(["joined", HELLO, MUTED, SILENT, UNMUTED]);
   // once: a later phone says its own
-  lk.emit(RoomEvent.ParticipantConnected, { identity: "phone" });
-  expect(got).toEqual(["joined", { t: "hello", protocol: 2 }, "joined"]);
+  give(undefined, MUTED);
+  comes("phone");
+  expect(got.splice(0)).toEqual(["joined"]);
+  // it says hello again: what it said before that counts no more
+  give(undefined, HELLO, MUTED, HELLO, UNMUTED);
+  comes("phone");
+  expect(got).toEqual(["joined", HELLO, UNMUTED]);
+});
+
+test("a phone that left before it was known does not mute the next one", async () => {
+  const { got, give, comes } = await greeted();
+  give(undefined, HELLO, MUTED, SILENT);
+  try {
+    setSystemTime(Date.now() + 10_000);
+    comes("phone");
+    expect(got).toEqual(["joined", HELLO]);
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("a phone that comes back unmuted is heard, and one that wants no reading aloud gets none, also when they are not known at first", async () => {
+  const { room, give, comes } = await greeted();
+  const r = rig();
+  room.onFrame((f) => r.conv.onFrame(f));
+  room.onPhone((m) => r.conv.onPhone(m));
+  room.onPhoneJoined(() => r.conv.onPhoneJoined());
+  comes("phone");
+  give("phone", HELLO, MUTED, ALOUD);
+  r.conv.onPhoneGone();
+  give(undefined, HELLO, UNMUTED, SILENT);
+  comes("phone");
+  await r.utter("what time is it");
+  expect(r.agent.of("turn").map((t) => t.text)).toEqual(["what time is it"]);
+  expect(r.phone.last("status")!.audio).toBe(false);
 });
 
 /** A room by a relay, and the phone's end of the envelope. What the room sends goes to `sent`. */
