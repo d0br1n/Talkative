@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initConfig, writeCode, writePaired } from "../../src/config";
@@ -57,4 +57,32 @@ test("pair needs a running voice side, and stays until the phone has paired", as
   writeCode("moss reef crane");
   expect(await restarted).toBe(1);
   server.stop(true);
+});
+
+test("the owner's web proxy is not asked whether the voice side runs", async () => {
+  initConfig({ bind: "127.0.0.1", project: "/tmp" });
+  const voice = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("not found", { status: 404 }) });
+  let asked = 0;
+  // it has no way to this address
+  const proxy = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open: (s) => { asked++; s.end(); }, data() {} } });
+  const path = join(home, "config.json");
+  const config = JSON.parse(readFileSync(path, "utf8"));
+  config.voice.pairPort = voice.port;
+  writeFileSync(path, JSON.stringify(config));
+  writeCode("amber wire lantern");
+  const names = ["http_proxy", "HTTP_PROXY", "no_proxy", "NO_PROXY"];
+  const was = names.map((n) => process.env[n]);
+  try {
+    for (const n of names) delete process.env[n];
+    process.env.http_proxy = `http://127.0.0.1:${proxy.port}`;
+    const out: string[] = [];
+    expect([await pair({ print: (s) => out.push(s), wait: false }), asked]).toEqual([0, 0]);
+    expect(out.join("\n")).toContain("Code: amber wire lantern");
+    voice.stop(true);
+    expect([await pair({ print: () => {}, wait: false }), asked]).toEqual([1, 0]);
+  } finally {
+    names.forEach((n, i) => (was[i] === undefined ? delete process.env[n] : (process.env[n] = was[i])));
+    proxy.stop(true);
+    voice.stop(true);
+  }
 });

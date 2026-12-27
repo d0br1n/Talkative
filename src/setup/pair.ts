@@ -3,6 +3,7 @@ import { codePath, loadConfig, pairedPath, pairRequestPath, writeSecretFile } fr
 import { loadRelay } from "../relay";
 import { DEFAULT_PAIR_PORT, pairLink } from "../shared/pair-link";
 import { beside, terminalQr } from "./qr";
+import { direct } from "./system";
 
 const read = (path: string): string => {
   try { return readFileSync(path, "utf8").trim(); } catch { return ""; }
@@ -33,7 +34,9 @@ export async function pair(o: PairOptions = {}): Promise<number> {
   const print = o.print ?? console.log;
   const { bind, pairPort, relay } = loadConfig().voice;
   if (relay) return pairByRelay(o);
-  const answers = await fetch(`http://${bind}:${pairPort}/`, { signal: AbortSignal.timeout(3_000) }).then(() => true, () => false);
+  const page = `http://${bind}:${pairPort}/`;
+  direct(page);
+  const answers = await fetch(page, { signal: AbortSignal.timeout(3_000) }).then(() => true, () => false);
   const code = read(codePath());
   if (!answers || !code) {
     console.error("The voice side is not running, so there is no code to pair with. `talkative doctor` says what is missing.");
