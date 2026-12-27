@@ -352,6 +352,27 @@ test("an approval is for this once; what the phone cannot show is left to the de
   expect(a.all("question")).toEqual([]);
 });
 
+test("a card shows the whole command, not the short form Codex has for one that seems only to read", async () => {
+  const { d, a } = await make();
+  d.ask(1, "item/commandExecution/requestApproval", { itemId: "c", command: "/bin/bash -lc 'cat a.txt | tee b.txt'", commandActions: [{ type: "read", command: "cat a.txt", name: "a.txt", path: "a.txt" }] });
+  await until(() => a.all("approval").length === 1);
+  expect(a.last("approval").summary).toBe("Run: cat a.txt | tee b.txt");
+  d.ask(2, "item/commandExecution/requestApproval", { itemId: "c", command: `/bin/bash -lc "echo it's"`, commandActions: [{ type: "unknown", command: "echo it's" }] });
+  await until(() => a.all("approval").length === 2);
+  expect(a.last("approval").summary).toBe("Run: echo it's");
+});
+
+test("whether an MCP server's tool may run is asked at the desk: the question does not say what the tool gets", async () => {
+  for (const question of ["mcp_tool_call_approval_1", "codex-mcp-conversation-grant-1"]) {
+    const { d, a } = await make();
+    const options = [{ label: "Allow" }, { label: "Cancel" }];
+    d.ask(1, "item/tool/requestUserInput", { itemId: "m", questions: [{ id: question, question: 'Allow the opensearch MCP server to run tool "wipe"?', options }] });
+    await until(() => a.all("notice").some((n) => n.text.endsWith("needs something you can only give in its terminal.")));
+    expect(a.all("question")).toEqual([]);
+    cleanUp();
+  }
+});
+
 test("a card for a long command says that some of it is left out", async () => {
   const { d, a } = await make();
   d.ask(1, "item/commandExecution/requestApproval", { itemId: "c", command: `echo ${"x".repeat(5_000)}; rm -rf y`, reason: "Tidy up" });
