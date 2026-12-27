@@ -29,6 +29,16 @@ final class RemoteLogTests: XCTestCase {
         XCTAssertTrue(log.drain().isEmpty)
     }
 
+    func testALineThatHadToWaitSaysHowLong() {
+        var now = Date(timeIntervalSince1970: 0)
+        let log = RemoteLog(now: { now })
+        log.add(.error, "lost")
+        now += 70
+        log.add(.info, "back")
+        now += 4
+        XCTAssertEqual(log.drain(), [.log(level: .error, text: "74 s ago: lost"), .log(level: .info, text: "back")])
+    }
+
     func testDrainsInPiecesInOrder() {
         let log = RemoteLog(capacity: 5)
         for i in 1...6 { log.add(.info, "line \(i)") }
