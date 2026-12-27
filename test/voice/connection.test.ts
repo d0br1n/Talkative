@@ -200,7 +200,7 @@ test("`talkative unpair` and new keys for the relay are seen while it runs, and 
   expect(ways[0]!.sent).toEqual([{ t: "error", text: SAYS.unpaired }]);
   expect(ways[1]!.spec).toEqual({ kind: "relay", relay: keys() });
   // a broken file changes nothing, and neither does another setting
-  writeFileSync(join(home, "config.json"), readFileSync(join(home, "config.json"), "utf8").replace("piper-medium", "kokoro"));
+  writeFileSync(join(home, "config.json"), readFileSync(join(home, "config.json"), "utf8").replace("piper-kristin", "kokoro"));
   await Bun.sleep(1_100);
   expect(ways).toHaveLength(2);
   await c.stop();

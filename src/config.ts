@@ -68,6 +68,10 @@ export function writeSecretFile(path: string, text: string): void {
 
 const REPO = join(import.meta.dir, "..");
 
+/** The voice of a new computer, and the one up to 0.7.0, whose recordings are for research only. Both are in bench/tts.py. */
+export const VOICE = "piper-kristin";
+export const RESEARCH_VOICE = "piper-medium";
+
 const VERBOSITY = ["brief", "normal", "full"];
 const EFFORT = ["default", "low", "medium", "high"];
 
@@ -137,8 +141,21 @@ export const setHarnessesOff = (off: string[]): void => change(({ agent }) => {
   agent.live = off.length ? { ...live, off } : live;
 });
 
-/** The engine that speaks, and the one that listens. */
-export const setSpeech = (to: { tts?: string; stt?: string }): void => change((raw) => void Object.assign(raw.voice, to));
+/** The engine that speaks, and the one that listens, as the owner chose them. */
+export const setSpeech = (to: { tts?: string; stt?: string }): void =>
+  change((raw) => void Object.assign(raw.voice, to, to.tts !== undefined && { ttsChosen: true }));
+
+/** From the voice for research only to the free one. Not when the owner chose it and it is `there`. True when that changed it. */
+export function leaveResearchVoice(there: boolean): boolean {
+  if (loadConfig().voice.tts !== RESEARCH_VOICE) return false;
+  let left = false;
+  change(({ voice }) => {
+    if (voice.ttsChosen && there) return;
+    voice.tts = VOICE;
+    left = true;
+  });
+  return left;
+}
 
 export const codePath = (): string => join(homeDir(), "code");
 
@@ -179,7 +196,7 @@ export function initConfig(o: { bind: string; project: string; force?: boolean; 
     voice: {
       bind: o.bind, pairPort: 7890, linkPort: 7891,
       livekitUrl: `ws://${o.bind}:7880`, room: "talkative", ...(o.relay ? { relay: true } : {}),
-      python: join(REPO, ".venv", "bin", "python"), stt: "moonshine-base", tts: "piper-medium", memoryMaxMb: 3072,
+      python: join(REPO, ".venv", "bin", "python"), stt: "moonshine-base", tts: VOICE, memoryMaxMb: 3072,
       verbosity: "normal",
     },
     agent: { voiceUrl: `ws://${o.bind}:7891`, project: o.project, model: "sonnet", effort: "default", ...(o.live ? { live: { port: LIVE_PORT } } : {}) },

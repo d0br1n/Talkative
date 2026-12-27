@@ -139,7 +139,7 @@ describe.skipIf(!E2E)("end to end", () => {
 
   beforeAll(async () => {
     try {
-      for (const need of ["models/sherpa-onnx-moonshine-base-en-int8", "models/vits-piper-en_US-lessac-medium", ".venv/bin/python"]) {
+      for (const need of ["models/sherpa-onnx-moonshine-base-en-int8", "models/vits-piper-en_US-kristin-medium", ".venv/bin/python"]) {
         if (!existsSync(join(REPO, need))) throw new Error(`e2e needs ${need}`);
       }
       for (const tool of [["docker", "version"], ["ffmpeg", "-version"]]) {

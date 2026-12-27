@@ -1,7 +1,7 @@
 # End-to-end test
 
 The whole system for real: LiveKit in Docker, `voice` with the speech worker
-(moonshine-base and piper-medium), `agent` driving `test/fixtures/fake-claude.ts`,
+(moonshine-base and piper-kristin), `agent` driving `test/fixtures/fake-claude.ts`,
 and `scripts/fake-phone.ts` joining the room as the phone.
 
     TALKATIVE_E2E=1 bun test test/e2e

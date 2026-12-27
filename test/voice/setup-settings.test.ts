@@ -28,8 +28,8 @@ function rig(o: Partial<SetupOptions> & { loads?: (to: Partial<Engines>) => Prom
   const saved: Partial<Engines>[] = [];
   const order: string[] = [];
   const speech = {
-    engines: { stt: "moonshine-base", tts: "piper-medium" } as Engines,
-    here: { stt: ["moonshine-base", "parakeet-tdt-0.6b"], tts: ["kokoro", "piper-medium"] },
+    engines: { stt: "moonshine-base", tts: "piper-kristin" } as Engines,
+    here: { stt: ["moonshine-base", "parakeet-tdt-0.6b"], tts: ["kokoro", "piper-kristin"] },
     installed: async () => speech.here,
     change: async (to: Partial<Engines>, save: () => void) => {
       order.push(`load ${Object.values(to)}`);
@@ -67,7 +67,7 @@ test("a phone that says hello gets what is in force, and the choices there are",
   const r = rig({ version: () => ({ version: "0.5.0", newer: "0.6.0" }) });
   await until(() => r.got().length === 2);
   expect(r.got()[1]).toEqual({
-    t: "setup", voice: "piper-medium", voices: [{ id: "kokoro", name: "Kokoro" }, { id: "piper-medium", name: "Piper" }],
+    t: "setup", voice: "piper-kristin", voices: [{ id: "kokoro", name: "Kokoro" }, { id: "piper-kristin", name: "Kristin" }],
     speech: "moonshine-base", speeches: [{ id: "moonshine-base", name: "Moonshine" }, { id: "parakeet-tdt-0.6b", name: "Parakeet" }],
     terminals: true, harnesses: [CLAUDE], connection: "tailscale", version: "0.5.0", newer: "0.6.0",
     notes: [{ what: "connection", text: SAYS.connection, locked: true }, { what: "unpair", text: SAYS.unpair, locked: true }],
@@ -78,7 +78,13 @@ test("a phone that says hello gets what is in force, and the choices there are",
   const dumb = rig();
   dumb.speech.installed = async () => { throw new Error("unknown op"); };
   await dumb.setup.look();
-  expect(dumb.got()[0]!.voices).toEqual([{ id: "piper-medium", name: "Piper" }]);
+  expect(dumb.got()[0]!.voices).toEqual([{ id: "piper-kristin", name: "Kristin" }]);
+  // a computer from before 0.8 speaks with the old voice until it is set up again, and says what that one is for
+  const older = rig();
+  Object.assign(older.speech.engines, { tts: "piper-medium" });
+  await older.setup.look();
+  older.setup.hello(3);
+  expect(older.got().at(-1)!.voices).toContainEqual({ id: "piper-medium", name: "Lessac (research only)" });
 });
 
 test("a phone on protocol 1 or 2 never gets it, also one that comes after a newer phone", async () => {
@@ -116,27 +122,27 @@ test("another voice is loaded, saved and used, and the answer has it", async () 
 test("a voice that does not start, or cannot be saved, leaves the old one and says why", async () => {
   const broken = rig({ loads: async () => { throw new Error("worker exited"); } });
   const m = await broken.change({ voice: "kokoro" });
-  expect(m).toMatchObject({ voice: "piper-medium" });
-  expect(m.error).toStartWith("Kokoro didn't start on this computer, so it stays with Piper.");
+  expect(m).toMatchObject({ voice: "piper-kristin" });
+  expect(m.error).toStartWith("Kokoro didn't start on this computer, so it stays with Kristin.");
   expect(broken.saved).toEqual([]);
   const full = rig({ saveSpeech: () => { throw new Error("no space left"); } });
-  expect(await full.change({ voice: "kokoro" })).toMatchObject({ voice: "piper-medium", error: expect.stringContaining("couldn't be saved") });
+  expect(await full.change({ voice: "kokoro" })).toMatchObject({ voice: "piper-kristin", error: expect.stringContaining("couldn't be saved") });
   // and the next change is still made
   const again = rig({ loads: async (to) => { if (to.tts === "kokoro") throw new Error("no"); } });
   again.setup.fromPhone({ t: "setup", id: "1", voice: "kokoro" });
-  expect(await again.change({ speech: "parakeet-tdt-0.6b" }, "2")).toMatchObject({ speech: "parakeet-tdt-0.6b", voice: "piper-medium" });
+  expect(await again.change({ speech: "parakeet-tdt-0.6b" }, "2")).toMatchObject({ speech: "parakeet-tdt-0.6b", voice: "piper-kristin" });
   expect((await again.answer("1")).error).toBeDefined();
 });
 
 test("quick changes are made one after the other, and the last one holds", async () => {
   // the first takes longest
-  const wait: Record<string, number> = { kokoro: 20, "piper-medium": 1 };
+  const wait: Record<string, number> = { kokoro: 20, "piper-kristin": 1 };
   const r = rig({ loads: (to) => Bun.sleep(wait[to.tts!]!) });
-  for (const [i, voice] of ["kokoro", "piper-medium", "kokoro", "piper-medium"].entries()) r.setup.fromPhone({ t: "setup", id: String(i), voice });
-  expect(await r.answer("3")).toMatchObject({ voice: "piper-medium" });
-  expect(r.got().filter((m) => m.id).map((m) => [m.id, m.voice])).toEqual([["0", "kokoro"], ["1", "piper-medium"], ["2", "kokoro"], ["3", "piper-medium"]]);
-  expect(r.saved.at(-1)).toEqual({ tts: "piper-medium" });
-  expect(r.order).toEqual(["load kokoro", "use kokoro", "load piper-medium", "use piper-medium", "load kokoro", "use kokoro", "load piper-medium", "use piper-medium"]);
+  for (const [i, voice] of ["kokoro", "piper-kristin", "kokoro", "piper-kristin"].entries()) r.setup.fromPhone({ t: "setup", id: String(i), voice });
+  expect(await r.answer("3")).toMatchObject({ voice: "piper-kristin" });
+  expect(r.got().filter((m) => m.id).map((m) => [m.id, m.voice])).toEqual([["0", "kokoro"], ["1", "piper-kristin"], ["2", "kokoro"], ["3", "piper-kristin"]]);
+  expect(r.saved.at(-1)).toEqual({ tts: "piper-kristin" });
+  expect(r.order).toEqual(["load kokoro", "use kokoro", "load piper-kristin", "use piper-kristin", "load kokoro", "use kokoro", "load piper-kristin", "use piper-kristin"]);
 });
 
 test("a message that asks for more than the phone may set is refused as a whole, and what it held is not repeated", async () => {
@@ -147,7 +153,7 @@ test("a message that asks for more than the phone may set is refused as a whole,
     { install: "kokoro" }, { harnesses: [{ id: "claude", on: false, port: 1 }] }, { harnesses: [{ id: "claude", on: false }, { on: true, off: [SECRET] }] }, { constructor: 1 },
   ];
   for (const [i, m] of never.entries()) {
-    expect(await r.change({ voice: "kokoro", terminals: false, ...m }, `n${i}`)).toMatchObject({ voice: "piper-medium", terminals: true, error: SAYS.notFromPhone });
+    expect(await r.change({ voice: "kokoro", terminals: false, ...m }, `n${i}`)).toMatchObject({ voice: "piper-kristin", terminals: true, error: SAYS.notFromPhone });
   }
   // of another shape
   for (const [i, m] of [{ voice: 5 }, { terminals: "off" }, { harnesses: "claude" }, { harnesses: ["claude"] }, { harnesses: [null] }, { unpair: 1 }].entries()) {
@@ -176,7 +182,7 @@ test("what is the agent side's goes to it, and its answer to the phone", async (
   r.says({ harnesses: [{ ...CLAUDE, on: false }], id: r.agent[0]!.id });
   expect(await r.answer("1")).toMatchObject({ harnesses: [{ id: "claude", on: false }], voice: "kokoro" });
   // it said no: nothing else of the message is done either
-  r.setup.fromPhone({ t: "setup", id: "2", terminals: false, voice: "piper-medium" });
+  r.setup.fromPhone({ t: "setup", id: "2", terminals: false, voice: "piper-kristin" });
   await until(() => r.agent.length === 2);
   r.says({ id: r.agent[1]!.id, error: "Nothing else to talk to." });
   expect(await r.answer("2")).toMatchObject({ terminals: true, voice: "kokoro", error: "Nothing else to talk to." });

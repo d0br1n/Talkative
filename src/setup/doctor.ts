@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { homeDir, livePath, loadConfig, pairedPath, type Config } from "../config";
+import { homeDir, livePath, loadConfig, RESEARCH_VOICE, pairedPath, type Config } from "../config";
 import { loadRelay, WHY, type Answer, type SavedRelay } from "../relay";
 import { harnessesHere } from "./harnesses";
-import { hasAddress, isVoiceSide, livekitCommand, MODELS, modelDir, paths, program, speechWorks } from "./parts";
+import { hasAddress, isVoiceSide, livekitCommand, MODELS, modelDir, paths, program, RESEARCH_MODEL, speechWorks } from "./parts";
 import { byHand, foreign, manager, SERVICES } from "./services";
 import type { Sys } from "./system";
 import { tailscale, type Tailscale } from "./tailscale";
@@ -90,7 +90,9 @@ export async function examine(sys: Sys): Promise<Step[]> {
     const missing = Object.entries(MODELS).filter(([name]) => !modelDir(sys, name));
     steps.push(missing.length
       ? { id: "models", title: "Speech models", state: "todo", detail: `${missing.reduce((n, [, d]) => n + d.mb, 0)} MB to download`, fix: SETUP }
-      : { id: "models", title: "Speech models", state: "ok", detail: "there" });
+      : config?.voice.tts === RESEARCH_VOICE && !modelDir(sys, RESEARCH_MODEL)
+        ? { id: "models", title: "Speech models", state: "todo", detail: "the voice that is set is not there, and the setup changes to the one that is", fix: SETUP }
+        : { id: "models", title: "Speech models", state: "ok", detail: "there" });
     steps.push(engine
       ? { id: "speech", title: "Speech engine", state: "ok", detail: "loads" }
       : { id: "speech", title: "Speech engine", state: "todo", detail: sys.exists(python) ? "does not load" : "not installed", fix: SETUP });

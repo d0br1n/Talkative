@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 mkdir -p "results/$host" docs/bench
 
 stt=$(uv run python -c "from bench.stt import ENGINES; print(*ENGINES)")
-tts=$(uv run python -c "from bench.tts import TTS_ENGINES; print(*TTS_ENGINES)")
+tts=$(uv run python -c "from bench.tts import TTS_ENGINES; print(*(n for n, make in TTS_ENGINES.items() if n != 'piper-medium' or make().installed()))")
 
 if ! compgen -G "clips/*/manifest.json" > /dev/null; then
   echo "No clips/*/manifest.json found: skipping the STT runs (TTS still runs)." >&2
