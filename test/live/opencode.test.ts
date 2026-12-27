@@ -241,6 +241,19 @@ test("a form that the phone cannot answer is left to the desk", async () => {
   expect(calls.at(-1)).toEqual(["form", { sessionID: OC, formID: "frm_2", answer: { mail: "blue" } }]);
 });
 
+test("what is neither a yes nor a no, or no number, is not guessed: the owner is sent to the desk", async () => {
+  const { a, hear, count } = await make();
+  for (const [i, [type, words]] of ([["boolean", "go ahead"], ["number", "ten"]] as const).entries()) {
+    hear("form.created", { form: { id: `frm_${i}`, sessionID: OC, title: "Go on?", fields: [{ key: "k", type }] } });
+    await until(() => a.all("question").length === i + 1);
+    a.c.turn(`o-${i}`, words, "brief", ID, `frm_${i}`);
+    await until(() => a.all("notice").length === i + 1);
+    hear("form.replied", { id: `frm_${i}` });
+    await until(() => a.last("sessions").sessions[0]!.state === "idle");
+  }
+  expect(count("form")).toBe(0);
+});
+
 test("a spoken answer becomes what the field takes", () => {
   const options = [{ value: "r", label: "Red" }, { value: "b", label: "Blue" }];
   expect(valueOf({ key: "k", type: "string", options }, "blue")).toBe("b");
@@ -252,7 +265,6 @@ test("a spoken answer becomes what the field takes", () => {
   expect(valueOf({ key: "k", type: "boolean" }, "go ahead")).toBe("go ahead");
   const number = (said: string) => valueOf({ key: "k", type: "number" }, said);
   expect(["about 42", "1,500 files", "-2.5"].map(number)).toEqual([42, 1_500, -2.5]);
-  // OpenCode refuses words where it wants a number, and the owner is sent to the desk
   for (const said of ["ten", "forty-two", "between 3 and 5", "3,5", "5 million", "minus 5"]) expect(number(said)).toBe(said);
 });
 

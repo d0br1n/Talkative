@@ -1,5 +1,5 @@
 // One session that is open in an OpenCode 2 terminal, linked to Talkative. OpenCode's own events say what happens in it.
-import { Bridge, card, cut, detail, plainValue, titleOf, type Command, type Ports, type Session } from "../bridge/core";
+import { Bridge, card, cut, detail, isUnclear, plainValue, titleOf, type Command, type Ports, type Session } from "../bridge/core";
 
 /** What OpenCode's server tells its terminals. */
 export interface Happening { type: string; id?: string; created?: number; data: any }
@@ -367,12 +367,14 @@ export class OpenSession {
     if (!a?.form) return;
     const answer: Answer = {};
     for (const f of a.form.fields) if (answers[f.key] !== undefined) answer[f.key] = valueOf(f, answers[f.key]!);
-    this.client().session.form.reply({ sessionID: a.sessionID, formID: id, answer }).catch(() => {
-      // OpenCode wants something else, and only its own dialog says what
+    const toDesk = () => {
       if (!this.asks.has(id)) return;
       this.bridge.over(id);
       this.bridge.desk(`${id}-desk`);
-    });
+    };
+    if (a.form.fields.some((f) => isUnclear(f.type, answer[f.key]))) return toDesk();
+    // OpenCode wants something else, and only its own dialog says what
+    this.client().session.form.reply({ sessionID: a.sessionID, formID: id, answer }).catch(toDesk);
   }
 
   private over(id: string, allow?: boolean): void {

@@ -1,7 +1,7 @@
 // Copilot: links the session in this terminal to Talkative.
 // It adds no /talkative-qr: what an extension shows loses its colours, and with them the QR code. Copilot's `$` keeps them.
 // Copilot's own Node drops the types as it loads this: only syntax that can be dropped, and imports with their ending.
-import { Bridge, cut, plainValue, type Command, type Session } from "../bridge/core.ts";
+import { Bridge, cut, isUnclear, plainValue, type Command, type Session } from "../bridge/core.ts";
 import { http, hub, sleep } from "../bridge/node.ts";
 
 // The part of Copilot's SDK that is used here: its package is there only inside Copilot.
@@ -235,12 +235,15 @@ export default async function talkative(joinSession: Join): Promise<(gone?: bool
   /** When the phone's answer does not count, the dialog at the desk is still open, and the owner has to know. */
   function settle(id: string, answer: Promise<{ success?: boolean }>): void {
     answer.catch(() => null).then((r) => {
-      if (r && r.success !== false) return;
-      // it was answered at the desk
-      if (!approvals.delete(id) && !forms.delete(id)) return;
-      bridge?.over(id);
-      bridge?.desk(`${id}-desk`);
+      if (!r || r.success === false) toDesk(id);
     });
+  }
+
+  function toDesk(id: string): void {
+    // it was answered at the desk
+    if (!approvals.delete(id) && !forms.delete(id)) return;
+    bridge?.over(id);
+    bridge?.desk(`${id}-desk`);
   }
 
   function act(c: Command): void {
@@ -268,6 +271,7 @@ export default async function talkative(joinSession: Join): Promise<(gone?: bool
         const form = forms.get(c.id);
         if (!form) return;
         const content = Object.fromEntries(Object.entries(c.answers).flatMap(([k, v]) => (form[k] ? [[k, filled(form[k], v)]] : [])));
+        if (Object.entries(content).some(([k, v]) => isUnclear(form[k]!.type, v))) return toDesk(c.id);
         settle(c.id, copilot.rpc.ui.handlePendingElicitation({ requestId: c.id, result: { action: "accept", content } }));
       }
     }

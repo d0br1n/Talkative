@@ -72,13 +72,16 @@ const MORE_THAN_A_FIGURE = /\b(minus|half|point|hundred|thousand|[mb]illion)\b|\
 
 /**
  * What was said to a field of a form that takes a yes or no, or a number. When it is not plainly one, it stays as it was
- * said: the harness can refuse that, and a guess would be acted on.
+ * said, and is for the desk: a guess would be acted on.
  */
 export function plainValue(type: "boolean" | "number", said: string): boolean | number | string {
   if (type === "boolean") return YES.test(said) || (NO.test(said) ? false : said);
   const figures = said.match(/-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?/g) ?? [];
   return figures.length === 1 && !MORE_THAN_A_FIGURE.test(said) ? Number(figures[0]!.replaceAll(",", "")) : said;
 }
+
+/** Whether these words are no answer to a field of this type. */
+export const isUnclear = (type: string | undefined, value: unknown): boolean => /^(boolean|number|integer)$/.test(type ?? "") && typeof value === "string";
 
 /** The tools each harness brings itself, by their whole names. One that only begins like these may do anything. */
 const OWN: Record<string, { [step in Step]?: string[] }> = {
