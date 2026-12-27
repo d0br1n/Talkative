@@ -176,7 +176,7 @@ describe("restarts", () => {
   function sequenced(fixtures: string[], readyAfterMs: number) {
     let n = 0;
     const spawn: Spawn = (args, cwd) =>
-      spawnCommand(["bun", "test/fixtures/fake-claude.ts", fixtures[Math.min(n++, fixtures.length - 1)]!, ...args], cwd);
+      spawnCommand([process.execPath, "test/fixtures/fake-claude.ts", fixtures[Math.min(n++, fixtures.length - 1)]!, ...args], cwd);
     const states: { state: string; at: number }[] = [];
     const c = new Coordinator({
       spawn, cwd: process.cwd(), model: "sonnet", effort: "default", sleep: async () => {}, readyAfterMs,

@@ -9,7 +9,7 @@ test("sidestore source for 0.3.0 and a 1,234-byte ipa", async () => {
     const ipa = join(dir, "Talkative.ipa");
     const out = join(dir, "source.json");
     writeFileSync(ipa, new Uint8Array(1234));
-    const p = Bun.spawn(["bun", "scripts/sidestore-source.ts", "--version", "0.3.0", "--ipa", ipa, "--out", out], {
+    const p = Bun.spawn([process.execPath, "scripts/sidestore-source.ts", "--version", "0.3.0", "--ipa", ipa, "--out", out], {
       stdout: "pipe", stderr: "pipe",
     });
     expect(await p.exited).toBe(0);
@@ -36,6 +36,6 @@ test("sidestore source for 0.3.0 and a 1,234-byte ipa", async () => {
 });
 
 test("missing arguments fail with usage", async () => {
-  const p = Bun.spawn(["bun", "scripts/sidestore-source.ts", "--version", "0.3.0"], { stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn([process.execPath, "scripts/sidestore-source.ts", "--version", "0.3.0"], { stdout: "pipe", stderr: "pipe" });
   expect(await p.exited).not.toBe(0);
 });

@@ -8,7 +8,7 @@ export function fakeSpawn(fixture: string): { spawn: Spawn; log: string } {
   const log = join(mkdtempSync(join(tmpdir(), "fake-claude-")), "log.ndjson");
   return {
     log,
-    spawn: (args, cwd) => spawnCommand(["bun", "test/fixtures/fake-claude.ts", fixture, ...args], cwd, { FAKE_CLAUDE_LOG: log }),
+    spawn: (args, cwd) => spawnCommand([process.execPath, "test/fixtures/fake-claude.ts", fixture, ...args], cwd, { FAKE_CLAUDE_LOG: log }),
   };
 }
 
