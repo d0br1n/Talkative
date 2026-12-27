@@ -3,7 +3,7 @@ import { Room as LkRoom, RoomEvent } from "@livekit/rtc-node";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { codePath, initConfig, loadConfig, pairedPath, pairRequestPath, setRelay, setRoom, writeCode, writePaired, writeSecretFile } from "../../src/config";
+import { codePath, initConfig, loadConfig, pairedPath, pairRequestPath, setRelay, setRoom, setVerbosity, writeCode, writePaired, writeSecretFile } from "../../src/config";
 import { loadRelay, newRelayPairing, relayPath, saveRelay } from "../../src/relay";
 import { PhonePairing } from "../../src/shared/pair-exchange";
 import { readRelayPairLink } from "../../src/shared/pair-link";
@@ -260,6 +260,36 @@ test("a code asked for while the speech models still load is not lost, and neith
   await c.start();
   expect(ways.map((w) => w.did)).toEqual([["open", "stop"], ["open", "start"]]);
   await c.stop();
+});
+
+test("what the voice side itself saves meanwhile does not stop a move", async () => {
+  const { c, ways } = await rig();
+  const change = c.change("1", "relay", keys());
+  await until(() => ways[0]!.sent.length === 1);
+  setVerbosity("brief");
+  ways[1]!.comes();
+  expect(await change).toBeUndefined();
+  expect([c.kind, loadConfig().voice.verbosity]).toEqual(["relay", "brief"]);
+  await c.stop();
+});
+
+test("a code asked for in the same second as other keys were typed is made with those", async () => {
+  saveRelay(keys());
+  initConfig({ bind: "127.0.0.1", project: "/tmp", relay: true });
+  const by: unknown[] = [];
+  const offer = spyOn(RelayPairings.prototype, "offer").mockImplementation(async (r) => void by.push(r.apiKey));
+  try {
+    const { c, ways } = await rig();
+    saveRelay({ ...keys(), apiKey: "another" });
+    writeFileSync(pairRequestPath(), "");
+    look(c);
+    await until(() => ways.length === 2);
+    look(c);
+    expect(by).toEqual(["another"]);
+    await c.stop();
+  } finally {
+    offer.mockRestore();
+  }
 });
 
 test("a code that is still open ends when other keys are typed, or the phone is unpaired, on the computer", async () => {
