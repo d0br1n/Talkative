@@ -1,5 +1,6 @@
 // Portions adapted from crsmithdev/sidetone, Copyright (c) 2026 Chris Smith, MIT License.
 import type { AgentToVoice, Effort, Verbosity } from "../shared/link";
+import { cut, oneLine } from "../t3/transcript";
 import { claudeArgs, type ClaudeProcess, type Spawn } from "./claude";
 import type { AgentHost } from "./link-client";
 import { JobTracker } from "./jobs";
@@ -7,15 +8,9 @@ import { DENIED_BY_OWNER, DENIED_BY_TIMEOUT, withVerbosity } from "./prompt";
 import { Supervisor } from "./supervisor";
 
 const DETAIL_CAP = 4000;
-const SUMMARY_CAP = 120;
 
 type Pending = { msg: Extract<AgentToVoice, { t: "approval" }>; input: Record<string, unknown>; deadline: number };
 type AgentState = Extract<AgentToVoice, { t: "agent" }>;
-
-function oneLine(s: string, cap = SUMMARY_CAP): string {
-  const flat = s.replace(/\s+/g, " ").trim();
-  return flat.length > cap ? flat.slice(0, cap - 1) + "…" : flat;
-}
 
 /** The last few non-empty lines of a crashed process's stderr, on one line. */
 function stderrLines(stderr: string, lines = 5): string {
@@ -400,7 +395,7 @@ export class Coordinator implements AgentHost {
       id,
       tool,
       summary: summarize(tool, input),
-      detail: JSON.stringify(input, null, 2).slice(0, DETAIL_CAP),
+      detail: cut(JSON.stringify(input, null, 2), DETAIL_CAP),
     };
     this.pending.set(id, { msg, input, deadline: this.now() + this.approvalTimeoutMs });
     this.emit(msg);

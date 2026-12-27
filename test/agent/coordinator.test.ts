@@ -298,6 +298,22 @@ describe("approvals", () => {
     expect(has(out, { t: "turnEnd" })).toBe(false);
   });
 
+  test("a text cut for the phone never ends in half an emoji", async () => {
+    const claude = scriptedClaude();
+    const out: AgentToVoice[] = [];
+    const c = new Coordinator({ spawn: claude.spawn, cwd: process.cwd(), model: "sonnet", effort: "default", emit: (m) => out.push(m) });
+    live.push(c);
+    c.start();
+    // the two places where it is cut
+    for (const [id, n] of [["summary", 112], ["detail", 3983]] as const) {
+      claude.says({ type: "control_request", request_id: id, request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: `${"a".repeat(n)}\u{1F389} and more, ${"b".repeat(5000)}` } } });
+    }
+    await until(() => has(out, { t: "approval", id: "detail" }));
+    const asked = out.filter((m) => m.t === "approval");
+    expect(asked[0]!.summary).toBe(`Bash: ${"a".repeat(112)}…`);
+    expect(asked[1]!.detail).toBe(`{\n  "command": "${"a".repeat(3983)}`);
+  });
+
   test("allow answers with the original input", async () => {
     const { c, out, log } = await pendingOne();
     c.decide("req-1", true);
