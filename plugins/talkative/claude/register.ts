@@ -4,7 +4,7 @@
 // Claude Code reads what a module does off its source: `$` goes only to functions declared at the top of a file.
 import type { Register } from 'claude-code'
 
-import { Bridge, cut, titleOf, type Command, type Session } from '../bridge/core'
+import { Bridge, cut, takenBack, titleOf, type Command, type Session } from '../bridge/core'
 
 interface Say { id: string; text: string }
 
@@ -85,13 +85,7 @@ async function say($: any, c: Say) {
   }
 }
 
-/**
- * An abort leaves the words in the conversation without a mark, and the agent would act on them with the next ones.
- * It names them: Claude Code puts a note before all that the user said since the last answer.
- */
-const takenBack = (words: string) =>
-  `The user stopped this request: "${cut(words.split('\n\n[')[0]!, 500)}". Do not act on it and do not go on with that work, although it is still in the conversation. It counts again only if they ask for it once more after that.`
-
+/** The note names the words: Claude Code puts it before all that the user said since the last answer. */
 async function abort($: any, turnId: string, words: string) {
   try {
     await $.turn.abort({ turnId })

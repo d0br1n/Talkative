@@ -59,6 +59,13 @@ export function titleOf(prompt: string): string {
   return cut(line, 60);
 }
 
+/**
+ * For a harness that leaves a request that was stopped in the conversation without a mark: the agent would act on it
+ * with the next words. It names the request.
+ */
+export const takenBack = (words: string): string =>
+  `The user stopped this request: "${cut(words.split("\n\n[")[0]!, 500)}". Do not act on it and do not go on with that work, although it is still in the conversation. It counts again only if they ask for it once more after that.`;
+
 /** The tools each harness brings itself, by their whole names. One that only begins like these may do anything. */
 const OWN: Record<string, { [step in Step]?: string[] }> = {
   Claude: { run: ["Bash", "BashOutput", "PowerShell"], edit: ["Edit", "MultiEdit", "Write", "NotebookEdit"], read: ["Read", "NotebookRead"], find: ["Grep", "Glob", "LS"], search: ["WebFetch", "WebSearch"] },

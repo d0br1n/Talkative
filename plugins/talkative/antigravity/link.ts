@@ -3,7 +3,7 @@
 // window's title (title.sh). Words for the running turn go back as answers of a hook. Antigravity has nothing of the
 // kind for a session at rest or for an approval: those are typed in the terminal, after a look at the screen.
 import { closeSync, fstatSync, openSync, readSync, statSync } from "node:fs";
-import { Bridge, cut, titleOf, type Command, type Ports, type Session } from "../bridge/core.ts";
+import { Bridge, cut, takenBack, titleOf, type Command, type Ports, type Session } from "../bridge/core.ts";
 import { dialogOf, isBusy, lettersOf, promptOf, replyOf, squeeze, type Dialog, type Screen } from "./screen.ts";
 
 /** The terminal Antigravity runs in. */
@@ -1063,7 +1063,3 @@ export class Link {
     return false;
   }
 }
-
-/** Antigravity leaves a request that was stopped in the conversation without a mark, and the agent would act on it. */
-const takenBack = (words: string): string =>
-  `The user stopped this request: "${cut(words.split("\n\n[")[0]!, 500)}". Do not act on it and do not go on with that work, although it is still in the conversation. It counts again only if they ask for it once more after that.`;
