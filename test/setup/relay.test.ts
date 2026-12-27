@@ -183,16 +183,49 @@ test("doctor says what is wrong with a relay, and when it runs all is well", asy
 });
 
 test("unpair changes what the phone's token is good for, with a relay and without", () => {
+  const { sys } = computer({ tailscale: true });
   initConfig({ bind: IP, project: home });
   writePaired(new Date());
-  expect(unpair(() => {})).toBe(0);
+  expect(unpair(sys, () => {})).toBe(0);
   expect(loadConfig().voice.room).toMatch(/^talkative-[0-9a-f]{16}$/);
   expect(readFileSync(pairedPath(), "utf8")).toBe("");
   setRelay(true);
   saveRelay({ ...keys(), pairing: newRelayPairing() });
   const { room } = loadConfig().voice;
-  expect(unpair(() => {})).toBe(0);
+  expect(unpair(sys, () => {})).toBe(0);
   expect([loadRelay(), loadConfig().voice.room]).toEqual([keys(), room]);
+});
+
+test("where only the agents are, unpair changes nothing and says where to run it", () => {
+  const path = join(process.env.TALKATIVE_HOME!, "config.json");
+  const { sys } = computer({ tailscale: true });
+  const said: string[] = [];
+  for (const byRelay of [false, true]) {
+    initConfig({ bind: "100.99.99.99", project: home, live: true, force: true, relay: byRelay });
+    const before = readFileSync(path, "utf8");
+    expect(unpair(sys, (s) => said.push(s))).toBe(1);
+    expect(errors.at(-1)).toContain("100.99.99.99");
+    expect([said, readFileSync(path, "utf8"), existsSync(pairedPath())]).toEqual([[], before, false]);
+  }
+});
+
+test("unpair works where the phone was paired, also without the Tailscale address from then", () => {
+  const { sys } = computer();
+  // the voice side made its keys here, and Tailscale has been taken off since
+  initConfig({ bind: IP, project: home });
+  writeFileSync(join(process.env.TALKATIVE_HOME!, "keys.json"), "{}");
+  expect(unpair(sys, () => {})).toBe(0);
+  expect(loadConfig().voice.room).toMatch(/^talkative-[0-9a-f]{16}$/);
+  setRelay(true);
+  saveRelay({ ...keys(), pairing: newRelayPairing() });
+  expect(unpair(sys, () => {})).toBe(0);
+  expect(loadRelay()).toEqual(keys());
+  // set up by a relay from the beginning, and not started yet
+  rmSync(process.env.TALKATIVE_HOME!, { recursive: true });
+  initConfig({ bind: "127.0.0.1", project: home, relay: true });
+  saveRelay({ ...keys(), pairing: newRelayPairing() });
+  expect(unpair(sys, () => {})).toBe(0);
+  expect([loadRelay(), errors]).toEqual([keys(), []]);
 });
 
 test("pair by a relay asks the voice side for a code, shows it, and stays until it was used", async () => {
