@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { Room as LkRoom, RoomEvent } from "@livekit/rtc-node";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { initConfig, loadConfig, pairedPath, pairRequestPath, setRelay, setRoom, writePaired, writeSecretFile } from "../../src/config";
+import { codePath, initConfig, loadConfig, pairedPath, pairRequestPath, setRelay, setRoom, writeCode, writePaired, writeSecretFile } from "../../src/config";
 import { loadRelay, newRelayPairing, relayPath, saveRelay } from "../../src/relay";
+import { PhonePairing } from "../../src/shared/pair-exchange";
+import { readRelayPairLink } from "../../src/shared/pair-link";
 import type { FromPhone, ToPhone } from "../../src/shared/phone";
 import { PhoneConnection, SAYS, type PhoneConnectionOptions, type Spec } from "../../src/voice/connection";
 import type { Way, WayEvents } from "../../src/voice/way";
@@ -256,4 +259,48 @@ test("a code asked for while the speech models still load is not lost, and neith
   await c.start();
   expect(ways.map((w) => w.did)).toEqual([["open", "stop"], ["open", "start"]]);
   await c.stop();
+});
+
+test("a code of the relay's that is still open ends when the phone comes another way", async () => {
+  saveRelay({ ...keys(), pairing: newRelayPairing() });
+  initConfig({ bind: "127.0.0.1", project: "/tmp", relay: true });
+  const code = () => readFileSync(codePath(), "utf8").trim();
+  // the room where the relay's code pairs, without a relay
+  const rooms: LkRoom[] = [];
+  const answers: Uint8Array[] = [];
+  const connect = spyOn(LkRoom.prototype, "connect").mockImplementation(async function (this: LkRoom) {
+    rooms.push(Object.assign(this, { localParticipant: { publishData: async (p: Uint8Array) => void answers.push(p) } }) as unknown as LkRoom);
+  });
+  const disconnect = spyOn(LkRoom.prototype, "disconnect").mockImplementation(async () => {});
+  // what waits for minutes, for as long as it does
+  const minutes = new Map<unknown, () => void>();
+  const [set, clear] = [setTimeout, clearTimeout];
+  const waits = spyOn(globalThis, "setTimeout").mockImplementation(((what: () => void, ms: number) => {
+    const t = set(what, ms);
+    if (ms > 60_000) minutes.set(t, what);
+    return t;
+  }) as typeof setTimeout);
+  const ends = spyOn(globalThis, "clearTimeout").mockImplementation((t) => (minutes.delete(t), clear(t as Timer)));
+  try {
+    const { c, ways } = await rig();
+    writeFileSync(pairRequestPath(), "");
+    look(c);
+    await until(() => minutes.size === 2);
+    const phone = new PhonePairing({ secret: readRelayPairLink(code())!.secret });
+    const change = c.change("1", "tailscale");
+    await until(() => ways[0]!.sent.length === 1);
+    ways[1]!.open = async () => void writeCode("amber wire lantern");
+    ways[1]!.comes();
+    expect(await change).toBeUndefined();
+    expect(code()).toBe("amber wire lantern");
+    // five minutes later
+    for (const lapse of minutes.values()) lapse();
+    expect(code()).toBe("amber wire lantern");
+    // and somebody scans the old one, with their last words for the pairing already on the way
+    for (let said = phone.say(); said; said = answers.length ? (phone.receive(answers.shift()!).reply ?? null) : null) rooms[0]!.emit(RoomEvent.DataReceived, said);
+    expect([c.kind, ways.length, loadRelay()]).toEqual(["local", 2, keys()]);
+    await c.stop();
+  } finally {
+    for (const spy of [connect, disconnect, waits, ends]) spy.mockRestore();
+  }
 });
