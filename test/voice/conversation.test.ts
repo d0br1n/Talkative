@@ -977,6 +977,25 @@ describe("nothing the owner said is lost without a word", () => {
     expect(r.spoken()).toEqual([]);
   });
 
+  test("words the agent side refuses after the link dropped are missed aloud, once", async () => {
+    const r = await sessionRig({ list: [session("login", "Fix the login redirect")], focus: "login" });
+    r.said("Run the tests");
+    await settle(); // it has them
+    r.conv.onAgentConnection(false);
+    r.conv.onAgentConnection(true);
+    const refused = { t: "turnEnd", turnId: "o-1", ok: false, error: "its terminal didn't answer", refused: true } as const;
+    r.agentSays({ t: "agent", state: "ready", backend: "t3" }, refused);
+    expect((await r.news()).filter((l) => l === LINES.notSent)).toHaveLength(1);
+    expect(r.phone.of("error")).toEqual([{ t: "error", text: "its terminal didn't answer" }]);
+    // one that only ended is still what was closed at the drop
+    r.said("And again");
+    r.conv.onAgentConnection(false);
+    r.conv.onAgentConnection(true);
+    r.phone.got = [];
+    r.agentSays({ t: "agent", state: "ready", backend: "t3" }, { t: "turnEnd", turnId: "o-2", ok: false, error: "interrupted" });
+    expect(r.phone.of("error")).toEqual([]);
+  });
+
   // both kinds of agent side
   const kinds: Record<string, () => Promise<ReturnType<typeof rig>>> = {
     alone: async () => rig(),

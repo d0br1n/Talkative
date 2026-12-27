@@ -18,7 +18,8 @@ export class ClosedTurns {
   ignores(m: AgentToVoice): boolean {
     if (!("turnId" in m) || !this.ids.has(m.turnId)) return false;
     if (m.t === "turnStart" || m.t === "turnEnd") this.ids.delete(m.turnId);
-    return m.t !== "turnStart";
+    // that the owner's words were refused is news to them, whatever was closed
+    return m.t !== "turnStart" && !(m.t === "turnEnd" && m.refused);
   }
 
   clear(): void {
