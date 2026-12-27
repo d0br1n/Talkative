@@ -187,13 +187,21 @@ example `<Name>'s AirPods` instead of the real name in a route line).
 
 Result:
 
-### 14. Reconnect while locked, without opening the app
+### 14. A long outage while locked
 
-Do: Join, lock the phone, and turn its network off (Wi-Fi and cellular, or Airplane Mode) for more
-than a minute. Turn it back on and leave the phone locked.
+Do: Talk, lock the phone, and turn the server's or the router's network off for five minutes, so that the phone stays
+as it is: Control Centre or Airplane Mode would wake the app. Turn it back on, leave the phone locked, and wait half a
+minute. Then speak. If nothing answers, ask for something aloud once more after two minutes. Only then open the app.
+Do it once more with the iPhone's own network: switch on Airplane Mode, lock the phone, and after five minutes switch it
+off from the lock screen.
 
-Expect: The app reconnects without being opened: speaking to it from the lock screen works again,
-and the phone log shows the reconnect. If it only reconnects once you open it, record that.
+Expect: The app comes back without being opened: speaking to it from the lock screen works again, and the voice is
+heard. If the voice is heard but you are not, write down whether that changed after a minute or two, or only when you
+opened the app. Then the microphone is on again at once, unless you had muted it yourself.
+
+Copy the lines of the phone log from "connection lost" on. They say how the sound engine was at each step, and how long
+ago each line was written. "microphone failed" with a number after "Audio engine returned error code" is what decides how
+this goes on: see [the design](../specs/2026-12-27-long-outages-design.md).
 
 Result:
 

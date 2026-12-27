@@ -94,7 +94,7 @@ final class RelayRoom {
                                   e2eeOptions: E2EEOptions(keyProvider: keys, encryptionType: .gcm))
         self.phone = phone
         self.keys = keys
-        room = Room(delegate: delegate, connectOptions: ConnectOptions(autoSubscribe: false), roomOptions: options)
+        room = Room(delegate: delegate, connectOptions: ConnectOptions(autoSubscribe: false, reconnectAttempts: RoomController.reconnectTries), roomOptions: options)
         room.add(delegate: sound)
     }
 

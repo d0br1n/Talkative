@@ -1,6 +1,17 @@
 import Foundation
 import LiveKit
 import TalkativeCore
+import UIKit
+
+/// Why the microphone is off although the owner wants it on.
+enum MicFailure {
+    /// The owner has not allowed it.
+    case denied
+    /// There is none, or not for this phone.
+    case missing
+    /// It did not start, or did not get through: later it may.
+    case notNow
+}
 
 /// The phone's end of the LiveKit room: joins with the paired token, publishes the microphone,
 /// plays the voice's audio, carries the phone protocol on the reliable data channel, and
@@ -12,8 +23,8 @@ final class RoomController {
     var onMessage: @MainActor (ToPhone) -> Void = { _ in }
     /// A message that could not be sent because the room is not connected, or nobody is there to get it.
     var onUnsent: @MainActor (FromPhone) -> Void = { _ in }
-    /// Publishing the microphone failed: the mic is off. `isDenied`: the owner has not allowed it.
-    var onMicFailed: @MainActor (_ isDenied: Bool) -> Void = { _ in }
+    /// Publishing the microphone failed: the mic is off.
+    var onMicFailed: @MainActor (MicFailure) -> Void = { _ in }
     /// A voice side joined the room this phone is in; called before it is greeted.
     var onVoiceJoined: @MainActor () -> Void = {}
     /// No voice side is in the room. Not by a relay: that is `connected` only with the computer.
@@ -59,6 +70,25 @@ final class RoomController {
     private static let drainInterval: UInt64 = 2_000_000_000
     /// The computer keeps 20 lines a second, and the greeting can fall into the same second as the lines after it.
     private static let drainLines = 10
+    /// LiveKit's own tries to get a lost connection back. Its microphone runs until it gets through, and that keeps the
+    /// app awake with the phone locked. When it gives up, only opening the app helps. 400 take from about 40 minutes to
+    /// under two hours: a computer that is off for the night must not empty the phone's battery.
+    static let reconnectTries = 400
+    /// The server forgets a phone it does not hear within this. LiveKit then has to join anew, and what it still held
+    /// to be sent is lost.
+    private static let serverMemory: TimeInterval = 20
+    /// Since when LiveKit has been trying to get the connection back.
+    private var lostSince: Date?
+    private let grace = Grace()
+    /// After a new join LiveKit publishes the microphone again, which may take this long.
+    private static let republishTime: UInt64 = 20_000_000_000
+    /// The sound engine may only start again when the app is opened.
+    private static let wakeTime: UInt64 = 2_000_000_000
+    private var micCheck: Task<Void, Never>?
+    /// How many of our own changes of the microphone are under way.
+    private var micChanges = 0
+    /// The sound engine is being put right after a microphone that failed.
+    private var soundRepair: Task<Void, Never>?
     private var tappedOutput: RemoteAudioTrack?
     private var tappedOutputSid: String?
 
@@ -85,9 +115,13 @@ final class RoomController {
         stop(.left)
     }
 
-    /// The owner looks at the app: rejoin now if that only waits for its time.
+    /// The owner looks at the app: rejoin now if that only waits for its time, and see that they can be heard.
     func hurry() {
-        guard wanted, let waiting = retryTask else { return }
+        guard wanted else { return }
+        guard let waiting = retryTask else {
+            if micCheck == nil { checkMicrophone(after: RoomController.wakeTime) }
+            return
+        }
         waiting.cancel()
         retryTask = nil
         attempt = 1
@@ -128,7 +162,7 @@ final class RoomController {
     /// Sends on the reliable channel, in order. `mic` also turns the local microphone on or off.
     func send(_ m: FromPhone) {
         if case .mic(let on) = m { setMicrophone(on) }
-        if hasListener || RoomController.isGreeting(m), transmit(m) { return }
+        if (hasListener && !isForgotten) || RoomController.isGreeting(m), transmit(m) { return }
         log.add(.info, "not sent while \(connection): \(RoomController.kind(m))")
         onUnsent(m)
     }
@@ -144,13 +178,16 @@ final class RoomController {
         generation += 1
         let gen = generation
         let old = room
+        lostSince = nil
+        micCheck?.cancel()
+        micCheck = nil
         detachTaps()
         relay?.end()
         relay = c.pairKey.flatMap { RelayRoom(key: $0, delegate: events) }
         // never by a relay without the key
         guard relay != nil || !c.isRelay else { return expire("the pairing is not whole") }
         if let relay { attach(relay) }
-        let r = relay?.room ?? Room(delegate: events)
+        let r = relay?.room ?? Room(delegate: events, connectOptions: ConnectOptions(reconnectAttempts: RoomController.reconnectTries))
         room = r
         if !isTrial { RelayRoom.guardMicrophone(with: relay?.sound) }
         micGiven = nil
@@ -162,6 +199,7 @@ final class RoomController {
         }
         Task { [weak self] in
             await old?.disconnect()
+            await self?.soundRepair?.value
             do {
                 try await r.connect(url: c.livekitURL, token: c.token)
                 guard let self, gen == self.generation else {
@@ -172,8 +210,11 @@ final class RoomController {
                 self.micGiven = self.micOn
                 if self.micOn {
                     self.audio.noteAppMicChange()
+                    self.micChanges += 1
+                    defer { self.micChanges -= 1 }
                     do {
                         try await r.localParticipant.setMicrophone(enabled: true)
+                        self.note("microphone published")
                     } catch {
                         if gen == self.generation { self.micNotPublished(error) }
                         else { self.log.add(.error, "microphone: \(RoomController.describe(error))") }
@@ -200,6 +241,7 @@ final class RoomController {
         // by a relay the computer may have been there before the microphone was
         if connection == .connected, relay == nil || !greeted { greet() }
         lookForVoice()
+        checkMicrophone(after: RoomController.republishTime)
     }
 
     /// By a relay nothing is said before the computer is there, and all of it again when it is there anew.
@@ -270,6 +312,10 @@ final class RoomController {
         retryTask?.cancel()
         retryTask = nil
         generation += 1
+        lostSince = nil
+        micCheck?.cancel()
+        micCheck = nil
+        grace.end()
         let old = room
         room = nil
         relay?.end()
@@ -298,6 +344,11 @@ final class RoomController {
     /// Somebody gets what is sent. LiveKit fills the list of the others on its own time after a join, and tells nobody.
     private var hasListener: Bool {
         relay != nil || room?.remoteParticipants.keys.contains { $0.stringValue.hasPrefix("voice-") } ?? false
+    }
+
+    /// LiveKit has tried for so long to get the connection back that nothing it still holds gets there.
+    private var isForgotten: Bool {
+        lostSince.map { Date().timeIntervalSince($0) > RoomController.serverMemory } ?? false
     }
 
     /// What the greeting says as well. It goes out also when nobody seems to be there: if the list was only late, the
@@ -356,7 +407,10 @@ final class RoomController {
         guard let r = room, r.connectionState == .connected else { return }
         micGiven = on
         audio.noteAppMicChange()
+        micChanges += 1
         Task { [weak self] in
+            defer { self?.micChanges -= 1 }
+            await self?.soundRepair?.value
             do {
                 try await r.localParticipant.setMicrophone(enabled: on)
             } catch {
@@ -385,8 +439,58 @@ final class RoomController {
     private func micFailed(_ error: Error) {
         micOn = false
         log.add(.error, "microphone: could not turn on, so it is off: \(RoomController.describe(error))")
-        onMicFailed((error as? LiveKitError)?.type == .deviceAccessDenied)
+        note("microphone failed")
+        repairSound(anew: (error as? LiveKitError)?.type == .audioEngine)
+        switch (error as? LiveKitError)?.type {
+        case .deviceAccessDenied?: onMicFailed(.denied)
+        case .deviceNotFound?, .insufficientPermissions?: onMicFailed(.missing)
+        default: onMicFailed(.notNow)
+        }
         if connection == .connected { _ = transmit(.mic(on: false)) }
+    }
+
+    /// What a failed microphone leaves behind in LiveKit's sound engine (2.20.0): it may still be recording, for nobody.
+    /// And to add the microphone the engine was stopped: when that fails, the voice stays silent, until the engine is
+    /// taken away and given back (`anew`). These calls wait for the engine, so not on the main thread.
+    private func repairSound(anew: Bool) {
+        let before = soundRepair
+        soundRepair = Task.detached {
+            await before?.value
+            try? AudioManager.shared.stopLocalRecording()
+            guard anew else { return }
+            try? AudioManager.shared.setEngineAvailability(.none)
+            try? AudioManager.shared.setEngineAvailability(.default)
+        }
+    }
+
+    /// Whether the owner can be heard. LiveKit only logs when it cannot publish the microphone again after a new join.
+    private func checkMicrophone(after wait: UInt64) {
+        micCheck?.cancel()
+        micCheck = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: wait)
+            let runs = await Task.detached { AudioManager.shared.isEngineRunning }.value
+            guard let self, !Task.isCancelled else { return }
+            self.micCheck = nil
+            self.grace.end()
+            guard self.micOn, self.micChanges == 0, let r = self.room, r.connectionState == .connected, self.lostSince == nil else { return }
+            if !r.localParticipant.isMicrophoneEnabled() {
+                self.log.add(.error, "microphone: on, but not published; publishing it again")
+                self.setMicrophone(true)
+            } else if !runs {
+                self.log.add(.error, "microphone: published, but the sound engine has stopped; joining again")
+                self.attempt = 1
+                self.connect()
+            }
+        }
+    }
+
+    /// For the log: whether iOS keeps the app and its sound going while the phone is locked.
+    private func note(_ what: String) {
+        let place = UIApplication.shared.applicationState == .background ? "in the background" : "open"
+        Task { [log] in
+            let runs = await Task.detached { AudioManager.shared.isEngineRunning }.value
+            log.add(.info, "\(what): the app is \(place), the sound engine \(runs ? "runs" : "has stopped")")
+        }
     }
 
     // MARK: - Room events (on the main actor, in the order LiveKit sent them)
@@ -395,7 +499,11 @@ final class RoomController {
         guard r === room else { return }
         switch state {
         case .connecting: set(attempt == 0 ? .connecting : .reconnecting)
-        case .reconnecting: set(.reconnecting)
+        case .reconnecting:
+            // LiveKit closes the old connection now, and its sound with it, and joins anew
+            grace.begin()
+            note("joining anew")
+            set(.reconnecting)
         case .connected: if relay?.isOpen ?? true { set(.connected) }
         default: break // disconnects arrive through `disconnected` or the join's error
         }
@@ -410,11 +518,16 @@ final class RoomController {
     /// Quick reconnects skip `stateChanged`; these cover both kinds.
     fileprivate func reconnectStarted(_ r: Room) {
         guard r === room else { return }
+        if lostSince == nil { lostSince = Date() }
+        micCheck?.cancel()
+        micCheck = nil
+        note("connection lost")
         set(.reconnecting)
     }
 
     fileprivate func reconnectCompleted(_ r: Room) {
         guard r === room, r.connectionState == .connected else { return }
+        lostSince = nil
         // Also covers a first join whose mic publish raced a reconnect and skipped `joined()`.
         joined()
     }
@@ -454,6 +567,9 @@ final class RoomController {
             return
         }
         log.add(.error, "disconnected: \(error.map { RoomController.describe($0) } ?? "no reason given")")
+        lostSince = nil
+        grace.begin()
+        note("LiveKit gave up")
         scheduleRetry()
     }
 

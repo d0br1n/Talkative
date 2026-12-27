@@ -40,6 +40,8 @@ final class AppModel: ObservableObject {
     /// The owner's mic choice when an interruption began (or their latest during it); nil when
     /// none is in progress.
     private var micBeforeInterruption: Bool?
+    /// Tries the microphone again while the phone is locked.
+    private var micTask: Task<Void, Never>?
     /// The owner is muted, and only says a phrase to try it out.
     private var mutesAfterTrying = false
     /// The scene is in the foreground and active.
@@ -297,6 +299,7 @@ final class AppModel: ObservableObject {
         watchApprovals()
         guard on else { return }
         expireApprovals()
+        endMicTries()
         endInterruption()
         room.hurry()
     }
@@ -312,7 +315,7 @@ final class AppModel: ObservableObject {
             log.add(.error, "audio session: reactivate failed, still interrupted: \(error.localizedDescription)")
             return false
         }
-        log.add(.info, "interruption: no end arrived; ending it now")
+        log.add(.info, "microphone: back to what the owner chose")
         interruptionEnded()
         return true
     }
@@ -386,13 +389,18 @@ final class AppModel: ObservableObject {
         room.onVoiceLeft = { [weak self] in self?.dispatch(.voiceLeft) }
         room.onMessage = { [weak self] m in self?.received(m) }
         room.onUnsent = { [weak self] m in self?.dispatch(.unsent(m)) }
-        room.onMicFailed = { [weak self] isDenied in
+        room.onMicFailed = { [weak self] why in
             guard let self else { return }
+            // in a pocket nobody sees that it is off: the choice is kept, as in a call
+            if why == .notNow, !self.active, self.state.mic, self.micBeforeInterruption == nil {
+                self.micBeforeInterruption = true
+                self.tryMicrophoneAgain()
+            }
             let trying = self.state.tryOut?.isListening == true
             self.dispatch(.sent(.mic(on: false)))
             // the computer has not heard of it, and would take the next words for the phrase
             if trying { self.room.send(.listen()) }
-            if isDenied {
+            if why == .denied {
                 self.dispatch(.received(.error(text: "Talkative may not use the microphone. Allow it in the Settings app, under Talkative.")))
             }
         }
@@ -511,7 +519,36 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The waits before each. Few: with the phone locked iOS may refuse every one, and each may cut the voice off.
+    private static let micTries: [UInt64] = [5_000_000_000, 20_000_000_000, 60_000_000_000]
+    /// How long the last one may take to fail.
+    private static let micAnswer: UInt64 = 20_000_000_000
+
+    private func tryMicrophoneAgain() {
+        guard micTask == nil else { return }
+        micTask = Task { [weak self] in
+            var tries = AppModel.micTries
+            while true {
+                try? await Task.sleep(nanoseconds: tries.first ?? AppModel.micAnswer)
+                guard let self, !Task.isCancelled else { return }
+                // it works again
+                guard self.micBeforeInterruption != nil else { return self.micTask = nil }
+                if self.state.connection == .connecting || self.state.connection == .reconnecting { continue }
+                // after the last one only opening the app, or a call that ends, tries again
+                guard self.state.connection == .connected, !tries.isEmpty else { return }
+                tries.removeFirst()
+                self.endInterruption()
+            }
+        }
+    }
+
+    private func endMicTries() {
+        micTask?.cancel()
+        micTask = nil
+    }
+
     private func interruptionBegan() {
+        endMicTries()
         if micBeforeInterruption == nil { micBeforeInterruption = state.mic }
         if state.mic { deliver(.mic(on: false)) }
     }
