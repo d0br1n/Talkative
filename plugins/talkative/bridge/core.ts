@@ -119,7 +119,7 @@ export function card(harness: string, tool: string, input: unknown): { step: Ste
 
 /** An approval as the card can hold it. What is left out is never left out without a word, and that comes first: who reads to the end of a long card? */
 export function fit(what: string, detail = ""): { what: string; detail?: string } {
-  if (what.length + detail.length + 2 <= CARD_CAP) return { what, ...(detail ? { detail } : {}) };
+  if ([what, detail].filter(Boolean).join("\n\n").length <= CARD_CAP) return { what, ...(detail ? { detail } : {}) };
   const start = cut(what);
   return { what: start, detail: [LEFT_OUT, cut(detail, CARD_CAP - start.length - LEFT_OUT.length - 4)].filter(Boolean).join("\n\n") };
 }
