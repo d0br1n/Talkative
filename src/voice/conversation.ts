@@ -149,6 +149,8 @@ export class VoiceConversation {
   private readonly unsure = new Map<string, ReturnType<typeof setTimeout>>();
   /** what the agent got from the owner: turns, and stops */
   private reached = 0;
+  /** how often the owner tapped Stop: that takes back what they had just said */
+  private taps = 0;
   /** the voice's own lines for a phone with the audio off, until they go out together */
   private unspoken: string[] = [];
   /** utterances being transcribed or acted on */
@@ -245,6 +247,7 @@ export class VoiceConversation {
     const knew = this.began;
     const barged = this.takeBarged();
     const tryOut = this.tryOuts.take();
+    const { taps } = this;
     // each link catches its own errors, so one bad utterance never stops the ones after it
     this.hearing = this.hearing.then(async () => {
       let text: string;
@@ -260,11 +263,14 @@ export class VoiceConversation {
         if (tryOut) {
           this.tryOuts.answer(tryOut, text);
           if (matchCommand(text, true) === "stop") this.command("stop");
+        } else if (text && taps !== this.taps && matchCommand(text, true) !== "stop") {
+          this.o.phone.send({ t: "heard", text });
+          this.announcements.now(LINES.notSent);
         } else if (text) this.heard(text, knew);
       } catch (e) {
         this.fail((e as Error).message);
       }
-      if (this.reached === reached) this.resume(barged);
+      if (this.reached === reached && this.taps === taps) this.resume(barged);
       else this.replies.clear();
     }).finally(() => {
       this.transcribing--;
@@ -380,6 +386,11 @@ export class VoiceConversation {
     switch (c) {
       case "stop":
         this.reached++;
+        if (byPhone) {
+          // before it counts: what the owner said until now ends here, and is taken back like one being transcribed
+          if (this.ear.pausing) this.ear.part();
+          this.taps++;
+        }
         this.silenceAll();
         this.replies.clear();
         this.cut();

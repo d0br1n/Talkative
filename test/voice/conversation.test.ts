@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { SETTINGS_NOT_SENT } from "../../src/voice/conversation.js";
 import { LINES } from "../../src/voice/lines.js";
 import { Mouth } from "../../src/voice/mouth.js";
-import { FakePhone, FakeSpeaker, FakeTts, rig, settle } from "./harness.js";
+import { FakePhone, FakeSpeaker, FakeTts, rig, session, sessionRig, settle, silence } from "./harness.js";
 
 const APPROVAL = { t: "approval", id: "req-1", tool: "Bash", summary: "Bash: git push origin main", detail: "{}" } as const;
 
@@ -908,5 +908,77 @@ describe("nothing the owner said is lost without a word", () => {
       { t: "heard", text: "Continue" }, { t: "narration", text: LINES.nothingWaiting },
     ]);
     expect(r.spoken()).toEqual([]);
+  });
+
+  // both kinds of agent side
+  const kinds: Record<string, () => Promise<ReturnType<typeof rig>>> = {
+    alone: async () => rig(),
+    "with sessions": () => sessionRig({ list: [session("login", "Fix the login redirect")], focus: "login" }),
+  };
+  for (const [kind, make] of Object.entries(kinds)) {
+    /** The owner says this and taps Stop: in the pause that would end it, or while it is transcribed. */
+    const tapped = async (text: string, when: "in the pause" | "while transcribing") => {
+      const r = await make();
+      const { transcribe } = r.stt;
+      let done: (text: string) => void = () => {};
+      const asked = new Promise<void>((yes) => {
+        r.stt.transcribe = () => new Promise((resolve) => {
+          done = resolve;
+          yes();
+        });
+      });
+      r.talk(600);
+      r.feed(silence, when === "in the pause" ? 240 : 400);
+      if (when === "while transcribing") await asked;
+      r.conv.onPhone({ t: "command", name: "stop" });
+      r.feed(silence, 400);
+      await asked;
+      done(text);
+      r.stt.transcribe = transcribe;
+      await settle();
+      return r;
+    };
+    for (const when of ["in the pause", "while transcribing"] as const) {
+      test(`${kind}: Stop tapped ${when} takes back what was just said, and says so`, async () => {
+        const r = await tapped("Delete the old branches", when);
+        expect(r.agent.sent).toEqual([{ t: "interrupt" }]);
+        expect(r.phone.of("heard").map((m) => m.text)).toEqual(["Delete the old branches"]);
+        expect(r.spoken().at(-1)).toBe(LINES.notSent);
+        // what is said after the tap is for the agent
+        await r.utter("List them");
+        expect(r.agent.of("turn").map((m) => m.text)).toEqual(["List them"]);
+      });
+      test(`${kind}: Stop said and tapped ${when} is no lost turn`, async () => {
+        const r = await tapped("Stop.", when);
+        expect(r.agent.of("turn")).toEqual([]);
+        expect(r.agent.of("interrupt").length).toBeGreaterThan(0);
+        expect(r.spoken()).not.toContain(LINES.notSent);
+      });
+    }
+    test(`${kind}: words still being spoken when Stop is tapped are sent`, async () => {
+      const r = await make();
+      r.stt.texts.push("Delete the old branches");
+      r.talk(400);
+      r.conv.onPhone({ t: "command", name: "stop" });
+      r.talk(400);
+      r.pause();
+      await settle();
+      expect(r.agent.of("turn").map((m) => m.text)).toEqual(["Delete the old branches"]);
+    });
+  }
+
+  test("a reply that Stop silenced stays silent, whatever the owner's sound was", async () => {
+    const r = await sessionRig({ list: [session("login", "Fix the login redirect")], focus: "login" });
+    r.speaker.auto = false;
+    r.said("Tell me a story");
+    r.agentSays({ t: "turnStart", turnId: "o-1", origin: "owner", session: "login" }, { t: "delta", turnId: "o-1", block: 0, text: "Once upon a time there was a fox. " });
+    await settle();
+    r.talk(600); // cuts the reply
+    r.pause(); // the transcription brings no words
+    r.conv.onPhone({ t: "command", name: "stop" });
+    r.speaker.auto = true;
+    await settle();
+    r.agentSays({ t: "delta", turnId: "o-1", block: 0, text: "It ran into the woods. " });
+    expect(await r.news()).not.toContain("It ran into the woods.");
   });
 });
