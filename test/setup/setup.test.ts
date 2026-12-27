@@ -176,7 +176,8 @@ test("it changes too when the free voice came before the rest did, and leaves an
   let all = false;
   using _ = downloads(sys, (url) => all || url.includes(VOICE_MODEL));
   await expect(setup(sys, [], () => {})).rejects.toThrow("could not download");
-  await Bun.sleep(50);
+  // the one that works goes on after the other has failed
+  for (const end = Date.now() + 4_000; !modelDir(sys, VOICE_MODEL) && Date.now() < end; ) await Bun.sleep(5);
   expect(modelDir(sys, VOICE_MODEL)).not.toBeNull();
   all = true;
   expect(await setup(sys, [], () => {})).toBe(0);
