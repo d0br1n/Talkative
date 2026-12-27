@@ -5,6 +5,7 @@ import type { T3Down } from "../../src/t3/client";
 import { RpcLostError } from "../../src/t3/rpc";
 import { toConfig, toProjection, toShellItem, toThreadItem, type ThreadItem } from "../../src/t3/wire";
 import { until } from "../agent/helpers";
+import { rig } from "../voice/harness";
 
 const CONFIG = toConfig({
   providers: [
@@ -868,6 +869,20 @@ test("a voice that connects late gets the state, the sessions and all that waits
   x.update(shell("billing", pending("r1")));
   await until(() => x.all("approval").length > 0);
   expect(x.c.resend().map((m) => m.t)).toEqual(["agent", "sessions", "approval"]);
+});
+
+test("the phone still shows the jobs that run when the voice has lost the link and has it again", () => {
+  const x = make({ threads: [shell("billing", { pendingBackgroundTasks: [{ taskId: "b", description: "dev\nserver" }] })], saved: { focus: "billing", followed: ["billing"] } });
+  const r = rig();
+  for (const m of x.out) r.conv.onAgent(m);
+  expect(r.phone.last("status")?.jobs).toBe(1);
+  r.conv.onAgentConnection(false);
+  x.c.linkDown();
+  expect(r.phone.last("status")?.jobs).toBe(0);
+  r.conv.onAgentConnection(true);
+  for (const m of x.c.resend()) r.conv.onAgent(m);
+  expect(r.phone.last("status")?.jobs).toBe(1);
+  expect(x.c.resend()).toContainEqual({ t: "job", phase: "start", id: "b", label: "dev server" });
 });
 
 test("a request only T3 Code can take is said once", async () => {

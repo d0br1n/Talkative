@@ -172,9 +172,9 @@ export class Coordinator implements AgentHost {
     return [...this.pending.values()].map((p) => p.msg);
   }
 
-  /** The agent's state, never known from the link alone, then its pending approvals. */
+  /** The agent's state, never known from the link alone, then its jobs, which a voice forgets with the link, and its pending approvals. */
   resend(): AgentToVoice[] {
-    return [...(this.lastState ? [this.lastState] : []), ...this.pendingApprovals()];
+    return [...(this.lastState ? [this.lastState] : []), ...this.jobs.starts(), ...this.pendingApprovals()];
   }
 
   /** Expire approvals whose deadline passed. Runs on a 1 s interval and lazily on every read. */

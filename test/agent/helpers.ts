@@ -12,6 +12,19 @@ export function fakeSpawn(fixture: string): { spawn: Spawn; log: string } {
   };
 }
 
+/** A Claude inside the test, for what no fixture can hold: it says what the test tells it to, and keeps what it was sent. */
+export function scriptedClaude(): { spawn: Spawn; says: (ev: object) => void; sent: any[] } {
+  const sent: any[] = [];
+  let out!: ReadableStreamDefaultController<any>;
+  return {
+    sent, says: (ev) => out.enqueue(ev),
+    spawn: () => ({
+      write: (o) => void sent.push(o), lines: new ReadableStream({ start: (c) => void (out = c) }),
+      stderrTail: () => "", exited: new Promise(() => {}), kill() {},
+    }),
+  };
+}
+
 export function readLog(log: string): { args?: string[]; stdin?: any }[] {
   if (!existsSync(log)) return [];
   return readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));

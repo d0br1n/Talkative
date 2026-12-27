@@ -199,6 +199,7 @@ export class Connector implements AgentHost {
     if (this.up) out.push(this.sessionsMessage(), ...this.untold.values());
     for (const a of this.approvals.values()) out.push(a.msg);
     for (const [id, a] of this.asks) out.push(this.question(id, a));
+    for (const [id, label] of this.jobs) out.push({ t: "job", phase: "start", id, label: oneLine(label) });
     return out;
   }
 
