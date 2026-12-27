@@ -111,7 +111,8 @@ export function unpair(sys: Sys, say: Say = console.log): number {
     return 1;
   }
   if (saved) saveRelay({ ...saved, pairing: undefined });
-  else if (!voice.relay) setRoom(`talkative-${randomBytes(8).toString("hex")}`);
+  // with a relay too: until the next start the voice side may still be the one without it
+  setRoom(`talkative-${randomBytes(8).toString("hex")}`);
   clearPaired();
   say("The iPhone is no longer paired, and can't talk to this computer any more. `talkative pair` pairs one again.");
   return 0;

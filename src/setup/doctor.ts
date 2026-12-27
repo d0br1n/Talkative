@@ -1,7 +1,7 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { homeDir, livePath, loadConfig, RESEARCH_VOICE, pairedPath, type Config } from "../config";
-import { loadRelay, WHY, type Answer, type SavedRelay } from "../relay";
+import { loadRelay, relayPath, WHY, type Answer, type SavedRelay } from "../relay";
 import { harnessesHere } from "./harnesses";
 import { hasAddress, isVoiceSide, livekitCommand, MODELS, modelDir, paths, program, RESEARCH_MODEL, speechWorks } from "./parts";
 import { byHand, foreign, manager, SERVICES } from "./services";
@@ -30,7 +30,7 @@ function relayStep(saved: SavedRelay | null, answer: Answer | null, talkative: s
   const step = { id: "relay", title: "Relay" };
   // only the owner has the keys, and an agent should not see them
   const fix = `Run \`${talkative} relay\` in a terminal of your own`;
-  if (!saved || !answer) return { ...step, state: "owner", detail: "chosen, but it has no address and keys yet", fix };
+  if (!saved || !answer) return { ...step, state: "owner", detail: existsSync(relayPath()) ? `${relayPath()} is broken` : "chosen, but it has no address and keys yet", fix };
   if (answer === "ok") return { ...step, state: "ok", detail: "answers. The iPhone needs no Tailscale" };
   return {
     ...step, state: "owner", detail: WHY[answer],

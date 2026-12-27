@@ -182,6 +182,15 @@ test("doctor says what is wrong with a relay, and when it runs all is well", asy
   expect([loadConfig().voice.bind, readFileSync(pairedPath(), "utf8") !== ""]).toEqual(["127.0.0.1", true]);
 });
 
+test("doctor tells a broken relay.json from one that is not there", async () => {
+  const { sys } = computer();
+  initConfig({ bind: "127.0.0.1", project: home, relay: true });
+  const said = async () => (await examine(sys)).find((s) => s.id === "relay");
+  expect(await said()).toMatchObject({ state: "owner", detail: "chosen, but it has no address and keys yet" });
+  writeFileSync(relayPath(), '{"address": "wss://');
+  expect(await said()).toMatchObject({ state: "owner", detail: `${relayPath()} is broken`, fix: expect.stringContaining("relay`") });
+});
+
 test("unpair changes what the phone's token is good for, with a relay and without", () => {
   const { sys } = computer({ tailscale: true });
   initConfig({ bind: IP, project: home });
@@ -191,9 +200,11 @@ test("unpair changes what the phone's token is good for, with a relay and withou
   expect(readFileSync(pairedPath(), "utf8")).toBe("");
   setRelay(true);
   saveRelay({ ...keys(), pairing: newRelayPairing() });
+  // until the next start the voice side may still be the one without the relay
   const { room } = loadConfig().voice;
   expect(unpair(sys, () => {})).toBe(0);
-  expect([loadRelay(), loadConfig().voice.room]).toEqual([keys(), room]);
+  expect(loadRelay()).toEqual(keys());
+  expect(loadConfig().voice.room).not.toBe(room);
 });
 
 test("where only the agents are, unpair changes nothing and says where to run it", () => {
@@ -206,6 +217,15 @@ test("where only the agents are, unpair changes nothing and says where to run it
     expect(unpair(sys, (s) => said.push(s))).toBe(1);
     expect(errors.at(-1)).toContain("100.99.99.99");
     expect([said, readFileSync(path, "utf8"), existsSync(pairedPath())]).toEqual([[], before, false]);
+  }
+});
+
+test("where only the agents are, pair says which computer shows the code", async () => {
+  const { sys } = computer({ tailscale: true });
+  for (const byRelay of [false, true]) {
+    initConfig({ bind: "100.99.99.99", project: home, live: true, force: true, relay: byRelay });
+    expect(await pair({ print: () => {}, wait: false, sys })).toBe(1);
+    expect(errors.at(-1)).toBe("The voice side is on another computer, 100.99.99.99, and the iPhone pairs with that one: run this there.");
   }
 });
 
