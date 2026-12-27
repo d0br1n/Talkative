@@ -1,5 +1,5 @@
 // One session that is open in an OpenCode 2 terminal, linked to Talkative. OpenCode's own events say what happens in it.
-import { Bridge, cut, describe, titleOf, type Command, type Ports, type Session } from "../bridge/core";
+import { Bridge, card, cut, detail, isUnclear, plainValue, titleOf, type Command, type Ports, type Session } from "../bridge/core";
 
 /** What OpenCode's server tells its terminals. */
 export interface Happening { type: string; id?: string; created?: number; data: any }
@@ -36,20 +36,16 @@ const ASK_MS = 250;
 /** How long new words wait to hear what became of those that were taken back. */
 const KNOWN_MS = 1_000;
 
-const HOW = { succeeded: "ok", failed: "failed", interrupted: "stopped" } as const;
+const UNTOLD = "OpenCode didn't say more. Its terminal shows it.";
 
-/** What an approval is about, beyond its one line. */
-function detail(input: any): string {
-  if (typeof input?.oldString === "string") return `- ${input.oldString}\n+ ${input.newString ?? ""}`;
-  return String(input?.content ?? input?.patchText ?? input?.code ?? input?.description ?? "");
-}
+const HOW = { succeeded: "ok", failed: "failed", interrupted: "stopped" } as const;
 
 /** What was said, as the value this field takes. */
 export function valueOf(f: Field, said: string): string | number | boolean | string[] {
   const option = (s: string) => f.options?.find((o) => o.label.toLowerCase() === s.trim().toLowerCase())?.value;
   switch (f.type) {
-    case "boolean": return /^\W*(yes|true|yeah|yep|sure|ok)/i.test(said);
-    case "number": case "integer": return Number(said.replace(/[^\d.-]/g, ""));
+    case "boolean": return plainValue("boolean", said);
+    case "number": case "integer": return plainValue("number", said);
     case "multiselect": {
       const whole = option(said);
       if (whole !== undefined) return [whole];
@@ -346,8 +342,12 @@ export class OpenSession {
       const about = p.resources.join(", ");
       // the whole command, not only the part of it that a rule is about
       const [name, input] = call?.name === p.action ? [call.name, call.input] : [p.action, p.action === "shell" ? { command: about } : { path: about }];
-      const from = call && call.name !== p.action ? describe(call.name, call.input).what : "";
-      this.bridge.approval(p.id, name, input, [p.message, from === about ? "" : from, detail(call?.input)].filter(Boolean).join("\n\n"));
+      const from = call && call.name !== p.action ? card("", call.name, call.input).what : "";
+      // a new file is asked for as an edit of it
+      const same = p.action === "edit" && from === `${call?.name}: ${about}`;
+      this.bridge.approval(p.id, name, input, [p.message, same ? "" : from, call ? detail("OpenCode", call.name, call.input) : UNTOLD].filter(Boolean).join("\n\n"),
+        // an MCP server's tool has the server's name and a _ before its own, and OpenCode asks for none of its own under such a name
+        !name.includes("_"));
     }, ASK_MS);
     this.asks.set(p.id, { sessionID: p.sessionID, timer });
   }
@@ -367,12 +367,14 @@ export class OpenSession {
     if (!a?.form) return;
     const answer: Answer = {};
     for (const f of a.form.fields) if (answers[f.key] !== undefined) answer[f.key] = valueOf(f, answers[f.key]!);
-    this.client().session.form.reply({ sessionID: a.sessionID, formID: id, answer }).catch(() => {
-      // OpenCode wants something else, and only its own dialog says what
+    const toDesk = () => {
       if (!this.asks.has(id)) return;
       this.bridge.over(id);
       this.bridge.desk(`${id}-desk`);
-    });
+    };
+    if (a.form.fields.some((f) => isUnclear(f.type, answer[f.key]))) return toDesk();
+    // OpenCode wants something else, and only its own dialog says what
+    this.client().session.form.reply({ sessionID: a.sessionID, formID: id, answer }).catch(toDesk);
   }
 
   private over(id: string, allow?: boolean): void {

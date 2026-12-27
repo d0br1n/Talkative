@@ -194,18 +194,20 @@ const nameOf = (text: unknown): string => titleOf(String(text ?? "").split(NOTE)
 
 const ACTION: Record<string, Step> = { read: "read", listFiles: "find", search: "find" };
 
-function commandOf(c: any): { step: Step; what: string } {
+/** `whole`: for a command that seems only to read, Codex names what it reads and leaves out the rest, a `tee` or an `awk` too. */
+function commandOf(c: any, whole = false): { step: Step; what: string } {
   const actions: any[] = c.commandActions ?? [];
+  const short = whole && c.command && actions.some((a) => a.type !== "unknown") ? "" : actions.map((a) => a.command).join(" && ");
   // without the shell it is wrapped in
-  const what = actions.map((a) => a.command).join(" && ") || String(c.command ?? "").replace(/^\S*sh -l?c '([\s\S]*)'$/, "$1");
+  const what = short || String(c.command ?? "").replace(/^\S*sh -l?c '([\s\S]*)'$/, "$1");
   const steps = new Set(actions.map((a) => ACTION[a.type] ?? "run"));
-  return { step: steps.size === 1 ? [...steps][0]! : "run", what: cut(what) };
+  return { step: steps.size === 1 ? [...steps][0]! : "run", what };
 }
 
 /** What an item does, or null when it is no step of the agent's work. */
 function stepOf(i: any): { step: Step; what: string } | null {
   switch (i.type) {
-    case "commandExecution": return commandOf(i);
+    case "commandExecution": return { ...commandOf(i), what: cut(commandOf(i).what) };
     case "fileChange": return { step: "edit", what: cut((i.changes ?? []).map((c: any) => c.path).join(", ")) };
     case "webSearch": return { step: "search", what: cut(i.query ?? "") };
     case "mcpToolCall": return { step: "other", what: cut(`${i.server}: ${i.tool}`) };
@@ -683,7 +685,7 @@ export class Codex {
     if (s.asks.has(id)) return;
     const card = (step: Step, what: string, detail: string) => {
       s.asks.set(id, { rpc, thread, by: "decide" });
-      this.tell(s, { t: "approval", id, step, what, ...(detail ? { detail: cut(detail, 4_000) } : {}) });
+      this.tell(s, { t: "approval", id, step, what, ...(detail ? { detail } : {}) });
     };
     const desk = () => {
       s.asks.set(id, { rpc, thread, by: null });
@@ -696,7 +698,7 @@ export class Codex {
         if (Array.isArray(p.availableDecisions) && !p.availableDecisions.includes("accept")) return desk();
         const host = p.networkApprovalContext?.host;
         if (host) return card("other", cut(`connect to ${host}`), String(p.reason ?? ""));
-        const { what } = commandOf(p);
+        const { what } = commandOf(p, true);
         return card("run", what, String(p.reason ?? ""));
       }
       case "item/fileChange/requestApproval": {
@@ -707,7 +709,8 @@ export class Codex {
       }
       case "item/tool/requestUserInput": {
         const all: any[] = p.questions ?? [];
-        if (!all.length || all.some((q) => q.isSecret)) return desk();
+        // an MCP server's tool is asked for in this way too, without what it gets
+        if (!all.length || all.some((q) => q.isSecret || /^(mcp_tool_call_approval|codex-mcp-)/.test(String(q.id)))) return desk();
         s.asks.set(id, { rpc, thread, by: "answer" });
         const questions = all.map((q) => ({ id: String(q.id), text: String(q.question), options: (q.options ?? []).map((o: any) => String(o.label)) }));
         return this.tell(s, { t: "question", id, questions });

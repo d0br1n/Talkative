@@ -44,6 +44,9 @@ const BATCH = 200;
 /** The agent side takes a megabyte at a time, and a letter can be three bytes. */
 const BATCH_LETTERS = 250_000;
 const WHAT_CAP = 2_000;
+/** What an approval is about and its details go on the phone's card together, which holds no more than this. */
+const CARD_CAP = 4_000;
+const LEFT_OUT = "Too long for this card: some of it is left out.";
 
 /** One line of at most this length, never ending in half a character. */
 export function cut(s: string, cap = WHAT_CAP): string {
@@ -56,22 +59,81 @@ export function titleOf(prompt: string): string {
   return cut(line, 60);
 }
 
-const STEPS: [RegExp, Step][] = [
-  [/^(bash|shell|run|exec|terminal|powershell|local_shell|run_shell_command|execute)/i, "run"],
-  [/^(edit|write|multiedit|notebookedit|apply_?patch|patch|replace|create|str_replace)/i, "edit"],
-  [/^(websearch|webfetch|web_?fetch|web_?search|google_web_search|fetch)/i, "search"],
-  [/^(grep|glob|find|search|ls|list)/i, "find"],
-  [/^(read|view|cat|open)/i, "read"],
-];
+/**
+ * For a harness that leaves a request that was stopped in the conversation without a mark: the agent would act on it
+ * with the next words. It names the request.
+ */
+export const takenBack = (words: string): string =>
+  `The user stopped this request: "${cut(words.split("\n\n[")[0]!, 500)}". Do not act on it and do not go on with that work, although it is still in the conversation. It counts again only if they ask for it once more after that.`;
 
-/** What a tool call does, in the owner's words: a kind, and the one argument that says most. */
-export function describe(tool: string, input: unknown): { step: Step; what: string } {
-  const step = STEPS.find(([name]) => name.test(tool))?.[1] ?? "other";
+const YES = /^\W*(yes|true|yeah|yep|sure|ok|okay)\b/i;
+const NO = /^\W*(no(?=\W*$|[,.;!]|\s+(thank|please|don))|nope\b|nah\b|false\b|don['’]?t\b(?!\s+(know|care|mind)))/i;
+const MORE_THAN_A_FIGURE = /\b(minus|half|point|hundred|thousand|[mb]illion)\b|\dk\b/i;
+
+/**
+ * What was said to a field of a form that takes a yes or no, or a number. When it is not plainly one, it stays as it was
+ * said, and is for the desk: a guess would be acted on.
+ */
+export function plainValue(type: "boolean" | "number", said: string): boolean | number | string {
+  if (type === "boolean") return YES.test(said) || (NO.test(said) ? false : said);
+  const figures = said.match(/-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?/g) ?? [];
+  return figures.length === 1 && !MORE_THAN_A_FIGURE.test(said) ? Number(figures[0]!.replaceAll(",", "")) : said;
+}
+
+/** Whether these words are no answer to a field of this type. */
+export const isUnclear = (type: string | undefined, value: unknown): boolean => /^(boolean|number|integer)$/.test(type ?? "") && typeof value === "string";
+
+/** The tools each harness brings itself, by their whole names. One that only begins like these may do anything. */
+const OWN: Record<string, { [step in Step]?: string[] }> = {
+  Claude: { run: ["Bash", "BashOutput", "PowerShell"], edit: ["Edit", "MultiEdit", "Write", "NotebookEdit"], read: ["Read", "NotebookRead"], find: ["Grep", "Glob", "LS"], search: ["WebFetch", "WebSearch"] },
+  Copilot: { run: ["bash", "powershell"], edit: ["edit", "create", "str_replace_editor", "apply_patch"], read: ["view"], find: ["grep", "glob"], search: ["web_fetch", "web_search"] },
+  OpenCode: { run: ["bash", "shell", "execute"], edit: ["edit", "multiedit", "write", "patch", "apply_patch"], read: ["read"], find: ["grep", "glob", "list"], search: ["webfetch", "websearch", "codesearch"] },
+  Pi: { run: ["bash", "powershell"], edit: ["edit", "write"], read: ["read"], find: ["grep", "find", "ls"] },
+  Qwen: { run: ["run_shell_command"], edit: ["edit", "write_file", "notebook_edit"], read: ["read_file", "read_many_files"], find: ["grep_search", "glob", "list_directory"], search: ["web_fetch", "web_search"] },
+  Antigravity: { run: ["run_command"], edit: ["edit_file", "write_file"], read: ["read_file"], search: ["search_web", "read_url"] },
+};
+
+const stepOf = (harness: string, tool: string): Step => (Object.entries(OWN[harness] ?? {}).find(([, names]) => names.includes(tool))?.[0] ?? "other") as Step;
+
+function called(harness: string, tool: string, input: unknown): { step: Step; what: string } {
+  const step = stepOf(harness, tool);
   const args = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
   const pick = ["command", "cmd", "file_path", "filePath", "path", "absolute_path", "pattern", "query", "url", "description"].map((k) => args[k]).find((v) => typeof v === "string" && v)
     ?? (Array.isArray(args.command) ? args.command.join(" ") : undefined);
   const what = typeof pick === "string" ? pick : "";
-  return { step, what: cut(step === "other" ? (what ? `${tool}: ${what}` : tool) : what || tool) };
+  return { step, what: step === "other" ? (what ? `${tool}: ${what}` : tool) : what || tool };
+}
+
+/** What a tool call does, in the owner's words: a kind, and the one argument that says most. A tool that is not the harness's own has its name there. */
+export function describe(harness: string, tool: string, input: unknown): { step: Step; what: string } {
+  const { step, what } = called(harness, tool, input);
+  return { step, what: cut(what) };
+}
+
+/** The same for an approval, whole. The phone has no word of its own for a look at the web, so that is named too. */
+export function card(harness: string, tool: string, input: unknown): { step: Step; what: string } {
+  const { step, what } = called(harness, tool, input);
+  return { step, what: step === "search" ? called("", tool, input).what : what };
+}
+
+/** An approval as the card can hold it. What is left out is never left out without a word, and that comes first: who reads to the end of a long card? */
+export function fit(what: string, detail = ""): { what: string; detail?: string } {
+  if (what.length + detail.length + 2 <= CARD_CAP) return { what, ...(detail ? { detail } : {}) };
+  const start = cut(what);
+  return { what: start, detail: [LEFT_OUT, cut(detail, CARD_CAP - start.length - LEFT_OUT.length - 4)].filter(Boolean).join("\n\n") };
+}
+
+/** What the short forms below show, or may leave out. */
+const SHORT = ["command", "description", "timeout", "code", "path", "file_path", "filePath", "old_string", "oldString", "new_string", "newString", "content", "patchText"];
+
+/** What an approval is about, beyond its one line: what an edit writes, what a command is for, and otherwise all that the tool gets. */
+export function detail(harness: string, tool: string, input: unknown): string {
+  const a = (input ?? {}) as Record<string, unknown>;
+  const step = Object.keys(a).some((k) => !SHORT.includes(k) && a[k] !== false && a[k] != null) ? "other" : stepOf(harness, tool);
+  const [from, to] = [a.old_string ?? a.oldString, a.new_string ?? a.newString];
+  if (step === "edit" && typeof from === "string") return `- ${from}\n+ ${to ?? ""}`;
+  const text = step === "edit" ? a.content ?? a.patchText : step === "run" ? a.code ?? (a.command && (a.description ?? "")) : undefined;
+  return typeof text === "string" ? text : JSON.stringify(a, null, 2);
 }
 
 /**
@@ -175,7 +237,7 @@ export class Bridge {
   }
 
   tool(turn: string, id: string, phase: "start" | "end", tool: string, input: unknown): void {
-    this.add({ t: "tool", turn, id, phase, ...describe(tool, input) });
+    this.add({ t: "tool", turn, id, phase, ...describe(this.o.session().harness, tool, input) });
   }
 
   done(turn: string, how: "ok" | "stopped" | "failed", error?: string): void {
@@ -189,8 +251,10 @@ export class Bridge {
     this.send(this.background);
   }
 
-  approval(id: string, tool: string, input: unknown, detail?: string): void {
-    const e = { t: "approval", id, ...describe(tool, input), ...(detail ? { detail: cut(detail, 4_000) } : {}) };
+  /** `own`: not where the harness says that another program brought the tool, whatever that is called. */
+  approval(id: string, tool: string, input: unknown, detail?: string, own = true): void {
+    const { step, what } = card(own ? this.o.session().harness : "", tool, input);
+    const e = { t: "approval", id, step, ...fit(what, detail) };
     this.asks.set(id, e);
     this.send(e);
   }
@@ -284,6 +348,7 @@ export class Bridge {
     this.hubInfo = { url: hub.url, token: hub.token };
     this.boot = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     this.n = 0;
+    this.most = BATCH;
     this.after = 0;
     // what is open comes early: the agent side takes for over what the first batch does not mention
     const open = [...(this.background ? [this.background] : []), ...this.asks.values()];
@@ -294,16 +359,25 @@ export class Bridge {
   }
 
   private posting: Promise<void> | null = null;
+  /** how many events go into the next batch */
+  private most = BATCH;
 
   private async post(timeoutMs: number): Promise<void> {
     let [count, letters] = [0, 0];
-    while (count < Math.min(BATCH, this.out.length) && letters < BATCH_LETTERS) letters += JSON.stringify(this.out[count++]).length;
+    while (count < Math.min(this.most, this.out.length) && letters < BATCH_LETTERS) letters += JSON.stringify(this.out[count++]).length;
     const events = this.out.slice(0, count);
     this.stale = false;
     const r = await this.call("POST", "/v1/up", timeoutMs, JSON.stringify({ v: VERSION, boot: this.boot, n: this.n + 1, session: this.o.session(), events }));
     if (r.status === 410) return this.sleep();
-    // a batch it cannot read would be refused for ever
-    if (r.status !== 200 && r.status !== 400) throw new Error(`answered ${r.status}`);
+    // it is older than this plugin, and does not know something in here. It says of which kind that is: half of the batch
+    // each time, until there is only that one, and it is left out
+    if (r.status === 400 && events.some((e) => r.text.startsWith(`${e.t}: `))) {
+      this.most = events.length > 1 ? Math.ceil(events.length / 2) : BATCH;
+      if (events.length === 1) this.out.shift();
+      this.stale = true;
+      return;
+    }
+    if (r.status !== 200) throw new Error(`answered ${r.status}`);
     this.n++;
     this.out.splice(0, events.length);
   }

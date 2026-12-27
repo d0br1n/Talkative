@@ -1,5 +1,5 @@
 // What Claude Code tells its ordinary hooks (`plugins/talkative/claude/hook.sh`), for the session its bridge reports.
-import { cut, describe } from "../../plugins/talkative/bridge/core";
+import { card, cut, detail } from "../../plugins/talkative/bridge/core";
 import type { Mode } from "../shared/link";
 import type { LiveClient } from "./client";
 import type { LiveEvent } from "./protocol";
@@ -10,12 +10,6 @@ const idOf = (e: any): string => `live-claude-${String(e?.session_id ?? "")}`;
 
 /** Only sessions somebody sits at have a bridge: not `claude -p`, and not what T3 Code runs. */
 export const knowsClaude = (live: LiveClient, e: any): boolean => live.knows(idOf(e));
-
-/** What an approval is about, beyond its one line. */
-function detail(input: any): string {
-  if (typeof input?.old_string === "string") return `- ${input.old_string}\n+ ${input.new_string ?? ""}`;
-  return String(input?.content ?? input?.description ?? "");
-}
 
 /** Takes an event, and gives what the hook prints: the owner's answer on the phone, or null for none. */
 export async function claudeHook(live: LiveClient, e: any, signal: AbortSignal, again = false): Promise<object | null> {
@@ -33,11 +27,15 @@ export async function claudeHook(live: LiveClient, e: any, signal: AbortSignal, 
   const questions = tool === "AskUserQuestion" && Array.isArray(input.questions) ? input.questions : null;
   const ask: Extract<LiveEvent, { t: "approval" | "question" | "desk" }> = questions
     ? { t: "question", id, questions: questions.map((q: any) => ({ id: String(q?.question), text: String(q?.question), options: (Array.isArray(q?.options) ? q.options : []).map((o: any) => String(o?.label ?? "")) })) }
-    // the choice there is about how to go on, not only whether
-    : tool === "ExitPlanMode" ? { t: "desk", id }
-    : { t: "approval", id, ...describe(tool, input), detail: cut(detail(input), 4_000) };
+    // the choice there is about how to go on, not only whether. And a card does not make plain that a command leaves the sandbox
+    : tool === "ExitPlanMode" || input.dangerouslyDisableSandbox === true ? { t: "desk", id }
+    : { t: "approval", id, ...card("Claude", tool, input), detail: detail("Claude", tool, input) };
   // the desk sees what a subagent asks only once this hook has answered: the phone does not keep it for ever
   const agent = typeof e.agent_id === "string";
+  if (agent && ask.t === "desk") {
+    void live.ask(session, ask, new AbortController().signal);
+    return null;
+  }
   const until = agent ? AbortSignal.any([signal, AbortSignal.timeout(live.agentAskMs)]) : signal;
   const a = await live.ask(session, ask, until, { atDesk: !agent, again });
   if (!a && until.aborted && !signal.aborted) void live.ask(session, { t: "desk", id: `${id}-desk` }, new AbortController().signal);

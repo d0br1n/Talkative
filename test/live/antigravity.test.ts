@@ -619,6 +619,16 @@ test("a stop ends what went to the background, and lets no other step happen", a
   expect((await link.hook(fired("PreToolUse", run("t4", "make clean")))).say).toEqual({});
 });
 
+test("only what Antigravity itself brings is told by what it does", async () => {
+  const { a, link } = await linked();
+  await link.hook(fired("PreInvocation", { lastUserInput: "typed here" }));
+  for (const [id, name, args] of [["1", "find_and_delete", { Path: "/prod" }], ["2", "search_web", { query: "bun" }], ["3", "run_command", { CommandLine: "make" }]] as const) {
+    await link.hook(fired("PreToolUse", { toolCall: { id, name, args } }));
+  }
+  await until(() => a.all("tool").length > 1);
+  expect(a.all("tool").map((t) => t.summary)).toEqual(["Search: bun", "Run: make"]);
+});
+
 test("a stop without a turn's id is one for the turn that runs, and does nothing at rest", async () => {
   const { a, agy, link, id } = await linked();
   const stop = () => a.live().command({ type: "run.interrupt", threadId: id, runId: "" });
