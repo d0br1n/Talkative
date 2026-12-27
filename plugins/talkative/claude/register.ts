@@ -107,6 +107,8 @@ async function endTask($: any, task_id: string) {
 function act($: any, c: Command) {
   switch (c.t) {
     case 'say':
+      // said once more, they count
+      dropped = dropped.filter((s) => s.text !== c.text)
       held.push({ id: c.id, text: c.text })
       if (turn === null) release($)
       return

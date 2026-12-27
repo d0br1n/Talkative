@@ -69,7 +69,9 @@ async function linked(takes?: Parameters<typeof fakeClaude>[0]) {
     a, claude, say, given,
     /** The owner's words begin a turn. */
     async begun(id: string, turnId: string, text: string) {
+      const before = claude.submitted.length;
       say(id, text);
+      await until(() => claude.submitted.length > before);
       await claude.begins(turnId, await given(text));
       await until(() => a.all("turnStart").some((t) => t.turnId === id));
     },
@@ -133,6 +135,30 @@ test("a stop ends the turn and takes back the words that wait, and the agent is 
   await until(() => !!a.ended("o-1") && !!a.ended("o-2"));
   await sleep(60);
   expect(claude.submitted).toHaveLength(1);
+});
+
+test("words that were stopped on their way into a turn count when they are said again", async () => {
+  let arrive = () => {};
+  const { a, claude, say, given, begun } = await linked((text) => (text.startsWith("yes") && claude.submitted.length === 2 ? new Promise((resolve) => (arrive = resolve)) : Promise.resolve()));
+  await begun("o-1", "t1", "run the tests");
+  await claude.step("t1", "Running.", 1);
+  say("o-2", "yes, go on");
+  await sleep(50);
+  await claude.commandEnds();
+  await given("yes, go on");
+  // the stop comes while Claude Code takes them in
+  a.c.interrupt();
+  await until(() => claude.aborted.length === 1);
+  arrive();
+  await claude.completes("t1", "aborted");
+  await until(() => !!a.ended("o-2"));
+  await begun("o-3", "t2", "yes, go on");
+  await claude.step("t2", "Going on.");
+  await claude.completes("t2");
+  await until(() => !!a.ended("o-3"));
+  expect(a.ended("o-3")!.ok).toBe(true);
+  expect(a.text("o-3")).toBe("Going on.");
+  expect(claude.aborted).toEqual(["t1"]);
 });
 
 test("words that Claude Code does not take are refused with its reason", async () => {
