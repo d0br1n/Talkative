@@ -842,6 +842,11 @@ export class Connector implements AgentHost {
     if (now?.id !== was?.id || !known) void this.readRequests(t.id);
   }
 
+  /** A thread that is gone has no requests, and after a stop nobody asks for them. */
+  private wanted(id: string): boolean {
+    return !this.ended && this.up && this.dir.threads.has(id);
+  }
+
   /** Bring one thread's requests in line with T3 Code. The shell names at most one and none of its details. */
   private async readRequests(threadId: string): Promise<void> {
     if (this.reading.has(threadId)) return void this.reading.set(threadId, true);
@@ -850,14 +855,14 @@ export class Connector implements AgentHost {
       const p = await this.client.projection(threadId);
       this.applyRequests(threadId, p);
     } catch (e) {
-      if (!this.away(threadId)) {
+      if (this.wanted(threadId) && !this.away(threadId)) {
         console.error(`agent: could not read a session's requests: ${(e as Error).message}`);
-        setTimeout(() => this.up && void this.readRequests(threadId), this.o.settleMs ?? SETTLE_MS);
+        setTimeout(() => this.wanted(threadId) && void this.readRequests(threadId), this.o.settleMs ?? SETTLE_MS);
       }
     } finally {
       const again = this.reading.get(threadId);
       this.reading.delete(threadId);
-      if (again && this.up) void this.readRequests(threadId);
+      if (again && this.wanted(threadId)) void this.readRequests(threadId);
     }
   }
 
