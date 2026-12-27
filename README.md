@@ -105,10 +105,10 @@ These commands take the place of `/talkative-setup`. You still need the plugin a
 of this repository, with [Bun](https://bun.sh) and [uv](https://docs.astral.sh/uv/):
 
     bun install
-    bun src/main.ts setup            # speech engine, models, LiveKit and configuration, in ~/.talkative
-    bun src/main.ts doctor           # what is there and what is missing
-    bun src/main.ts start            # run everything now and at every login
-    bun src/main.ts pair             # the QR code for the iPhone
+    bun src/main.ts setup     # speech, LiveKit and the configuration, in ~/.talkative
+    bun src/main.ts doctor    # what is there and what is missing
+    bun src/main.ts start     # run everything now and at every login
+    bun src/main.ts pair      # the QR code for the iPhone
 
 [deploy/README.md](deploy/README.md) has the long way: every piece by itself, the two sides on two computers,
 [the sessions of T3 Code](deploy/README.md#talking-to-all-your-sessions-through-t3-code), and the relay.
