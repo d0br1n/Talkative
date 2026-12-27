@@ -603,6 +603,31 @@ describe("news from other sessions", () => {
       expect(await r.news()).toEqual([NEWS]);
     }
   });
+  test("what waits to be said when reading aloud goes off is shown, and nothing said before it", async () => {
+    const r = await on();
+    r.speaker.auto = false;
+    r.agentSays(DONE);
+    expect(await r.news()).toEqual([NEWS]);
+    r.said("explain it");
+    r.agentSays(
+      { t: "turnStart", turnId: "o-1", origin: "owner", session: "login" },
+      { t: "delta", turnId: "o-1", block: 0, text: "The first sentence is here. " },
+      { ...DONE, id: "e2", session: "tests", text: "They pass." }, // waits for the reply
+      { ...APPROVAL, session: LOGIN.title }, // waits for the mouth
+    );
+    await settle();
+    r.conv.onPhone({ t: "audio", on: false });
+    await settle();
+    expect(r.phone.of("narration")).toEqual([
+      { t: "narration", text: "Fix the login redirect needs your approval on your phone. Fix flaky checkout tests is done. They pass." },
+    ]);
+    // once
+    r.conv.onPhone({ t: "audio", on: false });
+    r.conv.onPhone({ t: "audio", on: true });
+    await settle();
+    expect(r.phone.of("narration")).toHaveLength(1);
+    expect(await r.news()).toEqual([]);
+  });
   test("a notice is spoken and shown", async () => {
     const r = await on();
     r.agentSays({ t: "notice", text: "`Deploy` needs something you can only give in T3 Code." });

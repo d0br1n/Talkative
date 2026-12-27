@@ -468,11 +468,12 @@ export class VoiceConversation {
   private setAudio(on: boolean): void {
     this.audio = on;
     if (!on) {
+      const waiting = this.announcements.take();
       this.gate.clear();
-      this.announcements.clear();
       this.replies.clear();
       this.sessions.silent();
       this.mouth.stop();
+      for (const line of waiting) this.say(line);
     }
     this.status();
   }

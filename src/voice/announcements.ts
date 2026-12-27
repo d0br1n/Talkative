@@ -79,8 +79,11 @@ export class Announcements {
     for (const w of now) this.o.say(w.turnId, w.text);
   }
 
-  clear(): void {
+  /** Take every line that has not begun to sound: none of them is said here any more. */
+  take(): string[] {
+    const left = [...this.going.filter((w) => this.o.coming(w.turnId)), ...this.queue];
     this.queue = [];
     this.going = [];
+    return left.map((w) => w.text);
   }
 }
