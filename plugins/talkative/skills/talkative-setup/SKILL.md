@@ -23,7 +23,7 @@ Run `~/.talkative/bin/talkative doctor --json`. If that file does not exist, tel
 
 > Talkative goes into `~/.talkative`: about 800 MB, with the speech models. Your voice is processed on this computer and is not sent to a speech service. Nothing starts, and nothing outside that folder changes, until you say so.
 
-Then run `sh scripts/install.sh` by its full path, and `doctor --json` again. The same script updates an older version.
+Then run `sh scripts/install.sh` by its full path, and `doctor --json` again. The same script updates an older version. After an update, run `talkative setup`, and then, after asking, `talkative start`, also when `doctor` finds nothing to do: it does not see that the old version still runs.
 
 ## 2. Go through what is missing
 
@@ -67,7 +67,7 @@ Which harnesses can be talked to, and what each allows, is in <https://github.co
 
 ## Other wishes
 
-- **Another way for the phone**: `talkative relay` changes to a relay, and `talkative relay off` back to Tailscale. The user runs the first one, in a terminal of their own. Then `talkative start`, and pair again.
+- **Another way for the phone**: `talkative relay` changes to a relay, and `talkative relay off` back to Tailscale. The user runs the first one, in a terminal of their own. Then `talkative start` (after `relay off`, `talkative setup` first), and pair again.
 - **A lost iPhone**: `~/.talkative/bin/talkative unpair` shuts it out at once. The next one pairs with a new code.
 - **T3 Code**: Talkative can also use its sessions. The user runs this in a terminal, so that the token stays out of this conversation, and then `~/.talkative/bin/talkative start`:
 

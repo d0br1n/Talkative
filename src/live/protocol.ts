@@ -1,6 +1,6 @@
 // What a bridge inside a harness and the agent side say to each other, over loopback HTTP.
 // `plugins/talkative/bridge/core.ts` holds the bridge's end and imports nothing from here: a plugin is
-// installed on its own. `test/live/bridge.test.ts` runs the two against each other.
+// installed on its own. `test/live/live.test.ts` runs the two against each other.
 import { MODES, type Mode } from "../shared/link";
 import { badField, type FieldSpec } from "../shared/validate";
 

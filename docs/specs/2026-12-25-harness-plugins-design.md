@@ -63,7 +63,7 @@ The `Connector` of the T3 spec already holds what is hard: the focus, following,
 | **Daemon**: the harness has a server that the agent side joins | Codex | everything |
 | **Hooks**: the harness runs a command at certain moments | the others | what its hooks allow; section 8 lists it per harness |
 
-A bridge says what it can do, and the voice never promises more.
+What works in which harness is in [docs/harnesses.md](../harnesses.md).
 
 ## 6. Live sessions
 
@@ -114,7 +114,7 @@ A session with no poll for 45 s is gone, unless it named a process that still ru
 ### 7.1 The CLI does the work, the skill leads the conversation
 
 - `talkative doctor [--json]` only looks. Per step: done, to do, or needs the owner, with the reason and the command.
-- `talkative setup` does the steps that need no decision and is safe to repeat. Steps with consequences run only when named: `--with livekit`, `--with services`.
+- `talkative setup` does the steps that need no decision and is safe to repeat. What has consequences is a command of its own: `talkative start`.
 - The skill runs `doctor`, explains, asks, runs, and looks again.
 
 The plugin's own folder is not where Talkative runs from: harnesses keep plugins in a folder that changes with every version. `scripts/install.sh` puts the program in `~/.talkative/app` and a launcher in `~/.talkative/bin/talkative`, which every skill and bridge uses.

@@ -7,7 +7,7 @@ with your own free Apple ID. It needs iOS 17 or later.
 
 - An app signed with a free Apple ID expires after 7 days. SideStore re-signs it before then (see
   "Keeping it alive" below). If it expires, the app will not open until you refresh it.
-- You can have 3 sideloaded apps at a time.
+- You can have 3 sideloaded apps at a time, and SideStore is one of them.
 - You can create 10 App IDs a week. Each new app you sign uses one. Re-signing the same app does not.
 
 ## 1. Install SideStore
@@ -46,7 +46,7 @@ Otherwise, in a checkout on the laptop or server that runs Talkative, with Tails
 
     bun src/main.ts voice
 
-It prints `voice: ready. pairing code: ...` when it is ready. To read the code again later:
+It prints `voice: ready.` when it is ready. To show the code for the iPhone:
 
     bun src/main.ts code
 
@@ -68,7 +68,7 @@ In Claude Code, `/talkative-qr` shows it too, without passing it to the model.
    Whoever runs the computer you pair with hears your microphone.
 3. iOS asks for microphone access. Allow it.
 
-To type it instead: enter the address and the three words shown under the QR code, and tap Connect.
+To type it instead: enter the address and the three words shown above the QR code, and tap Connect.
 By a relay there is nothing to type: the app shows the relay's address in step 2. Without a camera, `talkative code` prints
 the code as a link while `talkative pair` shows it. Open that link on the phone.
 

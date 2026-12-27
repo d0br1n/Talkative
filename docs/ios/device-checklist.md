@@ -289,12 +289,6 @@ field, and the transcript says that it was not sent.
 
 Result:
 
-## Failures
-
-For each check that fails, write it up as a follow-up: the check number, what you did, what
-happened, and the matching lines from `~/.talkative/phone.log` if there are any, with device names
-replaced as in check 13.
-
 ### 22. A new session with another agent
 
 Do: With two projects and two agents ready in T3 Code (Claude and Codex, say), talk to a Claude session.
@@ -335,3 +329,9 @@ Delete asks first, and "ship it" then goes to the agent as you say it. The rest 
 restart. At the largest text size every phrase and what it does can be read.
 
 Result:
+
+## Failures
+
+For each check that fails, write it up as a follow-up: the check number, what you did, what
+happened, and the matching lines from `~/.talkative/phone.log` if there are any, with device names
+replaced as in check 13.
