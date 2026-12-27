@@ -31,6 +31,8 @@ const EFFORTS = new Set<string>(["low", "medium", "high"]);
 export const HOLDS_TEXT =
   "agent: T3 Code is set to show replies only when a turn ends, so you hear nothing until then: set its response streaming to paragraphs";
 
+export const NEW_TOKEN_TEXT = "agent: issue a new token and give it to `bun src/main.ts t3` (deploy/README.md)";
+
 /** T3 Code's runtime modes, as the app shows them. */
 export const MODE: ReadonlyMap<string, Mode> = new Map([["approval-required", "ask"], ["auto-accept-edits", "ask"], ["auto", "auto"], ["full-access", "full"]]);
 /** It takes no other mode while an agent is at work, nor, for some, while what it left in the background is. */
@@ -78,6 +80,8 @@ export interface ConnectorOptions {
   stopWaitMs?: number;
   refreshMs?: number;
   now?: () => number;
+  /** What the ids of the agents' own turns begin with: another one for each start, for the phone still has the old ones. */
+  turnPrefix?: string;
 }
 
 /** The agent side with many sessions: one focused session talks to the voice, the others only report. */
@@ -197,6 +201,7 @@ export class Connector implements AgentHost {
     if (this.up) out.push(this.sessionsMessage(), ...this.untold.values());
     for (const a of this.approvals.values()) out.push(a.msg);
     for (const [id, a] of this.asks) out.push(this.question(id, a));
+    for (const [id, label] of this.jobs) out.push({ t: "job", phase: "start", id, label: oneLine(label) });
     return out;
   }
 
@@ -493,7 +498,7 @@ export class Connector implements AgentHost {
     this.up = false;
     if (this.state.state === why) return;
     console.error(`agent: ${detail}`);
-    if (why === "refused") console.error("agent: issue a new token and give it to `bun src/main.ts t3` (deploy/README.md)");
+    if (why === "refused") console.error(NEW_TOKEN_TEXT);
     this.state = { ...this.state, state: why, detail };
     this.o.emit(this.state);
   }
@@ -673,7 +678,7 @@ export class Connector implements AgentHost {
   }
 
   private agentTurn(): string {
-    return `agent-${++this.agentTurns}`;
+    return `${this.o.turnPrefix ?? "agent"}-${++this.agentTurns}`;
   }
 
   /** The drafted session exists after all: its launch went through and only the answer was lost. */
@@ -840,6 +845,11 @@ export class Connector implements AgentHost {
     if (now?.id !== was?.id || !known) void this.readRequests(t.id);
   }
 
+  /** A thread that is gone has no requests, and after a stop nobody asks for them. */
+  private wanted(id: string): boolean {
+    return !this.ended && this.up && this.dir.threads.has(id);
+  }
+
   /** Bring one thread's requests in line with T3 Code. The shell names at most one and none of its details. */
   private async readRequests(threadId: string): Promise<void> {
     if (this.reading.has(threadId)) return void this.reading.set(threadId, true);
@@ -848,14 +858,14 @@ export class Connector implements AgentHost {
       const p = await this.client.projection(threadId);
       this.applyRequests(threadId, p);
     } catch (e) {
-      if (!this.away(threadId)) {
+      if (this.wanted(threadId) && !this.away(threadId)) {
         console.error(`agent: could not read a session's requests: ${(e as Error).message}`);
-        setTimeout(() => this.up && void this.readRequests(threadId), this.o.settleMs ?? SETTLE_MS);
+        setTimeout(() => this.wanted(threadId) && void this.readRequests(threadId), this.o.settleMs ?? SETTLE_MS);
       }
     } finally {
       const again = this.reading.get(threadId);
       this.reading.delete(threadId);
-      if (again && this.up) void this.readRequests(threadId);
+      if (again && this.wanted(threadId)) void this.readRequests(threadId);
     }
   }
 

@@ -194,5 +194,5 @@ export class AgentSide {
 function coordinator({ agent: a }: Config, emit: (m: AgentToVoice) => void): Host {
   const timeout = process.env.TALKATIVE_APPROVAL_TIMEOUT_MS;
   const approvalTimeoutMs = timeout !== undefined && /^\d+$/.test(timeout) ? Number(timeout) : undefined;
-  return new Coordinator({ spawn: spawnClaude, cwd: a.project, model: a.model, effort: a.effort, emit, approvalTimeoutMs });
+  return new Coordinator({ spawn: spawnClaude, cwd: a.project, model: a.model, effort: a.effort, emit, approvalTimeoutMs, turnPrefix: `agent-${crypto.randomUUID().slice(0, 8)}` });
 }

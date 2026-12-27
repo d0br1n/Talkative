@@ -28,6 +28,8 @@ const REFUSED: Record<number, string> = {
   4001: "wrong link secret (4001): copy linkSecret from the voice host's config.json",
   4002: `link version mismatch (4002): this agent speaks version ${LINK_VERSION}`,
 };
+/** With nothing heard for `silenceMs`, not even the answer to a ping, the connection is dead: it can go without a close. */
+const TIMES = { pingMs: 15_000, silenceMs: 45_000 };
 const BUFFER_CAP = 100;
 const BUFFERED: ReadonlySet<AgentToVoice["t"]> = new Set(["turnEnd", "job", "agent", "approvalDone", "notice"]);
 /** Of those, the ones that can be about a session: a voice that restarted needs the list first. */
@@ -43,6 +45,7 @@ export class LinkClient {
   private running = false;
   private attempt = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private pinger: ReturnType<typeof setInterval> | undefined;
   private buf: AgentToVoice[] = [];
   private welcomeCbs: (() => void)[] = [];
   private downCbs: (() => void)[] = [];
@@ -58,6 +61,7 @@ export class LinkClient {
       onMessage: (m: VoiceToAgent) => void;
       onState: (s: "up" | "down") => void;
       backoff?: (n: number) => number;
+      times?: typeof TIMES;
     },
   ) {
     this.msgCb = o.onMessage;
@@ -87,6 +91,7 @@ export class LinkClient {
     this.running = false;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    clearInterval(this.pinger);
     const ws = this.ws;
     this.ws = null;
     try { ws?.close(); } catch {}
@@ -119,6 +124,7 @@ export class LinkClient {
       return this.lost(null, 0);
     }
     this.ws = ws;
+    this.watch(ws);
     ws.onopen = () => ws.send(encodeLink({ t: "hello", version: LINK_VERSION, secret: this.o.secret }));
     ws.onmessage = (ev) => {
       if (this.ws !== ws || typeof ev.data !== "string") return;
@@ -129,6 +135,23 @@ export class LinkClient {
     };
     ws.onerror = () => {};
     ws.onclose = (ev) => this.lost(ws, ev.code);
+  }
+
+  /** Give this connection up when it goes silent, also before it is open. */
+  private watch(ws: WebSocket): void {
+    const { pingMs, silenceMs } = this.o.times ?? TIMES;
+    const bun = ws as WebSocket & { ping(): void; terminate(): void };
+    let heardAt = performance.now();
+    const heard = () => void (heardAt = performance.now());
+    ws.addEventListener("message", heard);
+    ws.addEventListener("pong", heard);
+    this.pinger = setInterval(() => {
+      if (performance.now() - heardAt > silenceMs) {
+        bun.terminate();
+        this.lost(ws, 0);
+      } else if (ws.readyState === WebSocket.OPEN) bun.ping();
+    }, pingMs);
+    (this.pinger as any).unref?.();
   }
 
   private welcomed(): void {
@@ -145,6 +168,7 @@ export class LinkClient {
 
   private lost(ws: WebSocket | null, code: number): void {
     if (ws && this.ws !== ws) return;
+    clearInterval(this.pinger);
     this.ws = null;
     this.goDown();
     if (!this.running) return;

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { Coordinator } from "../src/agent/coordinator";
 import { connectAgent, defaultBackoff, LinkClient, type AgentHost } from "../src/agent/link-client";
 import { LINK_VERSION, type AgentToVoice, type VoiceToAgent } from "../src/shared/link";
@@ -49,7 +50,7 @@ async function server(port = 0, secret = SECRET) {
   return { s, got, conn };
 }
 
-function client(port: number, secret = SECRET) {
+function client(port: number, secret = SECRET, times?: { pingMs: number; silenceMs: number }) {
   const got: VoiceToAgent[] = [];
   const states: string[] = [];
   const c = new LinkClient({
@@ -58,6 +59,7 @@ function client(port: number, secret = SECRET) {
     onMessage: (m) => got.push(m),
     onState: (s) => states.push(s),
     backoff: () => 20,
+    times,
   });
   clients.push(c);
   return { c, got, states };
@@ -243,6 +245,53 @@ describe("reconnect", () => {
     expect(got.length).toBe(100);
     expect((got[0] as any).id).toBe("50");
     expect((got[99] as any).id).toBe("149");
+  });
+
+  /** A voice whose computer is out of reach: `welcomes` is how far it got. Bun's own server would still answer a ping. */
+  function dead(welcomes: boolean) {
+    let sockets = 0;
+    const l = Bun.listen({
+      hostname: "127.0.0.1", port: 0,
+      socket: {
+        open: () => void sockets++,
+        data(s, raw) {
+          const key = /Sec-WebSocket-Key: (\S+)/i.exec(raw.toString())?.[1];
+          if (!welcomes || !key) return;
+          const accept = createHash("sha1").update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
+          const hi = JSON.stringify({ t: "welcome", version: LINK_VERSION });
+          s.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+          s.write(Buffer.concat([Buffer.from([0x81, hi.length]), Buffer.from(hi)]));
+        },
+      },
+    });
+    restore.push(() => l.stop(true));
+    return { port: l.port, sockets: () => sockets };
+  }
+
+  test("a link that goes silent is given up and dialled again, also one that was never answered", async () => {
+    const times = { pingMs: 10, silenceMs: 40 };
+    const gone = dead(true);
+    const { c, states } = client(gone.port, SECRET, times);
+    c.start();
+    await until(() => states.length >= 3, 2000);
+    expect(states.slice(0, 3)).toEqual(["up", "down", "up"]);
+    c.stop();
+
+    const mute = dead(false);
+    const other = client(mute.port, SECRET, times);
+    other.c.start();
+    await until(() => mute.sockets() >= 3, 2000);
+    expect(other.states).toEqual([]);
+  });
+
+  test("a link on which nobody says anything stays up", async () => {
+    const { s, conn } = await server();
+    const { c, states } = client(s.port, SECRET, { pingMs: 10, silenceMs: 150 });
+    c.start();
+    await until(() => states.includes("up"));
+    await Bun.sleep(350);
+    expect(states).toEqual(["up"]);
+    expect(conn).toEqual([true]);
   });
 
   test("default backoff: 0.5 s doubling to 10 s", () => {

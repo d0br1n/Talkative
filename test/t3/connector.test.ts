@@ -5,6 +5,7 @@ import type { T3Down } from "../../src/t3/client";
 import { RpcLostError } from "../../src/t3/rpc";
 import { toConfig, toProjection, toShellItem, toThreadItem, type ThreadItem } from "../../src/t3/wire";
 import { until } from "../agent/helpers";
+import { rig } from "../voice/harness";
 
 const CONFIG = toConfig({
   providers: [
@@ -28,6 +29,7 @@ function make(o: { threads?: any[]; projects?: any[]; saved?: Saved } = {}) {
   const saves: Saved[] = [];
   const watches = new Map<string, (i: ThreadItem) => void>();
   const projections = new Map<string, any>();
+  const reads: string[] = [];
   const calls: { what: string; args: any }[] = [];
   let cb!: { onUp(): void; onDown(w: T3Down, d: string): void; onConfig(c: any): void; onShell(i: any): void };
   let fail: string | Error | null = null;
@@ -42,9 +44,10 @@ function make(o: { threads?: any[]; projects?: any[]; saved?: Saved } = {}) {
     start() {}, stop() {}, refreshConfig: () => refresh(), recheck: () => act("recheck", null),
     watch: (id, on) => { watches.set(id, on); return () => { watches.delete(id); }; },
     projection: async (id) => {
+      reads.push(id);
       const p = projections.get(id);
       if (p instanceof Error) throw p;
-      return toProjection(p ?? {});
+      return toProjection((p instanceof Promise ? await p : p) ?? {});
     },
     command: (c) => act(String(c.type), c),
     launch: async (a) => { await act("launch", a); await launchGate; },
@@ -62,7 +65,7 @@ function make(o: { threads?: any[]; projects?: any[]; saved?: Saved } = {}) {
   snapshot(o.threads ?? [shell("billing"), shell("search", { modelSelection: { instanceId: "codex", model: "gpt-6" } })]);
   cb.onUp();
   return {
-    c, out, saves, watches, projections, calls, cb, snapshot, failOnly,
+    c, out, saves, watches, projections, reads, calls, cb, snapshot, failOnly,
     set fail(v: string | Error | null) { fail = v; },
     set launchGate(v: Promise<void> | null) { launchGate = v; },
     set refresh(v: () => Promise<void>) { refresh = v; },
@@ -868,6 +871,20 @@ test("a voice that connects late gets the state, the sessions and all that waits
   expect(x.c.resend().map((m) => m.t)).toEqual(["agent", "sessions", "approval"]);
 });
 
+test("the phone still shows the jobs that run when the voice has lost the link and has it again", () => {
+  const x = make({ threads: [shell("billing", { pendingBackgroundTasks: [{ taskId: "b", description: "dev\nserver" }] })], saved: { focus: "billing", followed: ["billing"] } });
+  const r = rig();
+  for (const m of x.out) r.conv.onAgent(m);
+  expect(r.phone.last("status")?.jobs).toBe(1);
+  r.conv.onAgentConnection(false);
+  x.c.linkDown();
+  expect(r.phone.last("status")?.jobs).toBe(0);
+  r.conv.onAgentConnection(true);
+  for (const m of x.c.resend()) r.conv.onAgent(m);
+  expect(r.phone.last("status")?.jobs).toBe(1);
+  expect(x.c.resend()).toContainEqual({ t: "job", phase: "start", id: "b", label: "dev server" });
+});
+
 test("a request only T3 Code can take is said once", async () => {
   const x = make();
   // the shell makes it from a step of the thread: it is not among the thread's requests
@@ -1342,6 +1359,34 @@ test("an approval settled while its thread could not be read goes away after the
   x.cb.onUp();
   await until(() => x.all("approvalDone").length > 0);
   expect(x.last("approvalDone")).toMatchObject({ id: "r1", allow: true });
+});
+
+test("a session's requests that cannot be read are tried again only while the session is there", async () => {
+  const none = shell("search");
+  for (const over of ["the session is gone", "the connector is stopped"]) {
+    const x = make();
+    x.projections.set("billing", new Error("not found"));
+    x.update(shell("billing", pending("r1")));
+    await until(() => x.reads.length >= 3);
+    if (over === "the session is gone") x.snapshot([none]);
+    else x.c.stop();
+    const { length } = x.reads;
+    await Bun.sleep(40);
+    expect([over, x.reads.length]).toEqual([over, length]);
+  }
+});
+
+test("requests that changed again while they were read are not read once more for a session that is gone", async () => {
+  const x = make();
+  let answer!: (p: object) => void;
+  x.projections.set("billing", new Promise((ok) => (answer = ok)));
+  x.update(shell("billing", pending("r1")));
+  x.update(shell("billing", pending("r2")));
+  expect(x.reads).toEqual(["billing"]);
+  x.snapshot([]);
+  answer({});
+  await Bun.sleep(40);
+  expect(x.reads).toEqual(["billing"]);
 });
 
 test("a short look at a session that just ended does not swallow its news", async () => {

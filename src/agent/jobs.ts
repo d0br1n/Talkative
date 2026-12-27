@@ -35,6 +35,11 @@ export class JobTracker {
     return this.jobs.size;
   }
 
+  /** The running ones, as they were told when they started. */
+  starts(): AgentToVoice[] {
+    return [...this.jobs].map(([id, label]) => ({ t: "job", phase: "start", id, label }));
+  }
+
   reset(): void {
     this.jobs.clear();
   }

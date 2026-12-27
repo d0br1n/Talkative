@@ -1,3 +1,4 @@
+import { defaultBackoff } from "../agent/link-client";
 import { openRpc, RpcError, RpcLostError, type Rpc, type RpcTimes } from "./rpc";
 import { configChange, toConfig, toProjection, toShellItem, toThreadItem, type ModelSelection, type ShellItem, type T3Config, type T3Projection, type ThreadItem } from "./wire";
 
@@ -84,9 +85,6 @@ export interface T3ClientOptions {
   backoff?: (n: number) => number;
   times?: Partial<RpcTimes>;
 }
-
-/** 0.5 s, doubling, capped at 10 s. */
-const defaultBackoff = (n: number): number => Math.min(10_000, 500 * 2 ** Math.min(n, 10));
 
 interface Watch { id: string; on: (item: ThreadItem) => void; cancel: (() => void) | null }
 
