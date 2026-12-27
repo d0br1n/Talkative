@@ -191,6 +191,20 @@ describe("questions", () => {
     }
   });
 
+  test("one cut by words that a lost connection ended is asked again when the phone is back", async () => {
+    const r = await on();
+    r.speaker.auto = false;
+    r.said("go");
+    r.agentSays(start("o-1"), text("o-1", "There is one more thing. "), QUESTION);
+    await r.news();
+    r.talk(600);
+    r.speaker.auto = true;
+    r.conv.onPhoneGone();
+    await r.news();
+    r.conv.onPhoneJoined();
+    expect((await r.news()).slice(-3)).toEqual([...ASKED, LINES.cutOff]);
+  });
+
   test("one never heard is told of when the owner goes elsewhere", async () => {
     const r = await on();
     r.speaker.auto = false;
