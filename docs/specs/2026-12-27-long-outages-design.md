@@ -23,7 +23,10 @@ Read in LiveKit's Swift SDK 2.20.0, the WebRTC it brings (`webrtc-sdk/webrtc` at
 - **A microphone that does not start with the phone locked is not off for good.** The app shows "Muted", keeps the owner's choice, tries three more times, and again when it is opened. Before, one refusal meant muted until the owner noticed.
 - **The voice is brought back** after such a refusal, by taking the engine away and giving it back.
 - **After every new join the app looks** whether the microphone is really published, and does it itself if not.
-- **What is typed after 20 seconds without a connection** is refused at once. LiveKit would hold it and lose it.
+- **What is typed without a connection is not lost in silence.** LiveKit takes it, and loses it when it joins anew: the app then says that it was not sent. After 20 seconds it is refused at once.
+- **A pairing that has run out meanwhile** is noticed when the app is opened. To LiveKit's own tries a refusal is one more failure.
+
+What stays: a few seconds of reception in the middle of a long outage, at a station for example, can put the app to sleep until it is opened. LiveKit then closes the old connection, and its sound with it, and the new join fails. Only half a minute is left for the next one.
 
 ## The open question
 

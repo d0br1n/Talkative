@@ -189,19 +189,20 @@ Result:
 
 ### 14. A long outage while locked
 
-Do: Talk, lock the phone, and turn the server's or the router's network off for five minutes, so that the phone stays
-as it is: Control Centre or Airplane Mode would wake the app. Turn it back on, leave the phone locked, and wait half a
-minute. Then speak. If nothing answers, ask for something aloud once more after two minutes. Only then open the app.
-Do it once more with the iPhone's own network: switch on Airplane Mode, lock the phone, and after five minutes switch it
-off from the lock screen.
+Do: Without earbuds, talk to a session, then lock the phone and put it on the table. On the locked screen, open Control
+Centre and turn on Airplane Mode; see that Wi-Fi goes off with it. Leave the phone alone for five minutes. Turn
+Airplane Mode off in the same way, without unlocking, and wait half a minute. Then speak. If nothing answers, wait two
+more minutes and speak again. Only then unlock the phone and open the app.
 
-Expect: The app comes back without being opened: speaking to it from the lock screen works again, and the voice is
-heard. If the voice is heard but you are not, write down whether that changed after a minute or two, or only when you
-opened the app. Then the microphone is on again at once, unless you had muted it yourself.
+Expect: The app comes back without being opened: you are heard from the locked phone, and hear the answer. If you hear
+the voice but it does not hear you, write down whether that changed after a minute or two, or only when you opened the
+app. Then the microphone is on again at once, unless you had muted it yourself. If the phone had a connection for a
+moment during the five minutes, do it again: after that the app may stay asleep until it is opened.
 
-Copy the lines of the phone log from "connection lost" on. They say how the sound engine was at each step, and how long
-ago each line was written. "microphone failed" with a number after "Audio engine returned error code" is what decides how
-this goes on: see [the design](../specs/2026-12-27-long-outages-design.md).
+Copy the lines of the phone log from "connection lost" on, with device names replaced as in check 13. They say what the
+sound engine did at each step, and how long ago each line was written. "microphone published: the app is in the
+background" means that it works. "microphone: could not turn on" with a number after "error code" means that iOS refused
+it: see [the design](../specs/2026-12-27-long-outages-design.md) for what comes next.
 
 Result:
 

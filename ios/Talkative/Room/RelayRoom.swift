@@ -65,6 +65,10 @@ final class RelaySound: NSObject, RoomDelegate, AudioCustomProcessingDelegate, @
 /// One stay in a relay's room: LiveKit's room with its encryption set up, and the phone's end of the envelope.
 @MainActor
 final class RelayRoom {
+    /// LiveKit's own tries to get a lost connection back, without a relay too. Its microphone runs until it gets through,
+    /// and that keeps the app awake with the phone locked. When it gives up, only opening the app helps. 400 take from
+    /// about 40 minutes to under two hours: a computer that is off for the night must not empty the phone's battery.
+    static let reconnectTries = 400
     let room: Room
     let sound = RelaySound()
     /// Sends a packet as it is, after the ones before it.
@@ -94,7 +98,7 @@ final class RelayRoom {
                                   e2eeOptions: E2EEOptions(keyProvider: keys, encryptionType: .gcm))
         self.phone = phone
         self.keys = keys
-        room = Room(delegate: delegate, connectOptions: ConnectOptions(autoSubscribe: false, reconnectAttempts: RoomController.reconnectTries), roomOptions: options)
+        room = Room(delegate: delegate, connectOptions: ConnectOptions(autoSubscribe: false, reconnectAttempts: RelayRoom.reconnectTries), roomOptions: options)
         room.add(delegate: sound)
     }
 

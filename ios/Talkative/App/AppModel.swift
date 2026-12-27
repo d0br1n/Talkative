@@ -127,6 +127,7 @@ final class AppModel: ObservableObject {
 
     func join() {
         guard let c = credentials else { return }
+        endInterruption()
         room.join(c, mic: state.mic)
         // the room tells only of changes, and a new pairing began with a new state
         dispatch(.connection(room.connection))
@@ -300,7 +301,8 @@ final class AppModel: ObservableObject {
         guard on else { return }
         expireApprovals()
         endMicTries()
-        endInterruption()
+        // out of the room it has no use for the sound, which another app may be playing
+        if state.connection != .left, state.connection != .expired { endInterruption() }
         room.hurry()
     }
 
