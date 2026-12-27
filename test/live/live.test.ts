@@ -118,6 +118,29 @@ test("an approval waits on the phone, and the answer goes to the bridge", async 
   expect(a.last("approvalDone")).toMatchObject({ id: "p1", allow: false, by: "owner" });
 });
 
+test("a card that cannot hold all of it says so, where it is read first", async () => {
+  const { a, bridge } = await make();
+  const LEFT_OUT = "Too long for this card: some of it is left out.";
+  const shows = async (id: string) => {
+    await until(() => a.last("approval")?.id === id);
+    expect(a.last("approval").detail.length).toBeLessThanOrEqual(4_000);
+    return a.last("approval").detail;
+  };
+  const long = `echo ${"x".repeat(3_000)}; rm -rf y`;
+  bridge.approval("p1", "Bash", { command: long }, "Tidy up");
+  expect(await shows("p1")).toBe(`${long}\n\nTidy up`);
+  bridge.approval("p2", "Bash", { command: long + long }, "Tidy up");
+  expect(await shows("p2")).toContain(`x…\n\n${LEFT_OUT}\n\nTidy up`);
+  const words = JSON.stringify({ text: "x".repeat(5_000), forever: true });
+  bridge.approval("p3", "mcp__shop__send", { path: "/prod" }, words);
+  expect(await shows("p3")).toStartWith(`mcp__shop__send: /prod\n\n${LEFT_OUT}\n\n{"text":"xxx`);
+  // an agent side from before cuts what is longer than that off, and says nothing
+  for (const e of (bridge as any).asks.values()) expect(`${e.what}\n\n${e.detail}`.length).toBeLessThanOrEqual(4_000);
+  // and a bridge from before leaves it to us
+  void a.live().ask(ID, { t: "approval", id: "p4", step: "other", what: "send", detail: `${"y".repeat(3_999)}…` }, new AbortController().signal);
+  expect(await shows("p4")).toStartWith(`send\n\n${LEFT_OUT}\n\nyyy`);
+});
+
 test("an approval answered at the desk goes away on the phone", async () => {
   const { a, bridge, got } = await make();
   bridge.approval("p1", "Edit", { file_path: "/tmp/shop/a.ts" });

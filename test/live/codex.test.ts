@@ -352,6 +352,13 @@ test("an approval is for this once; what the phone cannot show is left to the de
   expect(a.all("question")).toEqual([]);
 });
 
+test("a card for a long command says that some of it is left out", async () => {
+  const { d, a } = await make();
+  d.ask(1, "item/commandExecution/requestApproval", { itemId: "c", command: `echo ${"x".repeat(5_000)}; rm -rf y`, reason: "Tidy up" });
+  await until(() => a.all("approval").length === 1);
+  expect(a.last("approval").detail).toContain("x…\n\nToo long for this card: some of it is left out.\n\nTidy up");
+});
+
 test("the owner hears when only the terminal can go on", async () => {
   for (const [method, params] of [
     ["item/permissions/requestApproval", { itemId: "x", permissions: {} }],

@@ -29,7 +29,7 @@ export async function claudeHook(live: LiveClient, e: any, signal: AbortSignal, 
     ? { t: "question", id, questions: questions.map((q: any) => ({ id: String(q?.question), text: String(q?.question), options: (Array.isArray(q?.options) ? q.options : []).map((o: any) => String(o?.label ?? "")) })) }
     // the choice there is about how to go on, not only whether. And a card does not make plain that a command leaves the sandbox
     : tool === "ExitPlanMode" || input.dangerouslyDisableSandbox === true ? { t: "desk", id }
-    : { t: "approval", id, ...card("Claude", tool, input), detail: cut(detail("Claude", tool, input), 4_000) };
+    : { t: "approval", id, ...card("Claude", tool, input), detail: detail("Claude", tool, input) };
   // the desk sees what a subagent asks only once this hook has answered: the phone does not keep it for ever
   const agent = typeof e.agent_id === "string";
   if (agent && ask.t === "desk") {

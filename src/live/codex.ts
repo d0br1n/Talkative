@@ -199,13 +199,13 @@ function commandOf(c: any): { step: Step; what: string } {
   // without the shell it is wrapped in
   const what = actions.map((a) => a.command).join(" && ") || String(c.command ?? "").replace(/^\S*sh -l?c '([\s\S]*)'$/, "$1");
   const steps = new Set(actions.map((a) => ACTION[a.type] ?? "run"));
-  return { step: steps.size === 1 ? [...steps][0]! : "run", what: cut(what) };
+  return { step: steps.size === 1 ? [...steps][0]! : "run", what };
 }
 
 /** What an item does, or null when it is no step of the agent's work. */
 function stepOf(i: any): { step: Step; what: string } | null {
   switch (i.type) {
-    case "commandExecution": return commandOf(i);
+    case "commandExecution": return { ...commandOf(i), what: cut(commandOf(i).what) };
     case "fileChange": return { step: "edit", what: cut((i.changes ?? []).map((c: any) => c.path).join(", ")) };
     case "webSearch": return { step: "search", what: cut(i.query ?? "") };
     case "mcpToolCall": return { step: "other", what: cut(`${i.server}: ${i.tool}`) };
@@ -683,7 +683,7 @@ export class Codex {
     if (s.asks.has(id)) return;
     const card = (step: Step, what: string, detail: string) => {
       s.asks.set(id, { rpc, thread, by: "decide" });
-      this.tell(s, { t: "approval", id, step, what, ...(detail ? { detail: cut(detail, 4_000) } : {}) });
+      this.tell(s, { t: "approval", id, step, what, ...(detail ? { detail } : {}) });
     };
     const desk = () => {
       s.asks.set(id, { rpc, thread, by: null });

@@ -44,6 +44,9 @@ const BATCH = 200;
 /** The agent side takes a megabyte at a time, and a letter can be three bytes. */
 const BATCH_LETTERS = 250_000;
 const WHAT_CAP = 2_000;
+/** What an approval is about and its details go on the phone's card together, which holds no more than this. */
+const CARD_CAP = 4_000;
+const LEFT_OUT = "Too long for this card: some of it is left out.";
 
 /** One line of at most this length, never ending in half a character. */
 export function cut(s: string, cap = WHAT_CAP): string {
@@ -68,20 +71,32 @@ const OWN: Record<string, { [step in Step]?: string[] }> = {
 
 const stepOf = (harness: string, tool: string): Step => (Object.entries(OWN[harness] ?? {}).find(([, names]) => names.includes(tool))?.[0] ?? "other") as Step;
 
-/** What a tool call does, in the owner's words: a kind, and the one argument that says most. A tool that is not the harness's own has its name there. */
-export function describe(harness: string, tool: string, input: unknown): { step: Step; what: string } {
+function called(harness: string, tool: string, input: unknown): { step: Step; what: string } {
   const step = stepOf(harness, tool);
   const args = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
   const pick = ["command", "cmd", "file_path", "filePath", "path", "absolute_path", "pattern", "query", "url", "description"].map((k) => args[k]).find((v) => typeof v === "string" && v)
     ?? (Array.isArray(args.command) ? args.command.join(" ") : undefined);
   const what = typeof pick === "string" ? pick : "";
-  return { step, what: cut(step === "other" ? (what ? `${tool}: ${what}` : tool) : what || tool) };
+  return { step, what: step === "other" ? (what ? `${tool}: ${what}` : tool) : what || tool };
 }
 
-/** The same for an approval. The phone has no word of its own for a look at the web, so that is named too. */
+/** What a tool call does, in the owner's words: a kind, and the one argument that says most. A tool that is not the harness's own has its name there. */
+export function describe(harness: string, tool: string, input: unknown): { step: Step; what: string } {
+  const { step, what } = called(harness, tool, input);
+  return { step, what: cut(what) };
+}
+
+/** The same for an approval, whole. The phone has no word of its own for a look at the web, so that is named too. */
 export function card(harness: string, tool: string, input: unknown): { step: Step; what: string } {
-  const { step, what } = describe(harness, tool, input);
-  return { step, what: step === "search" ? describe("", tool, input).what : what };
+  const { step, what } = called(harness, tool, input);
+  return { step, what: step === "search" ? called("", tool, input).what : what };
+}
+
+/** An approval as the card can hold it. What is left out is never left out without a word, and that comes first: who reads to the end of a long card? */
+export function fit(what: string, detail = ""): { what: string; detail?: string } {
+  if (what.length + detail.length + 2 <= CARD_CAP) return { what, ...(detail ? { detail } : {}) };
+  const start = cut(what);
+  return { what: start, detail: [LEFT_OUT, cut(detail, CARD_CAP - start.length - LEFT_OUT.length - 4)].filter(Boolean).join("\n\n") };
 }
 
 /** What the short forms below show, or may leave out. */
@@ -214,7 +229,8 @@ export class Bridge {
 
   /** `own`: not where the harness says that another program brought the tool, whatever that is called. */
   approval(id: string, tool: string, input: unknown, detail?: string, own = true): void {
-    const e = { t: "approval", id, ...card(own ? this.o.session().harness : "", tool, input), ...(detail ? { detail: cut(detail, 4_000) } : {}) };
+    const { step, what } = card(own ? this.o.session().harness : "", tool, input);
+    const e = { t: "approval", id, step, ...fit(what, detail) };
     this.asks.set(id, e);
     this.send(e);
   }

@@ -1,5 +1,5 @@
 // One session that is open in an OpenCode 2 terminal, linked to Talkative. OpenCode's own events say what happens in it.
-import { Bridge, cut, describe, detail, titleOf, type Command, type Ports, type Session } from "../bridge/core";
+import { Bridge, card, cut, detail, titleOf, type Command, type Ports, type Session } from "../bridge/core";
 
 /** What OpenCode's server tells its terminals. */
 export interface Happening { type: string; id?: string; created?: number; data: any }
@@ -342,7 +342,7 @@ export class OpenSession {
       const about = p.resources.join(", ");
       // the whole command, not only the part of it that a rule is about
       const [name, input] = call?.name === p.action ? [call.name, call.input] : [p.action, p.action === "shell" ? { command: about } : { path: about }];
-      const from = call && call.name !== p.action ? describe("", call.name, call.input).what : "";
+      const from = call && call.name !== p.action ? card("", call.name, call.input).what : "";
       // a new file is asked for as an edit of it
       const same = p.action === "edit" && from === `${call?.name}: ${about}`;
       this.bridge.approval(p.id, name, input, [p.message, same ? "" : from, call ? detail("OpenCode", call.name, call.input) : UNTOLD].filter(Boolean).join("\n\n"),

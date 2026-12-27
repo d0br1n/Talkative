@@ -1,6 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { fit } from "../../plugins/talkative/bridge/core";
 import type { Mode } from "../shared/link";
 import type { Client, ClientEvents } from "../t3/connector";
 import { RpcLostError } from "../t3/rpc";
@@ -420,8 +421,10 @@ export class LiveClient implements Client {
       case "background":
         s.background = e.jobs;
         return;
-      case "approval":
-        return this.asked(s, e.id, KIND[e.step], { type: "approval_request", requestId: e.id, prompt: e.what, reason: e.detail });
+      case "approval": {
+        const { what, detail } = fit(e.what, e.detail);
+        return this.asked(s, e.id, KIND[e.step], { type: "approval_request", requestId: e.id, prompt: what, reason: detail });
+      }
       case "question":
         return this.asked(s, e.id, "user_input", {
           type: "user_input", requestId: e.id,

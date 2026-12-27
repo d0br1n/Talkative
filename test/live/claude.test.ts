@@ -58,6 +58,8 @@ test("the card says which tool is called, and with what", async () => {
   expect(await shows("NotebookEdit", cell)).toEqual(["Edit: NotebookEdit", `NotebookEdit\n\n${json(cell)}`]);
   const page = { url: "https://example.org/?q=secret", prompt: "Sum it up" };
   expect(await shows("WebFetch", page)).toEqual([`Tool: WebFetch: ${page.url}`, `WebFetch: ${page.url}\n\n${json(page)}`]);
+  const [, detail] = await shows("mcp__slack__send_message", { text: "x".repeat(5_000), everyone: true });
+  expect(detail).toStartWith("mcp__slack__send_message\n\nToo long for this card: some of it is left out.\n\n{");
   // the usual ones are short
   expect(await shows("Bash", { command: "make", description: "Build it" })).toEqual(["Run: make", "make\n\nBuild it"]);
   expect(await shows("Bash", { command: "make" })).toEqual(["Run: make", "make"]);
