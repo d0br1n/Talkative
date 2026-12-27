@@ -56,9 +56,9 @@ export class DirectWay implements Way {
   get phone(): PhonePort {
     return this.room.phone;
   }
-  /** For the log: where a phone pairs, and with what. */
-  get pairs(): { code: string; port: number } {
-    return this.pairing;
+  /** For the log: where a phone pairs. The code stays out of it, because whoever has that can listen and speak here. */
+  get pairs(): { port: number } {
+    return { port: this.pairing.port };
   }
 
   open(): Promise<void> {

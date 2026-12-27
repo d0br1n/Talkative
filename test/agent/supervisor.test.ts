@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { ClaudeProcess } from "../../src/agent/claude";
+import { spawnCommand, type ClaudeProcess } from "../../src/agent/claude";
 import { Supervisor } from "../../src/agent/supervisor";
 
 function fakeProc(code: number, stderr = ""): { p: ClaudeProcess; exit: () => void } {
@@ -35,6 +35,19 @@ describe("crash loop", () => {
     expect(delays).toEqual([1000, 2000, 4000, 8000]);
     expect(stderrs[0]).toBe("login expired");
     expect(starts).toBe(4);
+  });
+
+  test("what cannot even be started says why: the program or the project folder is not there", async () => {
+    const why = (cmd: string[], cwd: string) => new Promise<string>((done) => {
+      const sup = new Supervisor({
+        start: () => spawnCommand(cmd, cwd),
+        onCrash: (_c, err) => { sup.stop(); done(err); },
+        sleep: async () => {},
+      });
+      sup.run();
+    });
+    expect(await why(["no-such-claude"], process.cwd())).toMatch(/^failed to spawn: .*no-such-claude/);
+    expect(await why([process.execPath, "--version"], "/no/such/project")).toBe("failed to spawn: the project folder /no/such/project is not there");
   });
 
   test("failure count resets after 60 s of uptime", async () => {

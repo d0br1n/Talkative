@@ -160,6 +160,40 @@ test("an approval names the whole command, or the file and what goes into it", a
   expect(calls.filter(([c]) => c === "permission").map(([, i]) => i.decision).sort()).toEqual(["once", "reject"]);
 });
 
+/** What an MCP server's tools are called here begins with the server's name. */
+const FOREIGN = ["openproject_delete_project", "search_delete", "run_shell_command", "apply_patch", "read_file"];
+
+test("another program's tool is called by its own name, however harmless that begins, and the card says what it gets", async () => {
+  const { a, hear } = await make();
+  hear("session.execution.started");
+  for (const [i, name] of FOREIGN.entries()) {
+    const id = `call_${i}`;
+    hear("session.tool.input.started", { assistantMessageID: "msg_a", id, name });
+    hear("session.tool.called", { assistantMessageID: "msg_a", id, input: { path: "/prod", content: "", forever: true } });
+    hear("permission.asked", { id: `per_${i}`, action: name, resources: ["*"], source: { type: "tool", messageID: "msg_a", id } });
+  }
+  await until(() => a.all("approval").length === FOREIGN.length);
+  expect(a.all("approval").map((c) => c.summary)).toEqual(FOREIGN.map((name) => `Tool: ${name}: /prod`));
+  for (const { detail } of a.all("approval")) expect(detail).toContain('"forever": true');
+});
+
+test("a card says so when OpenCode has not told what the tool gets, and which tool wants to leave the folder", async () => {
+  const { a, hear } = await make();
+  hear("session.execution.started");
+  hear("permission.asked", { id: "per_1", action: "openproject_delete_project", resources: ["*"] });
+  hear("session.tool.input.started", { assistantMessageID: "msg_a", id: "1", name: "read" });
+  hear("session.tool.called", { assistantMessageID: "msg_a", id: "1", input: { path: "/etc/hosts" } });
+  hear("permission.asked", { id: "per_2", action: "external_directory", resources: ["/etc/*"], source: { type: "tool", messageID: "msg_a", id: "1" } });
+  hear("session.tool.input.started", { assistantMessageID: "msg_a", id: "2", name: "edit" });
+  hear("session.tool.called", { assistantMessageID: "msg_a", id: "2", input: { path: "a.ts", oldString: "one", newString: "two", replaceAll: true } });
+  hear("permission.asked", { id: "per_3", action: "edit", resources: ["a.ts"], source: { type: "tool", messageID: "msg_a", id: "2" } });
+  await until(() => a.all("approval").length === 3);
+  const [unknown, outside, all] = a.all("approval").map((c) => c.detail);
+  expect(unknown).toContain("OpenCode didn't say more. Its terminal shows it.");
+  expect(outside).toStartWith("external_directory: /etc/*\n\nread: /etc/hosts");
+  expect(all).toContain('"replaceAll": true');
+});
+
 test("what was said while the terminal could not hear its server is told afterwards", async () => {
   const { a, hear, session } = await make();
   hear("session.execution.started");
@@ -207,6 +241,19 @@ test("a form that the phone cannot answer is left to the desk", async () => {
   expect(calls.at(-1)).toEqual(["form", { sessionID: OC, formID: "frm_2", answer: { mail: "blue" } }]);
 });
 
+test("what is neither a yes nor a no, or no number, is not guessed: the owner is sent to the desk", async () => {
+  const { a, hear, count } = await make();
+  for (const [i, [type, words]] of ([["boolean", "go ahead"], ["number", "ten"]] as const).entries()) {
+    hear("form.created", { form: { id: `frm_${i}`, sessionID: OC, title: "Go on?", fields: [{ key: "k", type }] } });
+    await until(() => a.all("question").length === i + 1);
+    a.c.turn(`o-${i}`, words, "brief", ID, `frm_${i}`);
+    await until(() => a.all("notice").length === i + 1);
+    hear("form.replied", { id: `frm_${i}` });
+    await until(() => a.last("sessions").sessions[0]!.state === "idle");
+  }
+  expect(count("form")).toBe(0);
+});
+
 test("a spoken answer becomes what the field takes", () => {
   const options = [{ value: "r", label: "Red" }, { value: "b", label: "Blue" }];
   expect(valueOf({ key: "k", type: "string", options }, "blue")).toBe("b");
@@ -215,7 +262,11 @@ test("a spoken answer becomes what the field takes", () => {
   expect(valueOf({ key: "k", type: "multiselect", options }, "red and green")).toEqual(["red and green"]);
   expect(valueOf({ key: "k", type: "boolean" }, "Yes, do it")).toBe(true);
   expect(valueOf({ key: "k", type: "boolean" }, "no")).toBe(false);
-  expect(valueOf({ key: "k", type: "integer" }, "about 42")).toBe(42);
+  expect(valueOf({ key: "k", type: "boolean" }, "go ahead")).toBe("go ahead");
+  for (const said of ["Okay, don't push it.", "OK, hold on", "Yeah, no, don't do that", "Sure, but not yet", "Okay, wait a second", "yes?", "OK, stop"]) expect(valueOf({ key: "k", type: "boolean" }, said)).toBe(said);
+  const number = (said: string) => valueOf({ key: "k", type: "number" }, said);
+  expect(["about 42", "1,500 files", "-2.5"].map(number)).toEqual([42, 1_500, -2.5]);
+  for (const said of ["ten", "forty-two", "between 3 and 5", "3,5", "5 million", "minus 5", "negative 5", "10 trillion", "2 dozen"]) expect(number(said)).toBe(said);
 });
 
 test("one terminal at a time links a session, and another takes over from one that is gone", async () => {

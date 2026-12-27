@@ -28,4 +28,15 @@ final class RemoteLogTests: XCTestCase {
         XCTAssertEqual(log.drain().count, 1)
         XCTAssertTrue(log.drain().isEmpty)
     }
+
+    func testDrainsInPiecesInOrder() {
+        let log = RemoteLog(capacity: 5)
+        for i in 1...6 { log.add(.info, "line \(i)") }
+        func texts(_ n: Int) -> [String] { log.drain(atMost: n).map { if case .log(_, let t) = $0 { return t } else { return "" } } }
+        XCTAssertEqual(texts(3), ["… 1 earlier lines dropped", "line 2", "line 3"], "that line counts too")
+        log.add(.info, "line 7")
+        XCTAssertEqual(texts(3), ["line 4", "line 5", "line 6"])
+        XCTAssertEqual(texts(3), ["line 7"])
+        XCTAssertEqual(texts(3), [])
+    }
 }

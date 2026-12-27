@@ -4,7 +4,7 @@ import TalkativeCore
 /// The conversation, newest at the bottom. It follows new text while the owner is at the bottom;
 /// once they scroll up it stays where they are until they scroll back down.
 ///
-/// Equatable on `entries`, so the ~30 Hz level updates that re-render the main screen skip it.
+/// Equatable on `entries`, so other changes of the main screen skip it.
 struct TranscriptView: View, Equatable {
     let entries: [Entry]
     /// Whether the view follows new content; cleared when the owner scrolls up.

@@ -145,6 +145,9 @@ export const setHarnessesOff = (off: string[]): void => change(({ agent }) => {
 export const setSpeech = (to: { tts?: string; stt?: string }): void =>
   change((raw) => void Object.assign(raw.voice, to, to.tts !== undefined && { ttsChosen: true }));
 
+/** How long the replies are, as the owner chose it. */
+export const setVerbosity = (v: Verbosity): void => change((raw) => void (raw.voice.verbosity = v));
+
 /** From the voice for research only to the free one. Not when the owner chose it and it is `there`. True when that changed it. */
 export function leaveResearchVoice(there: boolean): boolean {
   if (loadConfig().voice.tts !== RESEARCH_VOICE) return false;

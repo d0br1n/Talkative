@@ -47,8 +47,9 @@ export class Room {
   private joinedCb: () => void = () => {};
   /** the phone's audio track sids, oldest first; the newest feeds the ear */
   private tracks: string[] = [];
-  /** a hello from a sender the SDK did not know yet */
-  private early: FromPhone | null = null;
+  /** a hello from a sender the SDK did not know yet, and the microphone and the audio behind it */
+  private early: FromPhone[] = [];
+  private earlyAt = 0;
   private closed = false;
   private joined = false;
   private sending: Promise<void> = Promise.resolve();
@@ -95,7 +96,7 @@ export class Room {
   }
   /**
    * The phone is in the room. Its first data messages can arrive before the SDK
-   * knows who sent them, and are then dropped (a `hello` waits for this), so
+   * knows who sent them, and are then dropped (the greeting waits for this), so
    * this is the dependable moment to bring it up to date. By a relay it is the
    * moment the envelope opens.
    */
@@ -192,9 +193,14 @@ export class Room {
       if (p && p.identity !== PHONE) return;
       const m = this.decoded(new TextDecoder().decode(payload));
       if (!m) return;
-      if (p) this.phoneCb(m);
-      // only it cannot be lost: it says which messages the phone understands
-      else if (m.t === "hello") this.early = m;
+      if (p) return this.phoneCb(m);
+      // it cannot be lost: it says which messages the phone understands
+      if (m.t === "hello") {
+        this.early = [m];
+        this.earlyAt = Date.now();
+      }
+      // without these the voice stays deaf, or reads aloud when it should not. Nothing with words is kept
+      else if (this.early.length && (m.t === "mic" || m.t === "audio")) this.early.push(m);
     });
     r.on(RoomEvent.TrackSubscribed, (t: RemoteTrack, pub: RemoteTrackPublication, p: RemoteParticipant) => {
       if (p.identity === PHONE) this.pump(t, pub);
@@ -209,9 +215,10 @@ export class Room {
       // anybody can take the name: it has yet to open the envelope, or did so already
       if (this.sealed) return;
       this.joinedCb();
-      const hello = this.early;
-      this.early = null;
-      if (hello) this.phoneCb(hello);
+      const early = this.early.splice(0);
+      // what is older was said by a phone that left again: this one says itself whether it is muted
+      if (Date.now() - this.earlyAt > KNOWN_MS) early.splice(1);
+      for (const m of early) this.phoneCb(m);
     });
     r.on(RoomEvent.ParticipantDisconnected, (p: RemoteParticipant) => {
       if (p.identity !== PHONE) return;

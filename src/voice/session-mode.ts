@@ -183,7 +183,9 @@ export class SessionMode {
   /** The owner made a sound that brought the agent nothing: a question it cut is asked again. */
   resume(): void {
     const q = this.on && !this.switching ? this.questions.of(this.sessions.focus) : undefined;
-    if (q) this.questions.askAgain(q);
+    if (!q) return;
+    if (!this.listener && !this.questions.answers(q, this.questions.heard)) this.missed = true;
+    this.questions.askAgain(q);
   }
 
   /** The mouth is about to be stopped. */

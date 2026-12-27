@@ -27,7 +27,7 @@ who will run the services.
   test only, `127.0.0.1` works instead; a phone cannot reach it.
 - Claude Code installed and logged in **as the same user** who runs the agent (`claude` works
   in a terminal). The agent runs your normal login; it never uses `--bare`.
-- `curl` and `tar` (the model download), and `ffmpeg` only if you play WAVs with the fake phone.
+- `curl`, `tar` and `bzip2` (the model download), and `ffmpeg` only if you play WAVs with the fake phone.
 
 ## Single machine
 
@@ -66,7 +66,7 @@ who will run the services.
 
 4. Start both sides by hand first, each in its own terminal, and watch their logs:
 
-       bun src/main.ts voice     # waits for LiveKit, loads the models, then: voice: ready. pairing code: ...
+       bun src/main.ts voice     # waits for LiveKit, loads the models, then: voice: ready.
        bun src/main.ts agent     # agent: started in <project>, dialling ws://<bind>:7891, then: agent: link up
 
    If `claude` is not on your `PATH` (or you want a different one), set `TALKATIVE_CLAUDE` to
@@ -100,7 +100,9 @@ who will run the services.
 
    The agent unit's `PATH` is `~/.local/bin:~/.bun/bin:/usr/local/bin:/usr/bin:/bin`. If
    `claude` lives elsewhere, uncomment `Environment=TALKATIVE_CLAUDE=...` in
-   `talkative-agent.service` and set its full path.
+   `talkative-agent.service` and set its full path. If your shell sets `CLAUDE_CONFIG_DIR`,
+   `CODEX_HOME`, `XDG_CONFIG_HOME` or `PI_CODING_AGENT_DIR`, add an `Environment=` line for each;
+   `talkative start` does that by itself.
 
    Logs: `journalctl --user -u talkative-voice -f` and `journalctl --user -u talkative-agent -f`.
    `bun src/main.ts code` prints the current pairing code.
@@ -163,7 +165,8 @@ it and add your projects first; it must be running on the machine that runs `age
   microphone hears, so mute when you talk to someone else. T3 Code changes the mode only when the
   session is at rest: a choice made while the agent or its background work runs counts from then on.
   A session started from one in auto mode starts in it too. Nothing spoken turns it on.
-- `bun src/main.ts t3 --off` goes back to the single Claude.
+- `bun src/main.ts t3 --off` goes back to the sessions in your terminals when those are on, and otherwise to the
+  single Claude.
 - This was tested with T3 Code 0.1.17. Its connection is not a public interface and an update can
   break this. `bun scripts/t3-live-check.ts --project <name>` checks a new version and times it.
 
@@ -189,6 +192,7 @@ Five wrong codes in 60 s lock pairing for 60 s. The code changes each time `voic
 after each successful pair; `bun src/main.ts code` prints the current one.
 
 `bun src/main.ts unpair` forgets the phone: the room gets another name, and an old token opens an empty one.
+In the split shape, run it on the server: on the laptop it changes nothing and says so.
 
 ## A relay instead of Tailscale
 
@@ -198,7 +202,7 @@ after each successful pair; `bun src/main.ts code` prints the current one.
 
 The phone and this computer both connect out to a LiveKit project of yours. Neither the pairing port nor the LiveKit
 server on this computer is used then, and `start` runs neither. `bun src/main.ts setup --relay` sets up a computer that
-has no Tailscale. `relay off` goes back.
+has no Tailscale. `relay off` goes back: run `setup`, `start` and `pair` after it.
 
 - The address and keys, the phone's room and the pair key are in `~/.talkative/relay.json` (mode 600). It stays on this
   computer: the phone only gets a token for its one room, for 30 days, and a new one when that is a day old.

@@ -137,7 +137,8 @@ final class AppModel: ObservableObject {
     /// Forgets the pairing at both ends. The computer first, if it is there: it needs the connection for that.
     func unpair() {
         guard unpairing == nil else { return }
-        guard state.connection == .connected, let there = state.computer.inForce, !there.isLocked(.unpair) else {
+        // without its settings nobody is there to be told
+        guard state.connection == .connected, state.settings != nil, let there = state.computer.inForce, !there.isLocked(.unpair) else {
             // over Tailscale the phone alone forgets, as before; by a relay the computer waits for this phone still
             stillPairedThere = credentials?.isRelay ?? false
             return forget()
@@ -167,7 +168,11 @@ final class AppModel: ObservableObject {
     /// The owner's own action.
     func send(_ m: FromPhone) {
         // Their mic choice during an interruption is the one its end restores.
-        if case .mic(let on) = m, micBeforeInterruption != nil { micBeforeInterruption = on }
+        if case .mic(let on) = m, micBeforeInterruption != nil {
+            micBeforeInterruption = on
+            // its end may have passed without the microphone coming back
+            if on, endInterruption() { return }
+        }
         deliver(m)
     }
 
@@ -283,8 +288,8 @@ final class AppModel: ObservableObject {
     }
 
     /// The scene's phase, from the root view. In the background the level taps stop posting;
-    /// back in the foreground, overdue approvals end and an interruption whose end never came
-    /// is treated as ended.
+    /// back in the foreground, overdue approvals end, an interruption whose end never came is
+    /// treated as ended, and a rejoin waits no longer.
     func setActive(_ on: Bool) {
         guard on != active else { return }
         active = on
@@ -293,6 +298,7 @@ final class AppModel: ObservableObject {
         guard on else { return }
         expireApprovals()
         endInterruption()
+        room.hurry()
     }
 
     /// Ends an interruption whose end never came. False while something still holds the microphone.
@@ -377,14 +383,18 @@ final class AppModel: ObservableObject {
     private func wire() {
         room.onConnection = { [weak self] c in self?.connectionChanged(c) }
         room.onVoiceJoined = { [weak self] in self?.dispatch(.voiceJoined) }
+        room.onVoiceLeft = { [weak self] in self?.dispatch(.voiceLeft) }
         room.onMessage = { [weak self] m in self?.received(m) }
         room.onUnsent = { [weak self] m in self?.dispatch(.unsent(m)) }
-        room.onMicFailed = { [weak self] in
+        room.onMicFailed = { [weak self] isDenied in
             guard let self else { return }
             let trying = self.state.tryOut?.isListening == true
             self.dispatch(.sent(.mic(on: false)))
             // the computer has not heard of it, and would take the next words for the phrase
             if trying { self.room.send(.listen()) }
+            if isDenied {
+                self.dispatch(.received(.error(text: "Talkative may not use the microphone. Allow it in the Settings app, under Talkative.")))
+            }
         }
         room.greeting = { [weak self] in
             guard let self else { return [] }
@@ -434,6 +444,8 @@ final class AppModel: ObservableObject {
         if aboutPairing(m) { return }
         let wanted = state.replaysWanted, trying = state.tryOut?.isListening == true
         dispatch(.received(m))
+        // a voice that did not hear of the choice, which this app keeps
+        if case .status(_, _, _, let audio) = m, audio != state.audio { room.send(.audio(on: state.audio)) }
         // it may be the late answer to one before, of the same phrase: the computer would go on listening for this one
         if case .listened = m, trying, state.tryOut?.isListening != true { room.send(.listen()) }
         // the voice answers every hello with all it has

@@ -2,7 +2,9 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { codePath, loadConfig, pairedPath, pairRequestPath, writeSecretFile } from "../config";
 import { loadRelay } from "../relay";
 import { DEFAULT_PAIR_PORT, pairLink } from "../shared/pair-link";
+import { isVoiceSide } from "./parts";
 import { beside, terminalQr } from "./qr";
+import { direct, system, type Sys } from "./system";
 
 const read = (path: string): string => {
   try { return readFileSync(path, "utf8").trim(); } catch { return ""; }
@@ -26,14 +28,20 @@ export function relayScreen(link: string): string {
   return beside(code, ["Scan this with your", "iPhone's camera or with", "Talkative.", "", "It works once, for five", "minutes. Keep it to", "yourself until then.", ...cut]);
 }
 
-interface PairOptions { wait?: boolean; print?: (s: string) => void; everyMs?: number }
+interface PairOptions { sys?: Sys; wait?: boolean; print?: (s: string) => void; everyMs?: number }
 
 /** Show the QR code. In a terminal of the owner's, stay until the phone has used it. */
 export async function pair(o: PairOptions = {}): Promise<number> {
   const print = o.print ?? console.log;
   const { bind, pairPort, relay } = loadConfig().voice;
+  if (!isVoiceSide(o.sys ?? system, bind)) {
+    console.error(`The voice side is on another computer, ${bind}, and the iPhone pairs with that one: run this there.`);
+    return 1;
+  }
   if (relay) return pairByRelay(o);
-  const answers = await fetch(`http://${bind}:${pairPort}/`, { signal: AbortSignal.timeout(3_000) }).then(() => true, () => false);
+  const page = `http://${bind}:${pairPort}/`;
+  direct(page);
+  const answers = await fetch(page, { signal: AbortSignal.timeout(3_000) }).then(() => true, () => false);
   const code = read(codePath());
   if (!answers || !code) {
     console.error("The voice side is not running, so there is no code to pair with. `talkative doctor` says what is missing.");

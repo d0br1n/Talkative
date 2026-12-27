@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { Room as LkRoom, RoomEvent } from "@livekit/rtc-node";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { initConfig, loadConfig, pairedPath, pairRequestPath, setRelay, setRoom, writePaired } from "../../src/config";
-import { loadRelay, newRelayPairing, saveRelay } from "../../src/relay";
+import { codePath, initConfig, loadConfig, pairedPath, pairRequestPath, setRelay, setRoom, setVerbosity, writeCode, writePaired, writeSecretFile } from "../../src/config";
+import { loadRelay, newRelayPairing, relayPath, saveRelay } from "../../src/relay";
+import { PhonePairing } from "../../src/shared/pair-exchange";
+import { readRelayPairLink } from "../../src/shared/pair-link";
 import type { FromPhone, ToPhone } from "../../src/shared/phone";
 import { PhoneConnection, SAYS, type PhoneConnectionOptions, type Spec } from "../../src/voice/connection";
+import { RelayPairings } from "../../src/voice/relay-pairings";
 import type { Way, WayEvents } from "../../src/voice/way";
 
 let home: string;
@@ -60,6 +64,8 @@ async function rig(o: Partial<PhoneConnectionOptions> = {}, loading = false) {
   if (!loading) await c.start();
   return { c, ways, got, sound };
 }
+/** What it does every second, now. */
+const look = (c: PhoneConnection) => (c as unknown as { look(): void }).look();
 const HELLO = { t: "hello", protocol: 3 } as const;
 
 test("from Tailscale to a relay: the old way stays until the phone has come by the new one", async () => {
@@ -199,11 +205,33 @@ test("`talkative unpair` and new keys for the relay are seen while it runs, and 
   await until(() => ways.length === 2);
   expect(ways[0]!.sent).toEqual([{ t: "error", text: SAYS.unpaired }]);
   expect(ways[1]!.spec).toEqual({ kind: "relay", relay: keys() });
-  // a broken file changes nothing, and neither does another setting
+  // another setting changes nothing
   writeFileSync(join(home, "config.json"), readFileSync(join(home, "config.json"), "utf8").replace("piper-kristin", "kokoro"));
   await Bun.sleep(1_100);
   expect(ways).toHaveLength(2);
   await c.stop();
+});
+
+test("a file that is broken for a while, as when it is edited by hand, does not cut the phone off", async () => {
+  const pairing = newRelayPairing();
+  saveRelay({ ...keys(), pairing });
+  for (const byRelay of [false, true]) {
+    initConfig({ bind: "127.0.0.1", project: "/tmp", force: true, relay: byRelay });
+    const { c, ways } = await rig();
+    const files = [join(home, "config.json"), relayPath()].map((path) => [path, readFileSync(path, "utf8")] as const);
+    for (const [path, text] of files) writeSecretFile(path, text.slice(0, 40));
+    look(c);
+    expect(ways[0]!.sent).toEqual([]);
+    for (const [path, text] of files) writeSecretFile(path, text);
+    look(c);
+    expect(ways[0]!.sent).toEqual([]);
+    // what is really changed is seen after that
+    if (byRelay) saveRelay(keys());
+    else setRoom("talkative-other");
+    look(c);
+    expect(ways[0]!.sent).toEqual([{ t: "error", text: SAYS.unpaired }]);
+    await c.stop();
+  }
 });
 
 test("a relay without keys waits for them, and a request for a code from before is dropped", async () => {
@@ -232,4 +260,98 @@ test("a code asked for while the speech models still load is not lost, and neith
   await c.start();
   expect(ways.map((w) => w.did)).toEqual([["open", "stop"], ["open", "start"]]);
   await c.stop();
+});
+
+test("what the voice side itself saves meanwhile does not stop a move", async () => {
+  const { c, ways } = await rig();
+  const change = c.change("1", "relay", keys());
+  await until(() => ways[0]!.sent.length === 1);
+  setVerbosity("brief");
+  ways[1]!.comes();
+  expect(await change).toBeUndefined();
+  expect([c.kind, loadConfig().voice.verbosity]).toEqual(["relay", "brief"]);
+  await c.stop();
+});
+
+test("a code asked for in the same second as other keys were typed is made with those", async () => {
+  saveRelay(keys());
+  initConfig({ bind: "127.0.0.1", project: "/tmp", relay: true });
+  const by: unknown[] = [];
+  const offer = spyOn(RelayPairings.prototype, "offer").mockImplementation(async (r) => void by.push(r.apiKey));
+  try {
+    const { c, ways } = await rig();
+    saveRelay({ ...keys(), apiKey: "another" });
+    writeFileSync(pairRequestPath(), "");
+    look(c);
+    await until(() => ways.length === 2);
+    look(c);
+    expect(by).toEqual(["another"]);
+    await c.stop();
+  } finally {
+    offer.mockRestore();
+  }
+});
+
+test("a code that is still open ends when other keys are typed, or the phone is unpaired, on the computer", async () => {
+  const stop = spyOn(RelayPairings.prototype, "stop");
+  try {
+    for (const next of [{ ...keys(), apiKey: "another" }, keys()]) {
+      saveRelay({ ...keys(), pairing: newRelayPairing() });
+      initConfig({ bind: "127.0.0.1", project: "/tmp", relay: true, force: true });
+      const { c } = await rig();
+      stop.mockClear();
+      look(c);
+      expect(stop).not.toHaveBeenCalled();
+      saveRelay(next);
+      look(c);
+      expect(stop).toHaveBeenCalledTimes(1);
+      await c.stop();
+    }
+  } finally {
+    stop.mockRestore();
+  }
+});
+
+test("a code of the relay's that is still open ends when the phone comes another way", async () => {
+  saveRelay({ ...keys(), pairing: newRelayPairing() });
+  initConfig({ bind: "127.0.0.1", project: "/tmp", relay: true });
+  const code = () => readFileSync(codePath(), "utf8").trim();
+  // the room where the relay's code pairs, without a relay
+  const rooms: LkRoom[] = [];
+  const answers: Uint8Array[] = [];
+  const connect = spyOn(LkRoom.prototype, "connect").mockImplementation(async function (this: LkRoom) {
+    rooms.push(Object.assign(this, { localParticipant: { publishData: async (p: Uint8Array) => void answers.push(p) } }) as unknown as LkRoom);
+  });
+  const disconnect = spyOn(LkRoom.prototype, "disconnect").mockImplementation(async () => {});
+  // what waits for minutes, for as long as it does
+  const minutes = new Map<unknown, () => void>();
+  const [set, clear] = [setTimeout, clearTimeout];
+  const waits = spyOn(globalThis, "setTimeout").mockImplementation(((what: () => void, ms: number) => {
+    const t = set(what, ms);
+    if (ms > 60_000) minutes.set(t, what);
+    return t;
+  }) as typeof setTimeout);
+  const ends = spyOn(globalThis, "clearTimeout").mockImplementation((t) => (minutes.delete(t), clear(t as Timer)));
+  try {
+    const { c, ways } = await rig();
+    writeFileSync(pairRequestPath(), "");
+    look(c);
+    await until(() => minutes.size === 2);
+    const phone = new PhonePairing({ secret: readRelayPairLink(code())!.secret });
+    const change = c.change("1", "tailscale");
+    await until(() => ways[0]!.sent.length === 1);
+    ways[1]!.open = async () => void writeCode("amber wire lantern");
+    ways[1]!.comes();
+    expect(await change).toBeUndefined();
+    expect(code()).toBe("amber wire lantern");
+    // five minutes later
+    for (const lapse of minutes.values()) lapse();
+    expect(code()).toBe("amber wire lantern");
+    // and somebody scans the old one, with their last words for the pairing already on the way
+    for (let said = phone.say(); said; said = answers.length ? (phone.receive(answers.shift()!).reply ?? null) : null) rooms[0]!.emit(RoomEvent.DataReceived, said);
+    expect([c.kind, ways.length, loadRelay()]).toEqual(["local", 2, keys()]);
+    await c.stop();
+  } finally {
+    for (const spy of [connect, disconnect, waits, ends]) spy.mockRestore();
+  }
 });

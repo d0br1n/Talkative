@@ -57,11 +57,10 @@ final class VoiceBarsTests: XCTestCase {
     func testOnlyTheStillModesAreStill() {
         for m in [VoiceBars.Mode.speaking, .listening, .working, .waiting, .muted, .down] {
             let moves = VoiceBars.heights(mode: m, t: 0, output: [], mic: []) != VoiceBars.heights(mode: m, t: 0.8, output: [], mic: [])
-            if VoiceBars.isStill(m) { XCTAssertFalse(moves, "\(m)") }
+            if [.waiting, .muted, .down].contains(m) { XCTAssertFalse(moves, "\(m)") }
         }
         XCTAssertNotEqual(VoiceBars.heights(mode: .working, t: 0, output: [], mic: []), VoiceBars.heights(mode: .working, t: 0.8, output: [], mic: []))
         XCTAssertNotEqual(VoiceBars.heights(mode: .listening, t: 0, output: [], mic: []), VoiceBars.heights(mode: .listening, t: 0.8, output: [], mic: []))
-        XCTAssertFalse(VoiceBars.isStill(.speaking))
     }
 
     func testOutlines() {

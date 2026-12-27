@@ -191,6 +191,32 @@ describe("questions", () => {
     }
   });
 
+  test("one cut by words that a lost connection ended is asked again when the phone is back", async () => {
+    const r = await on();
+    r.speaker.auto = false;
+    r.said("go");
+    r.agentSays(start("o-1"), text("o-1", "There is one more thing. "), QUESTION);
+    await r.news();
+    r.talk(600);
+    r.speaker.auto = true;
+    r.conv.onPhoneGone();
+    await r.news();
+    r.conv.onPhoneJoined();
+    expect((await r.news()).slice(-3)).toEqual([...ASKED, LINES.cutOff]);
+  });
+
+  test("one that was heard is not asked again when the phone is back, and is answered at once", async () => {
+    const r = await on();
+    r.agentSays(QUESTION);
+    expect((await r.news()).slice(-2)).toEqual(ASKED);
+    r.conv.onPhoneGone();
+    r.conv.onPhoneJoined();
+    r.conv.onPhone({ t: "hello", protocol: 3 });
+    r.conv.onPhone({ t: "said", text: "Blue" });
+    expect(await r.news()).toEqual([]);
+    expect(r.agent.of("turn").at(-1)).toMatchObject({ text: "Blue", question: "q1" });
+  });
+
   test("one never heard is told of when the owner goes elsewhere", async () => {
     const r = await on();
     r.speaker.auto = false;
@@ -453,6 +479,17 @@ describe("turns the voice and the agent side count differently", () => {
     const r = await on({ turnPrefix: "ox7" });
     r.said("run the tests");
     expect(r.agent.of("turn")[0]!.turnId).toBe("ox7-1");
+  });
+  test("and its own question ids: the phone would put a question into the old one with the same id", async () => {
+    const ids = await Promise.all(["o-a", "o-b", undefined].map(async (turnPrefix) => {
+      const r = await on({ turnPrefix });
+      r.agentSays(QUESTION);
+      expect(await r.news()).toEqual(ASKED);
+      const id = r.phone.last("blockStart")!.turnId;
+      expect(r.phone.of("delta").map((m) => m.turnId)).toEqual([id]);
+      return id;
+    }));
+    expect(ids).toEqual(["question-o-a-1", "question-o-b-1", "question-1"]);
   });
 });
 

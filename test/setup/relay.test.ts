@@ -182,17 +182,85 @@ test("doctor says what is wrong with a relay, and when it runs all is well", asy
   expect([loadConfig().voice.bind, readFileSync(pairedPath(), "utf8") !== ""]).toEqual(["127.0.0.1", true]);
 });
 
+test("doctor tells a broken relay.json from one that is not there", async () => {
+  const { sys } = computer();
+  initConfig({ bind: "127.0.0.1", project: home, relay: true });
+  const said = async () => (await examine(sys)).find((s) => s.id === "relay");
+  expect(await said()).toMatchObject({ state: "owner", detail: "chosen, but it has no address and keys yet" });
+  writeFileSync(relayPath(), '{"address": "wss://');
+  expect(await said()).toMatchObject({ state: "owner", detail: `${relayPath()} is broken`, fix: expect.stringContaining("relay`") });
+});
+
 test("unpair changes what the phone's token is good for, with a relay and without", () => {
+  const { sys } = computer({ tailscale: true });
   initConfig({ bind: IP, project: home });
   writePaired(new Date());
-  expect(unpair(() => {})).toBe(0);
+  expect(unpair(sys, () => {})).toBe(0);
   expect(loadConfig().voice.room).toMatch(/^talkative-[0-9a-f]{16}$/);
   expect(readFileSync(pairedPath(), "utf8")).toBe("");
   setRelay(true);
   saveRelay({ ...keys(), pairing: newRelayPairing() });
+  // until the next start the voice side may still be the one without the relay
   const { room } = loadConfig().voice;
-  expect(unpair(() => {})).toBe(0);
-  expect([loadRelay(), loadConfig().voice.room]).toEqual([keys(), room]);
+  expect(unpair(sys, () => {})).toBe(0);
+  expect(loadRelay()).toEqual(keys());
+  expect(loadConfig().voice.room).not.toBe(room);
+});
+
+test("where only the agents are, unpair changes nothing and says where to run it", () => {
+  const path = join(process.env.TALKATIVE_HOME!, "config.json");
+  const { sys } = computer({ tailscale: true });
+  const said: string[] = [];
+  for (const byRelay of [false, true]) {
+    initConfig({ bind: "100.99.99.99", project: home, live: true, force: true, relay: byRelay });
+    const before = readFileSync(path, "utf8");
+    expect(unpair(sys, (s) => said.push(s))).toBe(1);
+    expect(errors.at(-1)).toContain("100.99.99.99");
+    expect([said, readFileSync(path, "utf8"), existsSync(pairedPath())]).toEqual([[], before, false]);
+  }
+});
+
+test("where only the agents are, pair says which computer shows the code", async () => {
+  const { sys } = computer({ tailscale: true });
+  for (const byRelay of [false, true]) {
+    initConfig({ bind: "100.99.99.99", project: home, live: true, force: true, relay: byRelay });
+    expect(await pair({ print: () => {}, wait: false, sys })).toBe(1);
+    expect(errors.at(-1)).toBe("The voice side is on another computer, 100.99.99.99, and the iPhone pairs with that one: run this there.");
+  }
+});
+
+test("unpair works where the phone was paired, also without the Tailscale address from then", () => {
+  const { sys } = computer();
+  // the voice side made its keys here, and Tailscale has been taken off since
+  initConfig({ bind: IP, project: home });
+  writeFileSync(join(process.env.TALKATIVE_HOME!, "keys.json"), "{}");
+  expect(unpair(sys, () => {})).toBe(0);
+  expect(loadConfig().voice.room).toMatch(/^talkative-[0-9a-f]{16}$/);
+  setRelay(true);
+  saveRelay({ ...keys(), pairing: newRelayPairing() });
+  expect(unpair(sys, () => {})).toBe(0);
+  expect(loadRelay()).toEqual(keys());
+  // set up by a relay from the beginning, and not started yet
+  rmSync(process.env.TALKATIVE_HOME!, { recursive: true });
+  initConfig({ bind: "127.0.0.1", project: home, relay: true });
+  saveRelay({ ...keys(), pairing: newRelayPairing() });
+  expect(unpair(sys, () => {})).toBe(0);
+  expect([loadRelay(), errors]).toEqual([keys(), []]);
+});
+
+test("unpair does not claim to have unpaired by a file it cannot read, and typing the keys again does it", async () => {
+  const { sys } = computer();
+  initConfig({ bind: "127.0.0.1", project: home, relay: true });
+  saveRelay({ ...keys(), pairing: newRelayPairing() });
+  writePaired(new Date());
+  const cut = readFileSync(relayPath(), "utf8").slice(0, 40);
+  writeFileSync(relayPath(), cut);
+  const said: string[] = [];
+  expect(unpair(sys, (s) => said.push(s))).toBe(1);
+  expect(errors.at(-1)).toContain("may still be paired");
+  expect([said, readFileSync(relayPath(), "utf8"), readFileSync(pairedPath(), "utf8") !== ""]).toEqual([[], cut, true]);
+  expect(await relay(sys, [], () => {}, typed())).toBe(0);
+  expect([loadRelay(), readFileSync(pairedPath(), "utf8")]).toEqual([keys(), ""]);
 });
 
 test("pair by a relay asks the voice side for a code, shows it, and stays until it was used", async () => {

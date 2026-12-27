@@ -17,3 +17,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: ios/scripts/test-core-linux.sh
+  # the speech worker, the benchmark and what the website says
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --frozen
+      - run: uv run --frozen pytest -q
+        env:
+          TALKATIVE_OFFLINE: "1" # no models here, and none are to be fetched

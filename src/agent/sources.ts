@@ -1,5 +1,5 @@
 import { isLive } from "../live/protocol";
-import type { Client, ClientEvents } from "../t3/connector";
+import { NEW_TOKEN_TEXT, type Client, type ClientEvents } from "../t3/connector";
 import { Directory } from "../t3/directory";
 import type { T3Down } from "../t3/client";
 import type { ShellItem, T3Config, ThreadItem } from "../t3/wire";
@@ -46,6 +46,7 @@ export class Sources implements Client {
         if (this.down === why) return;
         this.down = why;
         console.error(`agent: ${detail}`);
+        if (why === "refused") console.error(NEW_TOKEN_TEXT);
         this.o.onNotice?.(LINE[why]);
       },
     });

@@ -70,7 +70,7 @@ export type AgentToVoice =
   | { t: "job"; phase: "start" | "end"; id: string; label: string; summary?: string }
   /** `refused`: the owner's words were not sent anywhere. */
   | { t: "turnEnd"; turnId: string; ok: boolean; error?: string; refused?: boolean }
-  /** `summary` is one line, e.g. `Bash: git push origin main`; `detail` is the tool input as pretty JSON, capped at 4,000 characters. */
+  /** `summary` is one line, e.g. `Bash: git push origin main`; `detail` is what the tool gets, or a short form of it, at most 4,000 characters. */
   /** `session` is the session's title. `waits`: it has no deadline, and is never denied by a timeout. */
   | { t: "approval"; id: string; tool: string; summary: string; detail: string; session?: string; waits?: boolean }
   | { t: "approvalDone"; id: string; allow: boolean; by: "owner" | "timeout" }

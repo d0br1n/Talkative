@@ -181,6 +181,17 @@ const calls = (...ids: string[]) => ({ type: "assistant", message: { content: id
 const asks = (id: string, tool_name = "run_shell_command", input: object = { command: `make ${id}` }) => ({ type: "control_request", session_id: undefined, request_id: `r-${id}`, request: { tool_name, tool_use_id: id, input } });
 const answered = (id: string, allowed: boolean) => ({ type: "control_response", session_id: undefined, response: { request_id: `r-${id}`, response: { allowed } } });
 
+test("the card says which tool is called, and with what", async () => {
+  const { a, out, begun } = await linked();
+  await begun("o-1", "work");
+  const input = { path: "/prod", forever: true };
+  out(asks("a", "mcp__files__read_and_delete", input), asks("b"), asks("c", "edit", { file_path: "/a", old_string: "one", new_string: "two" }));
+  await until(() => a.all("approval").length === 3);
+  expect(a.all("approval").map((c) => [c.summary, c.detail])).toEqual([
+    ["Tool: mcp__files__read_and_delete: /prod", `mcp__files__read_and_delete: /prod\n\n${JSON.stringify(input, null, 2)}`], ["Run: make b", "make b"], ["Edit: /a", "/a\n\n- one\n+ two"],
+  ]);
+});
+
 test("a no to one of two calls does not end the turn: a stop at the desk after it still counts", async () => {
   const { a, dir, out, hook, say, begun, given } = await linked();
   await begun("o-1", "work");
@@ -530,6 +541,20 @@ test("the hooks answer this session only, and nobody without a link", () => {
   // the folder is gone when the link has ended
   expect(hook("Stop", "7", {}, { TALKATIVE_QWEN: join(dir, "gone") })).toBe("");
 });
+
+test("a long prompt or reply does not hold Qwen Code up", () => {
+  const dir = scratch();
+  const long = "one more line of a log\n".repeat(13_000);
+  const took = (event: string, more: object) => {
+    const from = performance.now();
+    sh([join(PLUGIN, "qwen", "hook.sh"), event, String(OURS)], { TALKATIVE_QWEN: dir, LC_ALL: "C.UTF-8" }, JSON.stringify({ session_id: "7", hook_event_name: event, ...more }));
+    return performance.now() - from;
+  };
+  expect(took("UserPromptSubmit", { prompt: long })).toBeLessThan(2_000);
+  expect(took("Stop", { last_assistant_message: long })).toBeLessThan(2_000);
+  expect(took("PostToolUse", { tool_name: "read_file", tool_input: {}, tool_response: { llmContent: long }, tool_call_id: "c", duration_ms: 1 })).toBeLessThan(2_000);
+  expect(readFileSync(join(dir, "hooks.jsonl"), "utf8").length).toBeGreaterThan(long.length);
+}, 60_000);
 
 /** A `qwen` that says how it was started, in a terminal. */
 async function started(args: string[], o: { env?: Record<string, string>; bun?: boolean; tty?: boolean } = {}) {

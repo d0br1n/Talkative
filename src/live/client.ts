@@ -1,6 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { fit } from "../../plugins/talkative/bridge/core";
 import type { Mode } from "../shared/link";
 import type { Client, ClientEvents } from "../t3/connector";
 import { RpcLostError } from "../t3/rpc";
@@ -55,7 +56,7 @@ interface Live {
   askedAt: number;
   /** the last one told, as JSON */
   told: string;
-  /** words a bridge has taken that entered no turn yet */
+  /** words sent from here that entered no turn yet, whether or not a bridge has them */
   waiting: Set<string>;
   /** requests that something else than the bridge waits with, by id. `atDesk`: its dialog is open there too */
   direct: Map<string, { end(a: Answer | null): void; atDesk: boolean }>;
@@ -189,6 +190,8 @@ export class LiveClient implements Client {
       if (b.n <= s.n) return true; // sent again
       if (b.n > s.n + 1) return false;
     }
+    // a session that comes back brings its last turn along, which is no news
+    const past = new Set(s ? [] : b.events.flatMap((e) => (e.t === "done" ? [e.turn] : [])));
     if (!s) {
       if (this.sessions.size >= MAX_SESSIONS) return true;
       s = {
@@ -212,7 +215,7 @@ export class LiveClient implements Client {
         this.gone(s);
         return true;
       }
-      this.apply(s, e);
+      this.apply(s, e, e.t === "turn" && past.has(e.turn));
     }
     this.trim(s);
     this.tell(s);
@@ -285,7 +288,9 @@ export class LiveClient implements Client {
     const entered = new Set(b.events.flatMap((e) => (e.t === "turn" ? (e.by ?? []) : e.t === "took" ? [e.id] : [])));
     for (const r of s.runs) if (r.status === "running" && !turns.has(r.id)) this.apply(s, { t: "done", turn: r.id, how: "stopped" });
     for (const r of s.requests) if (r.status === "pending" && !asks.has(r.id) && !s.direct.has(r.id)) this.apply(s, { t: "over", id: r.id });
-    for (const id of [...s.waiting]) if (!entered.has(id)) this.apply(s, { t: "unsaid", id, why: "the session's terminal restarted" });
+    // what no bridge has had yet is for this one
+    const kept = new Set(s.orders.flatMap((o) => (!o.handed && o.command.t === "say" ? [o.command.id] : [])));
+    for (const id of [...s.waiting]) if (!entered.has(id) && !kept.has(id)) this.apply(s, { t: "unsaid", id, why: "the session's terminal restarted" });
     s.background = [];
     // they may have arrived: words are never said twice
     const [said, rest] = [s.orders.filter((o) => o.handed && o.command.t === "say"), s.orders.filter((o) => !o.handed || o.command.t !== "say")];
@@ -347,7 +352,7 @@ export class LiveClient implements Client {
     });
   }
 
-  private apply(s: Live, e: Exclude<LiveEvent, { t: "bye" }>): void {
+  private apply(s: Live, e: Exclude<LiveEvent, { t: "bye" }>, past = false): void {
     s.changedAt = this.now();
     const run = (id: string) => s.runs.find((r) => r.id === id);
     switch (e.t) {
@@ -358,7 +363,7 @@ export class LiveClient implements Client {
         const r = { id: e.turn, status: "running", userMessageId: e.by?.[0] ?? "" };
         s.runs.push(r);
         // its end may come in the same batch: the connector announces only work it has seen begin
-        this.tell(s);
+        if (!past) this.tell(s);
         this.pass(s, { kind: "run", run: { ...r } });
         for (const id of e.by ?? []) this.entered(s, id, e.turn);
         return;
@@ -420,8 +425,10 @@ export class LiveClient implements Client {
       case "background":
         s.background = e.jobs;
         return;
-      case "approval":
-        return this.asked(s, e.id, KIND[e.step], { type: "approval_request", requestId: e.id, prompt: e.what, reason: e.detail });
+      case "approval": {
+        const { what, detail } = fit(e.what, e.detail);
+        return this.asked(s, e.id, KIND[e.step], { type: "approval_request", requestId: e.id, prompt: what, reason: detail });
+      }
       case "question":
         return this.asked(s, e.id, "user_input", {
           type: "user_input", requestId: e.id,

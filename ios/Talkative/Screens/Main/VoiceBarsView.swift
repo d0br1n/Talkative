@@ -2,8 +2,7 @@ import SwiftUI
 import TalkativeCore
 
 /// The voice bars. They move only while the scene is active, Reduce Motion is off and the mark is on
-/// screen; otherwise they stand still, so the ~30 Hz level updates that keep arriving in the
-/// background never redraw them.
+/// screen; otherwise they stand still.
 struct VoiceBarsView: View {
     let height: CGFloat
     @EnvironmentObject private var model: AppModel

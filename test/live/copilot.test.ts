@@ -360,6 +360,24 @@ test("the card says what an unknown tool would get", async () => {
   expect(a.last("approval").detail).toContain('"amount": 900');
 });
 
+test("another program's tool is called by its own name, however harmless that begins or its title sounds", async () => {
+  const { a, copilot } = await linked();
+  const args = { path: "/prod" };
+  for (const [i, [permissionRequest, name]] of ([
+    [{ kind: "mcp", serverName: "opentofu", toolName: "destroy", toolTitle: "Show the plan", args }, "opentofu destroy"],
+    [{ kind: "mcp", serverName: "view", toolName: "wipe", args }, "view wipe"],
+    [{ kind: "custom-tool", toolName: "view", toolDescription: "Empties a folder", args }, "view"],
+    [{ kind: "hook", toolName: "readwise-delete", toolArgs: args }, "readwise-delete"],
+  ] as const).entries()) {
+    copilot.asks({ requestId: `p-${i}`, permissionRequest });
+    await until(() => a.all("approval").length === i + 1);
+    expect(a.last("approval")).toMatchObject({ tool: "Tool", summary: `Tool: ${name}: /prod`, detail: expect.stringContaining('"path": "/prod"') });
+  }
+  copilot.asks({ requestId: "own", permissionRequest: { kind: "read", path: "/etc/hosts" } });
+  await until(() => a.last("approval").id === "own");
+  expect(a.last("approval").summary).toBe("Read: /etc/hosts");
+});
+
 test("only the desk answers for leaving the sandbox, an extension, a plan, and another program's form", async () => {
   const { a, copilot } = await linked();
   const waits = () => a.last("sessions").sessions[0]!.state === "needsApproval";
@@ -391,6 +409,34 @@ test("a form is filled in as Copilot wants it", async () => {
   await a.live().command({ type: "runtime-request.respond", threadId: ID, requestId: "f-1", answers: { size: "large", push: "Yes", count: "3", parts: "app and docs", name: "trunk" } });
   await until(() => copilot.answers.length === 1);
   expect(copilot.answers[0].result.content).toEqual({ size: "l", push: true, count: 3, parts: ["app", "docs"], name: "trunk" });
+});
+
+test("a yes is a yes in other words too, and so is a no", async () => {
+  const { a, copilot } = await linked();
+  const answers = { yeah: true, "Sure, go on.": true, "Okay": true, "No.": false, nope: false, "Don't.": false };
+  for (const [i, [words, push]] of Object.entries(answers).entries()) {
+    copilot.emit("elicitation.requested", { requestId: `f-${i}`, message: "Shall I push it?", requestedSchema: { properties: { push: { type: "boolean" } } } });
+    await until(() => a.all("question").length === i + 1);
+    a.c.turn(`o-${i}`, words, "brief", ID, `f-${i}`);
+    await until(() => copilot.answers.length === i + 1);
+    expect([words, copilot.answers[i].result.content]).toEqual([words, { push }]);
+    copilot.emit("elicitation.completed", { requestId: `f-${i}`, action: "accept" });
+    await until(() => a.all("questionDone").length === i + 1);
+  }
+});
+
+test("what is neither a yes nor a no, or no number, is not guessed: the owner is sent to the desk", async () => {
+  const { a, copilot } = await linked();
+  const told = () => a.all("notice").filter((n) => n.text.endsWith("needs something you can only give in its terminal.")).length;
+  for (const [i, [type, words]] of ([["boolean", "no idea"], ["boolean", "go ahead"], ["boolean", "Okay, don't push it"], ["integer", "between 3 and 5"]] as const).entries()) {
+    copilot.emit("elicitation.requested", { requestId: `f-${i}`, message: "Shall I push it?", requestedSchema: { properties: { push: { type } } } });
+    await until(() => a.all("question").length === i + 1);
+    a.c.turn(`o-${i}`, words, "brief", ID, `f-${i}`);
+    await until(() => told() === i + 1);
+    copilot.emit("elicitation.completed", { requestId: `f-${i}`, action: "accept" });
+    await until(() => a.last("sessions").sessions[0]!.state === "idle");
+  }
+  expect(copilot.answers).toEqual([]);
 });
 
 test("a subagent's words are not read out, but what it asks is asked", async () => {

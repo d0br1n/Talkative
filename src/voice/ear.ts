@@ -60,6 +60,8 @@ export type EarOptions = EarSettings & {
 const RATE = 16_000;
 /** Less sound than this is no word yet: a knock, or the first of one. */
 const WORD_MS = 200;
+/** From this part of `maxUtteranceMs` on, a recording ends at the next short gap: at the limit it would be cut inside a word. */
+const NEARLY_FULL = 0.9;
 
 export class Ear {
   private recording: Int16Array[] = [];
@@ -104,6 +106,11 @@ export class Ear {
   /** Whether the recording holds something said, and a pause that may yet end it. */
   get pausing(): boolean {
     return this.recordingOpen && this.peak >= this.o.minSpeechPeak && this.quietMs >= this.o.bargeInGapMs;
+  }
+
+  /** Whether the recording holds words, and not only a noise. */
+  get hasWords(): boolean {
+    return this.recordingOpen && this.peak >= this.o.minSpeechPeak && this.spokenMs >= WORD_MS;
   }
 
   /**
@@ -205,6 +212,7 @@ export class Ear {
     this.recordedMs += ms;
     if (loud) this.spokenMs += ms;
     this.quietMs = loud ? 0 : this.quietMs + ms;
+    if (this.recordedMs >= o.maxUtteranceMs * NEARLY_FULL) this.parting = true;
     if (this.quietMs < (this.parting ? o.bargeInGapMs : o.endOfTurnPauseMs) && this.recordedMs < o.maxUtteranceMs) return;
     this.finish();
   }

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { Coordinator } from "../../src/agent/coordinator";
 import { JobTracker } from "../../src/agent/jobs";
 import type { AgentToVoice } from "../../src/shared/link";
-import { fakeSpawn, has, until } from "./helpers";
+import { fakeSpawn, has, scriptedClaude, until } from "./helpers";
 
 const events = (name: string): any[] =>
   readFileSync(`test/fixtures/stream/${name}.ndjson`, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((e) => !e.fake);
@@ -44,6 +44,8 @@ describe("JobTracker", () => {
     expect((a as any).label).toBe("y".repeat(80));
     const [b] = t.observe({ type: "system", subtype: "task_started", task_id: "z" });
     expect((b as any).label).toBe("background job");
+    const [c] = t.observe({ type: "system", subtype: "task_started", task_id: "w", description: `${"y".repeat(79)}\u{1F389}` });
+    expect((c as any).label).toBe("y".repeat(79));
   });
 
   test("unknown or nested notifications emit nothing; nested starts ignored", () => {
@@ -76,5 +78,18 @@ describe("Coordinator + jobs", () => {
     const agentAt = out.findIndex((m) => m.t === "turnStart" && (m as any).origin === "agent");
     expect(endAt).toBeGreaterThan(-1);
     expect(agentAt).toBeGreaterThan(endAt);
+  });
+
+  test("a voice that comes back is told again which jobs run", async () => {
+    const out: AgentToVoice[] = [];
+    const claude = scriptedClaude();
+    const c = new Coordinator({ spawn: claude.spawn, cwd: process.cwd(), model: "sonnet", effort: "default", emit: (m) => out.push(m) });
+    live.push(c);
+    c.start();
+    claude.says({ type: "system", subtype: "task_started", task_id: "one", description: "Build" });
+    claude.says({ type: "system", subtype: "task_started", task_id: "two", description: "Test" });
+    claude.says({ type: "system", subtype: "task_notification", task_id: "one" });
+    await until(() => has(out, { t: "job", phase: "end", id: "one" }));
+    expect(c.resend()).toEqual([c.agentState!, { t: "job", phase: "start", id: "two", label: "Test" }]);
   });
 });

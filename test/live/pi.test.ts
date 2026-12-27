@@ -126,6 +126,14 @@ test("a reply that comes whole is heard once, and so is one that also came in pi
   expect(a.text("o-1")).toBe("All at once.In pieces.");
 });
 
+test("only what Pi itself brings is a command or an edit: another extension's tool is not told as one", async () => {
+  const { a, pi, begun } = await linked();
+  await begun("o-1", "hello");
+  for (const [toolCallId, toolName] of [["1", "run_payroll"], ["2", "create_invoice"], ["3", "bash"]]) await pi.emit("tool_execution_start", { toolCallId, toolName, args: { command: "make" } });
+  await until(() => a.all("tool").length > 0);
+  expect(a.all("tool").map((t) => t.summary)).toEqual(["Run: make"]);
+});
+
 test("Pi tries again by itself: one turn, which fails with the last reason", async () => {
   const { a, pi, begun } = await linked();
   await begun("o-1", "hello");

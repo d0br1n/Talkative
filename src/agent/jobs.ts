@@ -1,4 +1,5 @@
 import type { AgentToVoice } from "../shared/link";
+import { cut } from "../t3/transcript";
 
 const LABEL_CAP = 80;
 const DEFAULT_LABEL = "background job";
@@ -20,7 +21,7 @@ export class JobTracker {
     const id = typeof ev.task_id === "string" ? ev.task_id : "";
     if (!id) return [];
     if (ev.subtype === "task_started") {
-      const label = typeof ev.description === "string" && ev.description ? ev.description.slice(0, LABEL_CAP) : DEFAULT_LABEL;
+      const label = typeof ev.description === "string" && ev.description ? cut(ev.description, LABEL_CAP) : DEFAULT_LABEL;
       this.jobs.set(id, label);
       return [{ t: "job", phase: "start", id, label }];
     }
@@ -33,6 +34,11 @@ export class JobTracker {
 
   running(): number {
     return this.jobs.size;
+  }
+
+  /** The running ones, as they were told when they started. */
+  starts(): AgentToVoice[] {
+    return [...this.jobs].map(([id, label]) => ({ t: "job", phase: "start", id, label }));
   }
 
   reset(): void {

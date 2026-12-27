@@ -10,12 +10,16 @@ on:
       - "ios/TalkativeCore/Sources/**"
       - "ios/project.yml"
       - "scripts/relay-interop.ts"
+      - "src/relay.ts"
+      - "src/shared/phone.ts"
       - "src/shared/sealed.ts"
       - "src/shared/crypto.ts"
       - "src/shared/pair-*.ts"
+      - "src/voice/line.ts"
       - "src/voice/room.ts"
       - "src/voice/sound-keys.ts"
       - "src/voice/relay-proxy.ts"
+      - "src/voice/unsealed-sound.ts"
       - ".github/workflows/relay.yml"
 jobs:
   interop:

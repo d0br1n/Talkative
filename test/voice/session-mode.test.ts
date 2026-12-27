@@ -603,11 +603,151 @@ describe("news from other sessions", () => {
       expect(await r.news()).toEqual([NEWS]);
     }
   });
+  test("what waits to be said when reading aloud goes off is shown, and nothing said before it", async () => {
+    const r = await on();
+    r.speaker.auto = false;
+    r.agentSays(DONE);
+    expect(await r.news()).toEqual([NEWS]);
+    r.said("explain it");
+    r.agentSays(
+      { t: "turnStart", turnId: "o-1", origin: "owner", session: "login" },
+      { t: "delta", turnId: "o-1", block: 0, text: "The first sentence is here. " },
+      { ...DONE, id: "e2", session: "tests", text: "They pass." }, // waits for the reply
+      { ...APPROVAL, session: LOGIN.title }, // waits for the mouth
+    );
+    await settle();
+    r.conv.onPhone({ t: "audio", on: false });
+    await settle();
+    expect(r.phone.of("narration")).toEqual([
+      { t: "narration", text: "Fix the login redirect needs your approval on your phone. Fix flaky checkout tests is done. They pass." },
+    ]);
+    // once
+    r.conv.onPhone({ t: "audio", on: false });
+    r.conv.onPhone({ t: "audio", on: true });
+    await settle();
+    expect(r.phone.of("narration")).toHaveLength(1);
+    expect(await r.news()).toEqual([]);
+  });
   test("a notice is spoken and shown", async () => {
     const r = await on();
     r.agentSays({ t: "notice", text: "`Deploy` needs something you can only give in T3 Code." });
     expect(await r.news()).toEqual(["Deploy needs something you can only give in T3 Code."]);
     expect(r.phone.of("narration")).toEqual([{ t: "narration", text: "`Deploy` needs something you can only give in T3 Code." }]);
+  });
+});
+
+describe("while no phone is there", () => {
+  const event = (id: string, text: string, session = "notes"): AgentToVoice => ({ t: "sessionEvent", id, session, kind: "finished", text });
+  const DONE = event("e1", "The notes are ready.");
+  const NEWS = "Write release notes is done. The notes are ready.";
+  const NEEDS = "Write release notes needs your approval on your phone.";
+
+  test("what would be announced waits for it, unless it is over by then", async () => {
+    const r = await on();
+    r.conv.onPhoneGone();
+    r.agentSays(
+      APPROVAL, { ...APPROVAL, id: "a2", session: TESTS.title }, DONE, { ...QUESTION, session: "tests" },
+      { t: "approvalDone", id: "a2", allow: true, by: "owner" },
+    );
+    expect(await r.news()).toEqual([]);
+    r.conv.onPhoneJoined();
+    r.conv.onPhone({ t: "hello", protocol: 3 });
+    expect(await r.news()).toEqual([NEEDS, NEWS, "Fix flaky checkout tests has a question."]);
+  });
+  test("of much news the newest three are said, after how much there was before; what needs the owner is all said", async () => {
+    const r = await on();
+    r.conv.onPhoneGone();
+    r.agentSays(event("e1", "Number one."), APPROVAL, ...[2, 3, 4, 5].map((n) => event(`e${n}`, `This is number ${n}.`)), { ...APPROVAL, id: "a2", session: TESTS.title });
+    const said = (n: number) => `Write release notes is done. This is number ${n}.`;
+    const TESTS_NEED = "Fix flaky checkout tests needs your approval on your phone.";
+    r.speaker.auto = false;
+    r.conv.onPhoneJoined();
+    expect(await r.news()).toEqual(["You missed 2 older updates. Here are the newest."]);
+    // it goes again before the rest is said, and more happens
+    r.conv.onPhoneGone();
+    r.speaker.auto = true;
+    r.speaker.finish();
+    r.agentSays(event("e6", "This is number 6."));
+    expect(await r.news()).toEqual([]);
+    r.conv.onPhoneJoined();
+    expect(await r.news()).toEqual([NEEDS, "You missed 1 older update. Here are the newest.", said(4), said(5), TESTS_NEED, said(6)]);
+  });
+  test("news that waits for a reply with the phone there is not shortened", async () => {
+    const r = await on();
+    r.said("explain it");
+    r.agentSays({ t: "turnStart", turnId: "o-1", origin: "owner", session: "login" }, { t: "delta", turnId: "o-1", block: 0, text: "The first sentence is here. " });
+    r.agentSays(...[1, 2, 3, 4, 5].map((n) => event(`e${n}`, `This is number ${n}.`)), { t: "turnEnd", turnId: "o-1", ok: true });
+    r.conv.onPhone({ t: "hello", protocol: 3 });
+    expect(await r.news()).toHaveLength(6);
+  });
+  test("it is there without having joined: anything from it tells", async () => {
+    for (const sign of [(r: Awaited<ReturnType<typeof on>>) => r.conv.onFrame(silence()), (r: Awaited<ReturnType<typeof on>>) => r.conv.onPhone({ t: "mic", on: false })]) {
+      const r = await on();
+      r.conv.onPhoneGone(); // only its microphone's track, while it reconnects
+      r.agentSays(DONE);
+      expect(await r.news()).toEqual([]);
+      sign(r);
+      expect(await r.news()).toEqual([NEWS]);
+    }
+  });
+  test("a voice that just started keeps it for the first phone", async () => {
+    const r = rig({ connected: false });
+    r.conv.onAgentConnection(true);
+    r.agentSays({ t: "agent", state: "ready", backend: "t3" }, { t: "sessions", sessions: LIST, focus: "login", projects: [], harnesses: [] }, APPROVAL, DONE);
+    await settle();
+    r.speaker.played = [];
+    r.conv.onPhoneJoined();
+    await settle();
+    expect(r.spoken()).toEqual([ON_LOGIN, NEEDS, NEWS]);
+  });
+  test("with the audio off it is shown when the phone is back", async () => {
+    const r = await on();
+    r.conv.onPhone({ t: "audio", on: false });
+    r.conv.onPhoneGone();
+    r.agentSays(APPROVAL, DONE, { t: "notice", text: "`Deploy` needs something you can only give in T3 Code." });
+    await settle();
+    r.phone.got = [];
+    r.conv.onPhoneJoined();
+    await settle();
+    expect(r.phone.of("narration").map((m) => m.text)).toEqual([`${NEEDS} ${NEWS} Deploy needs something you can only give in T3 Code.`]);
+    expect(await r.news()).toEqual([]);
+  });
+  test("audio off, said just before it goes, does not throw away what waits", async () => {
+    const r = await on();
+    r.stt.texts.push("Audio off");
+    r.talk(600);
+    r.agentSays(DONE);
+    r.pause();
+    r.conv.onPhoneGone();
+    await settle();
+    r.phone.got = [];
+    r.conv.onPhoneJoined();
+    await settle();
+    expect(r.phone.of("narration")).toEqual([{ t: "narration", text: NEWS }]);
+  });
+  test("a line being made when it goes is not lost, and one phone hears it once", async () => {
+    for (const away of [true, false]) {
+      const r = await on();
+      let made = () => {};
+      const { synth } = r.tts;
+      r.tts.synth = async (text) => {
+        await new Promise<void>((yes) => (made = yes));
+        return synth.call(r.tts, text);
+      };
+      r.agentSays(DONE);
+      r.conv.onPhoneGone();
+      if (!away) r.conv.onPhoneJoined(); // at once: by a relay it can be there anew without having left
+      r.tts.synth = synth;
+      made();
+      await r.news();
+      r.phone.got = [];
+      if (away) {
+        r.conv.onPhoneJoined();
+        expect(await r.news()).toEqual([NEWS]);
+      }
+      expect(r.phone.of("speaking").map((m) => m.turnId)).toEqual(away ? ["voice"] : []);
+      expect(r.spoken().filter((l) => l === NEWS)).toHaveLength(away ? 2 : 1);
+    }
   });
 });
 

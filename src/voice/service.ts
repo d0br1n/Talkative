@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { clearCode, homeDir, setSpeech, type Config } from "../config";
+import { clearCode, homeDir, setSpeech, setVerbosity, type Config } from "../config";
 import { runService } from "../lifecycle";
 import { hasAddress, modelsFolder } from "../setup/parts";
 import { system } from "../setup/system";
@@ -66,7 +66,7 @@ export function runVoice(config: Config, blocked: (bind: string) => string | nul
     cleanup.add("connection to the phone", () => connection.stop());
 
     const conversation = new VoiceConversation({
-      stt: worker, tts: worker, speaker: connection.speaker, phone: connection.phone, agent: link, verbosity: v.verbosity,
+      stt: worker, tts: worker, speaker: connection.speaker, phone: connection.phone, agent: link, verbosity: v.verbosity, saveVerbosity: setVerbosity,
       model: config.agent.model, effort: config.agent.effort, turnPrefix: `o-${Date.now().toString(36)}`,
       phoneLog: new PhoneLog({ path: join(homeDir(), "phone.log") }), phrases: new Phrases(),
       approvalTimeoutMs: /^\d+$/.test(process.env.TALKATIVE_APPROVAL_TIMEOUT_MS ?? "") ? Number(process.env.TALKATIVE_APPROVAL_TIMEOUT_MS) : undefined,
@@ -89,8 +89,8 @@ export function runVoice(config: Config, blocked: (bind: string) => string | nul
     await connection.start();
     const linked = `link on ws://${v.bind}:${link.port}`;
     if (connection.way instanceof DirectWay) {
-      const { code, port } = connection.way.pairs;
-      console.log(`voice: ready. pairing code: ${code}`);
+      const { port } = connection.way.pairs;
+      console.log("voice: ready. `talkative pair` shows the code for the iPhone");
       console.log(`voice: pair at http://${v.bind}:${port}/pair, ${linked}`);
     } else {
       console.log("voice: ready. The phone comes by a relay; `talkative pair` shows a code");

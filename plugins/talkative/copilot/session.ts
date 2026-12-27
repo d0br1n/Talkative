@@ -1,7 +1,7 @@
 // Copilot: links the session in this terminal to Talkative.
 // It adds no /talkative-qr: what an extension shows loses its colours, and with them the QR code. Copilot's `$` keeps them.
 // Copilot's own Node drops the types as it loads this: only syntax that can be dropped, and imports with their ending.
-import { Bridge, cut, type Command, type Session } from "../bridge/core.ts";
+import { Bridge, cut, isUnclear, plainValue, type Command, type Session } from "../bridge/core.ts";
 import { http, hub, sleep } from "../bridge/node.ts";
 
 // The part of Copilot's SDK that is used here: its package is there only inside Copilot.
@@ -59,18 +59,19 @@ const takenBack = (words: string[]): string =>
 /** What a tool we do not know would get: its name alone does not say what is approved. */
 const told = (args: unknown, about?: string): string => [about, args === undefined ? "" : JSON.stringify(args, null, 2)].filter(Boolean).join("\n\n");
 
-/** What an approval is about: the tool as the bridge knows it, its input, and more to read. Null: the desk has to answer. */
-function wanted(r: any): [tool: string, input: unknown, detail?: string] | null {
+/** What an approval is about: the tool as the bridge knows it, its input, more to read, and whether it is Copilot's own. Null: the desk has to answer. */
+function wanted(r: any): [tool: string, input: unknown, detail?: string, own?: boolean] | null {
   // more than this one call: it would leave the sandbox, and a card on the phone does not make that plain
   if (r.requestSandboxBypass) return null;
   switch (r.kind) {
     case "shell": return ["bash", { command: r.fullCommandText }, [r.warning, r.intention].filter(Boolean).join("\n\n")];
     case "write": return ["edit", { path: r.fileName }, r.diff || r.newFileContents];
     case "read": return ["view", { path: r.path }, r.intention];
-    case "url": return ["fetch", { url: r.url }, r.intention];
-    case "mcp": return [`${r.serverName} ${r.toolTitle || r.toolName}`, r.args, told(r.args)];
-    case "custom-tool": return [r.toolName, r.args, told(r.args, r.toolDescription)];
-    case "hook": return [r.toolName, r.toolArgs, told(r.toolArgs, r.hookMessage)];
+    case "url": return ["web_fetch", { url: r.url }, r.intention];
+    // by its name: a title may say anything
+    case "mcp": return [`${r.serverName} ${r.toolName}`, r.args, told(r.args), false];
+    case "custom-tool": return [r.toolName, r.args, told(r.args, r.toolDescription), false];
+    case "hook": return [r.toolName, r.toolArgs, told(r.toolArgs, r.hookMessage), false];
     case "memory": return ["remember", { description: r.fact }];
     // starting or changing an extension, or a run of many agents
     default: return null;
@@ -98,8 +99,8 @@ const choices = (f: Field): Choice[] =>
 function filled(f: Field, answer: string): unknown {
   const said = (s: string) => choices(f).find((c) => [c.title, c.const].some((x) => x?.toLowerCase() === s.trim().toLowerCase()))?.const ?? s.trim();
   switch (f.type) {
-    case "boolean": return said(answer) === "true";
-    case "number": case "integer": return Number(answer);
+    case "boolean": return plainValue("boolean", answer);
+    case "number": case "integer": return plainValue("number", answer);
     case "array": return choices(f).some((c) => c.const === said(answer)) ? [said(answer)] : answer.split(/,| and /).map(said).filter(Boolean);
     default: return said(answer);
   }
@@ -234,12 +235,15 @@ export default async function talkative(joinSession: Join): Promise<(gone?: bool
   /** When the phone's answer does not count, the dialog at the desk is still open, and the owner has to know. */
   function settle(id: string, answer: Promise<{ success?: boolean }>): void {
     answer.catch(() => null).then((r) => {
-      if (r && r.success !== false) return;
-      // it was answered at the desk
-      if (!approvals.delete(id) && !forms.delete(id)) return;
-      bridge?.over(id);
-      bridge?.desk(`${id}-desk`);
+      if (!r || r.success === false) toDesk(id);
     });
+  }
+
+  function toDesk(id: string): void {
+    // it was answered at the desk
+    if (!approvals.delete(id) && !forms.delete(id)) return;
+    bridge?.over(id);
+    bridge?.desk(`${id}-desk`);
   }
 
   function act(c: Command): void {
@@ -267,6 +271,7 @@ export default async function talkative(joinSession: Join): Promise<(gone?: bool
         const form = forms.get(c.id);
         if (!form) return;
         const content = Object.fromEntries(Object.entries(c.answers).flatMap(([k, v]) => (form[k] ? [[k, filled(form[k], v)]] : [])));
+        if (Object.entries(content).some(([k, v]) => isUnclear(form[k]!.type, v))) return toDesk(c.id);
         settle(c.id, copilot.rpc.ui.handlePendingElicitation({ requestId: c.id, result: { action: "accept", content } }));
       }
     }

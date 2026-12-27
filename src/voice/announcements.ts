@@ -1,3 +1,8 @@
+import { olderLine } from "./session-lines.js";
+
+/** After hours without a phone there can be much more news than anybody listens to. */
+const MAX_NEWS = 3;
+
 interface Waiting {
   turnId: string;
   text: string;
@@ -5,6 +10,8 @@ interface Waiting {
   afterReply: boolean;
   /** what it is about, when that can end first */
   key?: string;
+  /** it only says how much news there was that is not said */
+  older?: number;
 }
 
 export interface AnnouncementPorts {
@@ -57,11 +64,14 @@ export class Announcements {
   /** A line of this turn begins to sound. True when it is one of these. */
   sounding(turnId: string): boolean {
     const i = this.going.findIndex((w) => w.turnId === turnId);
-    if (i >= 0) this.going.splice(i, 1);
-    return i >= 0;
+    if (i < 0) return false;
+    this.going.splice(i, 1);
+    // it is in line twice when the phone left and came back while it was being made
+    this.o.unsay(turnId);
+    return true;
   }
 
-  /** The mouth is about to be stopped. */
+  /** The mouth is about to be stopped, or nobody is there to hear it. */
   putBack(): void {
     const cut = this.going.filter((w) => this.o.coming(w.turnId));
     for (const w of cut) this.o.unsay(w.turnId);
@@ -79,8 +89,20 @@ export class Announcements {
     for (const w of now) this.o.say(w.turnId, w.text);
   }
 
-  clear(): void {
+  /** The phone was away: of the news, only the newest is said, after how much there was before it. */
+  shorten(): void {
+    const old = this.queue.filter((w) => w.afterReply).slice(0, -MAX_NEWS);
+    if (!old.length) return;
+    const older = old.reduce((n, w) => n + (w.older ?? 1), 0);
+    const line: Waiting = { turnId: `voice-${++this.count}`, text: olderLine(older), afterReply: true, older };
+    this.queue = this.queue.flatMap((w) => (w === old[0] ? [line] : old.includes(w) ? [] : [w]));
+  }
+
+  /** Take every line that has not begun to sound: none of them is said here any more. */
+  take(): string[] {
+    const left = [...this.going.filter((w) => this.o.coming(w.turnId)), ...this.queue];
     this.queue = [];
     this.going = [];
+    return left.map((w) => w.text);
   }
 }

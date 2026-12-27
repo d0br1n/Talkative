@@ -17,7 +17,7 @@ export function fixtures() {
     toPhone: TO_PHONE_SAMPLES.map(encodePhone),
     fromPhone: FROM_PHONE_SAMPLES.map(encodePhone),
     bad: BAD_SAMPLES,
-    // protocol 3: apart, until the Swift codec knows them
+    // protocol 3, in a part of its own
     setup: { toPhone: SETUP_TO_PHONE_SAMPLES.map(encodePhone), fromPhone: SETUP_FROM_PHONE_SAMPLES.map(encodePhone), bad: SETUP_BAD_SAMPLES },
   };
 }

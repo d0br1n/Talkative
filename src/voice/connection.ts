@@ -157,7 +157,7 @@ export class PhoneConnection {
     const next = await this.prepared(to, given);
     if (typeof next === "string") return next;
     const { spec, move } = next;
-    const files = stamps();
+    const before = savedWay();
     const { way, events } = this.made(spec, true);
     const came = Promise.withResolvers<string | null>();
     this.trying = { way, give: came.resolve };
@@ -174,7 +174,7 @@ export class PhoneConnection {
       this.phone.send({ t: "move", id, ...move });
       error = await came.promise;
       // `talkative unpair` for example, which must not be undone
-      if (error === null && stamps() !== files) error = SAYS.meanwhile;
+      if (error === null && (savedWay() ?? before) !== before) error = SAYS.meanwhile;
       if (error === null) error = this.saved(spec);
       if (error === null) this.use({ spec, way, events });
     } finally {
@@ -187,6 +187,8 @@ export class PhoneConnection {
       if (spec.kind === "direct") await this.soundOff();
       return error;
     }
+    // a code that is still open is for the relay of before. First, because it empties the file with the code
+    await this.pairings.stop();
     if (spec.kind === "relay") await this.soundOff();
     else await way.open().catch((e) => console.error(`voice: no phone can pair now: ${(e as Error).message}`));
     return undefined;
@@ -210,14 +212,16 @@ export class PhoneConnection {
   private look(): void {
     if (this.stopped || this.moving) return;
     const { spec } = this.now;
+    const now = stamps();
     // left lying otherwise: that tells `pair` that the relay is not in use here yet
-    if (spec.kind === "relay" && spec.relay && existsSync(pairRequestPath())) {
+    if (now === this.seen && spec.kind === "relay" && spec.relay && existsSync(pairRequestPath())) {
       rmSync(pairRequestPath(), { force: true });
       this.pairings.offer(spec.relay).catch((e) => console.error(`voice: no pairing code: ${(e as Error).message}`));
     }
-    const now = stamps();
     if (now === this.seen) return;
     this.seen = now;
+    // half written, or edited by hand with a mistake: that is no unpairing
+    if (this.now.spec.kind === "relay" && existsSync(relayPath()) && !loadRelay()) return;
     let saved: Spec;
     try {
       saved = this.now.spec.kind === "relay" ? relaySpec() : { kind: "direct", room: loadConfig().voice.room };
@@ -225,6 +229,8 @@ export class PhoneConnection {
       return; // half written, or broken: `doctor` says so
     }
     if (JSON.stringify(saved) === JSON.stringify(this.now.spec)) return;
+    // whoever scanned a code from before would bring the old keys back
+    void this.pairings.stop();
     this.phone.send({ t: "error", text: SAYS.unpaired });
     setTimeout(() => void this.replace(saved), 500);
   }
@@ -329,6 +335,16 @@ function relaySpec(): Spec {
   if (!saved) return { kind: "relay" };
   const { pairing, ...relay } = saved;
   return { kind: "relay", relay, ...(pairing && { pairing }) };
+}
+
+/** What the files say of how the phone comes, or null when they cannot be read. The voice side saves more than that in them. */
+function savedWay(): string | null {
+  try {
+    const { bind, relay, room } = loadConfig().voice;
+    return JSON.stringify([bind, relay, room, loadRelay()]);
+  } catch {
+    return null;
+  }
 }
 
 /** Changes when one of the two files does. */

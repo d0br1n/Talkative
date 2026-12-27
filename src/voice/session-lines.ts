@@ -69,6 +69,9 @@ export function eventLine(s: SessionInfo | undefined, kind: "finished" | "failed
   return first ? `${line} ${first}` : line;
 }
 
+/** Of the news that came while the phone was away, what is not read out. */
+export const olderLine = (n: number) => `You missed ${n} older ${n === 1 ? "update" : "updates"}. Here are the newest.`;
+
 /** What an agent said that is still at work. */
 export function saidLine(s: SessionInfo, text: string): string {
   return `${spokenTitle(s.title)} says: ${firstSentence(text) || "it's on your phone."}`;

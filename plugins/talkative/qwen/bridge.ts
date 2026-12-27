@@ -6,7 +6,7 @@
 import { execFile } from "node:child_process";
 import { appendFileSync, closeSync, fstatSync, openSync, readdirSync, readSync, renameSync, rmSync, truncateSync, watch, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { Bridge, cut, titleOf, type Command, type Session } from "../bridge/core.ts";
+import { Bridge, cut, detail, titleOf, type Command, type Session } from "../bridge/core.ts";
 import { http, hub, sleep } from "../bridge/node.ts";
 
 interface Say { id: string; text: string }
@@ -459,7 +459,7 @@ export function link(dir: string, pid: number, takeMs = TAKE_MS): Link {
         asks.set(id, { tool, input, call: String(call) });
         if (stopped) return tell({ type: "confirmation_response", request_id: id, allowed: false });
         if (tool === PLAN) return bridge.desk(id);
-        if (tool !== ASKS) return bridge.approval(id, tool, input, detail(input));
+        if (tool !== ASKS) return bridge.approval(id, tool, input, detail("Qwen", tool, input));
         const questions = (input?.questions ?? []).map((q: any) => ({ id: q.question, text: q.question, options: (q.options ?? []).map((o: any) => String(o.label)) }));
         return bridge.question(id, questions);
       }
@@ -602,12 +602,6 @@ function firstWords(transcript: unknown): string {
     }
   } catch {} // it is new, or its first message is longer than that
   return "";
-}
-
-/** What an approval is about, beyond its one line. */
-function detail(input: any): string {
-  if (typeof input?.old_string === "string") return `- ${input.old_string}\n+ ${input.new_string ?? ""}`;
-  return String(input?.content ?? input?.description ?? "");
 }
 
 /** What a run that was cut off left behind. */

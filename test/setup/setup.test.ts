@@ -176,7 +176,8 @@ test("it changes too when the free voice came before the rest did, and leaves an
   let all = false;
   using _ = downloads(sys, (url) => all || url.includes(VOICE_MODEL));
   await expect(setup(sys, [], () => {})).rejects.toThrow("could not download");
-  await Bun.sleep(50);
+  // the one that works goes on after the other has failed
+  for (const end = Date.now() + 4_000; !modelDir(sys, VOICE_MODEL) && Date.now() < end; ) await Bun.sleep(5);
   expect(modelDir(sys, VOICE_MODEL)).not.toBeNull();
   all = true;
   expect(await setup(sys, [], () => {})).toBe(0);
@@ -260,6 +261,28 @@ test("the service files name this program, survive odd paths, and are not taken 
   expect(foreign(m, SERVICES)).toEqual([]);
   const mac = (await manager({ ...sys, home, platform: "darwin" }))!;
   expect(mac.file("agent")).toBe(join(home, "Library/LaunchAgents/io.github.d0br1n.talkative.agent.plist"));
+});
+
+test("a service finds the harnesses' settings where the owner's shell has them, and knows of no others", () => {
+  initConfig({ bind: IP, project: home });
+  const { sys } = computer({ there: ["livekit-server"] });
+  const names = ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "PI_CODING_AGENT_DIR"];
+  const was = names.map((n) => process.env[n]);
+  try {
+    for (const n of names) process.env[n] = `/home/a b/${n}`;
+    for (const n of names) {
+      expect(unit(sys, "agent")).toContain(`\nEnvironment="${n}=/home/a b/${n}"\n`);
+      expect(plist(sys, "agent")).toContain(`<key>${n}</key><string>/home/a b/${n}</string>`);
+    }
+    delete process.env.CLAUDE_CONFIG_DIR;
+    process.env.XDG_CONFIG_HOME = "";
+    for (const text of [unit(sys, "agent"), plist(sys, "agent")]) {
+      expect(names.filter((n) => text.includes(n))).toEqual(["CODEX_HOME", "PI_CODING_AGENT_DIR"]);
+      expect(text).not.toContain("undefined");
+    }
+  } finally {
+    names.forEach((n, i) => (was[i] === undefined ? delete process.env[n] : (process.env[n] = was[i])));
+  }
 });
 
 test("live sessions are switched on and off without touching the rest", () => {

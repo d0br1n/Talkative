@@ -10,12 +10,14 @@ import TalkativeCore
 final class RoomController {
     var onConnection: @MainActor (Connection) -> Void = { _ in }
     var onMessage: @MainActor (ToPhone) -> Void = { _ in }
-    /// A message that could not be sent because the room is not connected.
+    /// A message that could not be sent because the room is not connected, or nobody is there to get it.
     var onUnsent: @MainActor (FromPhone) -> Void = { _ in }
-    /// Publishing the microphone failed (e.g. no permission): the mic is off.
-    var onMicFailed: @MainActor () -> Void = {}
+    /// Publishing the microphone failed: the mic is off. `isDenied`: the owner has not allowed it.
+    var onMicFailed: @MainActor (_ isDenied: Bool) -> Void = { _ in }
     /// A voice side joined the room this phone is in; called before it is greeted.
     var onVoiceJoined: @MainActor () -> Void = {}
+    /// No voice side is in the room. Not by a relay: that is `connected` only with the computer.
+    var onVoiceLeft: @MainActor () -> Void = {}
     /// The `mic` and `audio` messages that follow `hello` on every connect, the phone's or a voice's.
     var greeting: @MainActor () -> [FromPhone] = { [] }
     var onMicLevels: @MainActor ([Double], Double) -> Void = { _, _ in }
@@ -55,6 +57,8 @@ final class RoomController {
     /// Sends the log's new lines every 2 s while connected.
     private var drainTask: Task<Void, Never>?
     private static let drainInterval: UInt64 = 2_000_000_000
+    /// The computer keeps 20 lines a second, and the greeting can fall into the same second as the lines after it.
+    private static let drainLines = 10
     private var tappedOutput: RemoteAudioTrack?
     private var tappedOutputSid: String?
 
@@ -81,14 +85,24 @@ final class RoomController {
         stop(.left)
     }
 
+    /// The owner looks at the app: rejoin now if that only waits for its time.
+    func hurry() {
+        guard wanted, let waiting = retryTask else { return }
+        waiting.cancel()
+        retryTask = nil
+        attempt = 1
+        connect()
+    }
+
     /// Another room has taken the place of this one, or this one was only tried: nothing more is told of it, and the
     /// sound of the other goes on.
     func retire() {
         onConnection = { _ in }
         onMessage = { _ in }
         onUnsent = { _ in }
-        onMicFailed = {}
+        onMicFailed = { _ in }
         onVoiceJoined = {}
+        onVoiceLeft = {}
         stop(.left, keepAudio: true)
     }
 
@@ -114,10 +128,9 @@ final class RoomController {
     /// Sends on the reliable channel, in order. `mic` also turns the local microphone on or off.
     func send(_ m: FromPhone) {
         if case .mic(let on) = m { setMicrophone(on) }
-        if !transmit(m) {
-            log.add(.info, "not sent while \(connection): \(RoomController.kind(m))")
-            onUnsent(m)
-        }
+        if hasListener || RoomController.isGreeting(m), transmit(m) { return }
+        log.add(.info, "not sent while \(connection): \(RoomController.kind(m))")
+        onUnsent(m)
     }
 
     // MARK: - Joining
@@ -162,7 +175,7 @@ final class RoomController {
                     do {
                         try await r.localParticipant.setMicrophone(enabled: true)
                     } catch {
-                        if gen == self.generation { self.micFailed(error) }
+                        if gen == self.generation { self.micNotPublished(error) }
                         else { self.log.add(.error, "microphone: \(RoomController.describe(error))") }
                     }
                 }
@@ -186,6 +199,7 @@ final class RoomController {
         relay?.joined()
         // by a relay the computer may have been there before the microphone was
         if connection == .connected, relay == nil || !greeted { greet() }
+        lookForVoice()
     }
 
     /// By a relay nothing is said before the computer is there, and all of it again when it is there anew.
@@ -276,9 +290,30 @@ final class RoomController {
         var out: [FromPhone] = [.hello(protocol: phoneProtocolVersion)]
         if !isTrial {
             out += greeting()
-            out += log.drain()
+            if hasListener { out += log.drain(atMost: RoomController.drainLines) }
         }
         for m in out { _ = transmit(m) }
+    }
+
+    /// Somebody gets what is sent. LiveKit fills the list of the others on its own time after a join, and tells nobody.
+    private var hasListener: Bool {
+        relay != nil || room?.remoteParticipants.keys.contains { $0.stringValue.hasPrefix("voice-") } ?? false
+    }
+
+    /// What the greeting says as well. It goes out also when nobody seems to be there: if the list was only late, the
+    /// answer to it is what shows that the voice is there.
+    private static func isGreeting(_ m: FromPhone) -> Bool {
+        switch m {
+        case .hello, .mic, .audio: return true
+        default: return false
+        }
+    }
+
+    /// While LiveKit connects anew it reports everybody as gone; `joined()` looks again after that.
+    private func lookForVoice() {
+        guard !hasListener, room?.connectionState == .connected else { return }
+        log.add(.info, "no voice in the room")
+        onVoiceLeft()
     }
 
     /// Queues `m` behind earlier sends so the voice side sees them in order.
@@ -326,9 +361,22 @@ final class RoomController {
                 try await r.localParticipant.setMicrophone(enabled: on)
             } catch {
                 guard let self else { return }
-                if on && r === self.room && self.micOn { self.micFailed(error) }
+                if on && r === self.room && self.micOn { self.micNotPublished(error) }
                 else { self.log.add(.error, "microphone \(on ? "on" : "off") failed: \(RoomController.describe(error))") }
             }
+        }
+    }
+
+    /// A connection that drops meanwhile ends a publish too. That is no word on the microphone: it stays on, and
+    /// `joined()` publishes it again.
+    private func micNotPublished(_ error: Error) {
+        switch (error as? LiveKitError)?.type {
+        // after a time-out no rejoin has to follow
+        case .deviceAccessDenied?, .deviceNotFound?, .audioEngine?, .audioSession?, .insufficientPermissions?, .timedOut?:
+            micFailed(error)
+        default:
+            micGiven = nil
+            log.add(.error, "microphone: not published, again on the next join: \(RoomController.describe(error))")
         }
     }
 
@@ -337,7 +385,7 @@ final class RoomController {
     private func micFailed(_ error: Error) {
         micOn = false
         log.add(.error, "microphone: could not turn on, so it is off: \(RoomController.describe(error))")
-        onMicFailed()
+        onMicFailed((error as? LiveKitError)?.type == .deviceAccessDenied)
         if connection == .connected { _ = transmit(.mic(on: false)) }
     }
 
@@ -385,6 +433,7 @@ final class RoomController {
     fileprivate func participantLeft(_ r: Room, identity: String?) {
         guard r === room else { return }
         relay?.left(identity)
+        lookForVoice()
     }
 
     fileprivate func trackAppeared(_ r: Room) {
@@ -467,14 +516,15 @@ final class RoomController {
         onConnection(c)
     }
 
-    /// The log reaches the voice side at connect (in the greeting) and then every 2 s.
+    /// The log reaches the voice side at connect (in the greeting) and then every 2 s, a few lines at a time.
     private func startDraining() {
         drainTask?.cancel()
         drainTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: RoomController.drainInterval)
                 guard !Task.isCancelled, let self, self.connection == .connected else { return }
-                for m in self.log.drain() { _ = self.transmit(m) }
+                guard self.hasListener else { continue }
+                for m in self.log.drain(atMost: RoomController.drainLines) { _ = self.transmit(m) }
             }
         }
     }

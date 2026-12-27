@@ -118,6 +118,29 @@ test("an approval waits on the phone, and the answer goes to the bridge", async 
   expect(a.last("approvalDone")).toMatchObject({ id: "p1", allow: false, by: "owner" });
 });
 
+test("a card that cannot hold all of it says so, where it is read first", async () => {
+  const { a, bridge } = await make();
+  const LEFT_OUT = "Too long for this card: some of it is left out.";
+  const shows = async (id: string) => {
+    await until(() => a.last("approval")?.id === id);
+    expect(a.last("approval").detail.length).toBeLessThanOrEqual(4_000);
+    return a.last("approval").detail;
+  };
+  const long = `echo ${"x".repeat(3_000)}; rm -rf y`;
+  bridge.approval("p1", "Bash", { command: long }, "Tidy up");
+  expect(await shows("p1")).toBe(`${long}\n\nTidy up`);
+  bridge.approval("p2", "Bash", { command: long + long }, "Tidy up");
+  expect(await shows("p2")).toContain(`x…\n\n${LEFT_OUT}\n\nTidy up`);
+  const words = JSON.stringify({ text: "x".repeat(5_000), forever: true });
+  bridge.approval("p3", "mcp__shop__send", { path: "/prod" }, words);
+  expect(await shows("p3")).toStartWith(`mcp__shop__send: /prod\n\n${LEFT_OUT}\n\n{"text":"xxx`);
+  // an agent side from before cuts what is longer than that off, and says nothing
+  for (const e of (bridge as any).asks.values()) expect(`${e.what}\n\n${e.detail}`.length).toBeLessThanOrEqual(4_000);
+  // and a bridge from before leaves it to us
+  void a.live().ask(ID, { t: "approval", id: "p4", step: "other", what: "send", detail: `${"y".repeat(3_999)}…` }, new AbortController().signal);
+  expect(await shows("p4")).toStartWith(`send\n\n${LEFT_OUT}\n\nyyy`);
+});
+
 test("an approval answered at the desk goes away on the phone", async () => {
   const { a, bridge, got } = await make();
   bridge.approval("p1", "Edit", { file_path: "/tmp/shop/a.ts" });
@@ -243,6 +266,27 @@ test("words said the moment another terminal takes the session over reach that o
   expect((await live.down(session.id, "second", 0, 1_000))?.map((c) => c.command.t)).toEqual(["say"]);
 });
 
+test("words that no terminal had yet when the session was opened anew are said there, and end well", async () => {
+  const a = agentSide(scratch());
+  const live = a.live();
+  const session = { id: ID, harness: "Claude", title: "fix the login", cwd: "/nowhere/shop" };
+  live.up({ v: 1, boot: "first", n: 1, session, events: [] });
+  await a.focused(ID);
+  // its window was killed: nobody asks for commands
+  a.c.turn("o-1", "delete the branch", "normal");
+  await until(() => (live as any).sessions.get(ID).orders.length === 1);
+  live.up({ v: 1, boot: "second", n: 1, session, events: [] });
+  const [say] = (await live.down(ID, "second", 0, 1_000))!;
+  expect(say!.command).toMatchObject({ t: "say" });
+  const { id } = say!.command as { id: string };
+  live.up({ v: 1, boot: "second", n: 2, session, events: [{ t: "turn", turn: "t-1", by: [id] }, { t: "text", turn: "t-1", msg: "m-1", at: 0, add: "Deleted.", done: true }, { t: "done", turn: "t-1", how: "ok" }] });
+  await until(() => !!a.ended("o-1"));
+  // a failure is told a moment later than the rest
+  await Bun.sleep(350);
+  expect(a.all("turnEnd")).toEqual([{ t: "turnEnd", turnId: "o-1", ok: true }]);
+  expect(a.text("o-1")).toBe("Deleted.");
+});
+
 test("a session open in two terminals belongs to the one used last, and nothing is said in both", async () => {
   const { a, bridge, got } = await make();
   const other = harness(a.path);
@@ -355,6 +399,59 @@ test("a long turn that is too much for one request is told in several after a re
   expect(a.text(turnId)).toBe("Done with all of it.");
 });
 
+test("something this agent side does not know costs only itself: the rest of the turn is heard, and words arrive", async () => {
+  const { a, bridge, said } = await make();
+  await a.c.turn("o-1", "make it", "normal");
+  await until(() => !!said("make it"));
+  // as a newer plugin might say it
+  const odd = (id: string) => (bridge as any).add({ t: "tool", turn: "t1", id, phase: "start", step: "paint", what: "x" });
+  bridge.began("t1", [said("make it")!.id]);
+  odd("c1");
+  odd("c2");
+  bridge.text("t1", "m1", "All ");
+  odd("c3");
+  bridge.text("t1", "m1", "done.", true);
+  bridge.approval("p1", "Bash", { command: "make" });
+  await until(() => a.all("approval").length === 1);
+  expect(a.text("o-1")).toBe("All done.");
+  a.c.turn("o-2", "and push it", "normal");
+  await until(() => !!said("and push it"));
+  // the same again in what it tells an agent side that starts anew
+  a.stop();
+  const b = agentSide(join(a.path, ".."), { saved: a.saves.at(-1) });
+  await until(() => b.all("approval").length === 1);
+  bridge.done("t1", "ok");
+  await until(() => b.last("sessions").sessions[0]?.state !== "working");
+});
+
+test("a refused first batch still names all that is open", async () => {
+  const { a, bridge } = await make();
+  bridge.began("t1");
+  for (const id of ["p1", "p2"]) bridge.approval(id, "Bash", { command: id });
+  await until(() => a.all("approval").length === 2);
+  (bridge as any).add({ t: "tool", turn: "t1", id: "c1", phase: "start", step: "paint", what: "x" });
+  // as after a request that failed: it tells the same agent side everything once more
+  const { boot } = bridge as any;
+  (bridge as any).known = false;
+  await until(() => (bridge as any).boot !== boot && (bridge as any).n > 0 && (bridge as any).out.length === 0);
+  expect(a.all("approvalDone")).toEqual([]);
+});
+
+test("an agent side that refuses the session itself is asked again after a pause, not at once", async () => {
+  let posts = 0;
+  const waits: number[] = [];
+  const bridge = new Bridge({
+    hub: async () => JSON.stringify({ v: 1, url: "http://127.0.0.1:1", token: "x" }), http: async () => (posts++, { status: 400, text: "bad field mode" }),
+    sleep: async (ms) => { waits.push(ms); await Bun.sleep(1); }, session: () => ({ id: ID, harness: "Claude", title: "", cwd: "/" }), act: () => {},
+  });
+  bridge.began("t1");
+  for (let i = 0; i < 50; i++) bridge.text("t1", `m${i}`, "word", true);
+  bridge.start();
+  await until(() => posts > 3);
+  await bridge.stop();
+  expect(posts).toBeLessThanOrEqual(waits.length + 2);
+});
+
 test("stop takes back words that began no turn yet, however long they would wait", async () => {
   const { a, got, said } = await make();
   a.c.turn("o-1", "wait for it", "normal");
@@ -388,6 +485,35 @@ test("a session out of focus is announced when it finishes, with its last words"
   await until(() => !!a.last("sessionEvent"));
   expect(a.last("sessionEvent")).toMatchObject({ session: "live-codex-2", kind: "finished", text: "All green." });
   void bridge;
+});
+
+test("a session that comes back to the list does not announce its last reply again", async () => {
+  const { a } = await make();
+  const id = "live-pi-9";
+  const [one, two] = [harness(a.path, { id }), harness(a.path, { id })];
+  const heard = () => a.all("sessionEvent").map((e) => e.text);
+  const works = (h: typeof one, turn: string, text: string) => {
+    h.bridge.began(turn);
+    h.bridge.text(turn, `m-${turn}`, text, true);
+    h.bridge.done(turn, "ok");
+  };
+  one.bridge.start();
+  // it is announced once the owner has been to it, and is elsewhere
+  await a.focused(id);
+  await a.focused(ID);
+  works(one, "t1", "The old answer.");
+  await until(() => heard().length === 1);
+  two.bridge.start();
+  await until(() => (one.bridge as any).asleep);
+  works(two, "t2", "The new answer.");
+  await until(() => heard().length === 2);
+  // the first terminal has the session again
+  await two.bridge.stop();
+  await until(() => (one.bridge as any).n > 0 && !(one.bridge as any).asleep);
+  await a.listed(id);
+  works(one, "t3", "And another.");
+  await until(() => heard().includes("And another."));
+  expect(heard()).toEqual(["The old answer.", "The new answer.", "And another."]);
 });
 
 test("new sessions, models and modes are left to the terminal", async () => {

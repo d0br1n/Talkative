@@ -119,6 +119,9 @@ export function rig(o: { connected?: boolean } & Partial<VoiceConversationOption
     conv.onAgentConnection(true);
     // what connectAgent sends on every welcome: the agent's state
     conv.onAgent({ t: "agent", state: "ready" });
+    // and a phone is there, which has been told what there is
+    conv.onPhoneJoined();
+    phone.got = [];
   }
   const feed = (frame: () => Int16Array, ms: number) => {
     for (let t = 0; t < ms; t += FRAME_MS) conv.onFrame(frame());

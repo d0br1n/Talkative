@@ -23,12 +23,14 @@ public final class RemoteLog {
         lines.append((level, line))
     }
 
-    public func drain() -> [FromPhone] {
+    /// The oldest lines, and no more than `n`: the rest stays for the next time.
+    public func drain(atMost n: Int = .max) -> [FromPhone] {
         lock.lock(); defer { lock.unlock() }
         var out: [FromPhone] = []
         if dropped > 0 { out.append(.log(level: .info, text: "… \(dropped) earlier lines dropped")) }
-        out += lines.map { .log(level: $0.0, text: $0.1) }
-        lines = []
+        let next = lines.prefix(n - out.count)
+        out += next.map { .log(level: $0.0, text: $0.1) }
+        lines.removeFirst(next.count)
         dropped = 0
         return out
     }

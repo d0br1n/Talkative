@@ -42,9 +42,11 @@ Whoever answers first, at the desk or on the phone, has answered. The phone allo
 Good to know:
 
 - **Claude Code**: after Esc at the desk it takes no words from the phone until somebody types there; you hear so. A
-  plan is approved at the desk. What a subagent asks goes to the phone for 30 seconds, then to the desk.
+  plan, and a command that would leave the sandbox, are approved at the desk. What a subagent asks goes to the phone
+  for 30 seconds, then to the desk.
 - **Codex**: it is reached through the daemon its sessions run on, which OpenAI calls experimental. A session started
-  with `--no-daemon` cannot be reached. After `/new` the old conversation stays in the list for about a minute.
+  with `--no-daemon` cannot be reached. After `/new` the old conversation stays in the list for about a minute. When
+  Codex does not say what a tool of an MCP server gets, that tool is allowed at the desk.
 - **Copilot**: extensions need its experimental mode. It asks once per folder whether to launch ours: choose "always
   allow". If somebody types at the desk while a command runs, Copilot moves that command to the background, where a stop
   from the phone may not reach it.

@@ -133,6 +133,21 @@ test("sessions in terminals off: a Claude of its own takes over, and on again br
   await until(() => r.got.slice(from).some((m) => m.t === "sessions" && m.sessions.length === 1), 8_000);
 }, 20_000);
 
+test("each Claude of its own has turn ids of its own", async () => {
+  const claude = process.env.TALKATIVE_CLAUDE!;
+  // it speaks without being asked
+  writeFileSync(claude, readFileSync(claude, "utf8").replace("two-sentences", "unprompted"));
+  const r = await rig();
+  const ids = () => r.got.flatMap((m) => (m.t === "turnStart" ? [m.turnId] : []));
+  for (const n of [1, 2]) {
+    await r.change({ terminals: false });
+    await until(() => ids().length === n);
+    await r.change({ terminals: true });
+  }
+  for (const id of ids()) expect(id).toMatch(/^agent-.+-1$/);
+  expect(new Set(ids()).size).toBe(2);
+});
+
 test("quick changes one after the other end in the last one", async () => {
   const r = await rig();
   await r.change({ terminals: false });

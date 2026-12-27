@@ -1,21 +1,16 @@
 // Portions adapted from crsmithdev/sidetone, Copyright (c) 2026 Chris Smith, MIT License.
 import type { AgentToVoice, Effort, Verbosity } from "../shared/link";
+import { fit } from "../../plugins/talkative/bridge/core";
+import { oneLine } from "../t3/transcript";
 import { claudeArgs, type ClaudeProcess, type Spawn } from "./claude";
 import type { AgentHost } from "./link-client";
 import { JobTracker } from "./jobs";
 import { DENIED_BY_OWNER, DENIED_BY_TIMEOUT, withVerbosity } from "./prompt";
 import { Supervisor } from "./supervisor";
 
-const DETAIL_CAP = 4000;
-const SUMMARY_CAP = 120;
 
 type Pending = { msg: Extract<AgentToVoice, { t: "approval" }>; input: Record<string, unknown>; deadline: number };
 type AgentState = Extract<AgentToVoice, { t: "agent" }>;
-
-function oneLine(s: string, cap = SUMMARY_CAP): string {
-  const flat = s.replace(/\s+/g, " ").trim();
-  return flat.length > cap ? flat.slice(0, cap - 1) + "…" : flat;
-}
 
 /** The last few non-empty lines of a crashed process's stderr, on one line. */
 function stderrLines(stderr: string, lines = 5): string {
@@ -56,8 +51,10 @@ export class Coordinator implements AgentHost {
 
   // turn state
   private openTurn: string | null = null;
-  private queued: string[] = [];
+  /** said while a turn was open; `uuid` is what Claude calls the message */
+  private queued: { turnId: string; uuid: string }[] = [];
   private agentTurns = 0;
+  private readonly turnPrefix: string;
   private block = 0;
   private open = new Map<number, { block: number; type: string; name: string; id: string; json: string }>();
   private tools = new Map<string, { name: string; summary: string }>();
@@ -67,6 +64,8 @@ export class Coordinator implements AgentHost {
   private unstreamed = "";
   /** an assistant message of the open turn was claude's synthetic error */
   private failed = false;
+  /** the owner stopped the open turn */
+  private stopped = false;
 
   private pending = new Map<string, Pending>();
   private readonly jobs = new JobTracker();
@@ -83,6 +82,8 @@ export class Coordinator implements AgentHost {
     sleep?: (ms: number) => Promise<void>;
     /** After a failure, a respawned process that stays up this long, silent or not, is ready. */
     readyAfterMs?: number;
+    /** What the ids of Claude's own turns begin with: another one for each start, for the phone still has the old ones. */
+    turnPrefix?: string;
   }) {
     this.spawn = o.spawn;
     this.cwd = o.cwd;
@@ -93,6 +94,7 @@ export class Coordinator implements AgentHost {
     this.now = o.now ?? Date.now;
     this.tickMs = o.tickMs ?? 1000;
     this.readyAfterMs = o.readyAfterMs ?? 3000;
+    this.turnPrefix = o.turnPrefix ?? "agent";
     this.supervisor = new Supervisor({
       start: () => this.launch(),
       onCrash: (code, stderr) => this.crashed(code, stderr),
@@ -135,12 +137,14 @@ export class Coordinator implements AgentHost {
       this.emit({ t: "turnEnd", turnId, ok: false, error: "the agent is not running" });
       return;
     }
-    this.cur.write({ type: "user", message: { role: "user", content: withVerbosity(text, v) } });
+    const uuid = crypto.randomUUID();
+    this.cur.write({ type: "user", uuid, message: { role: "user", content: withVerbosity(text, v) } });
     if (this.openTurn === null) this.beginTurn(turnId, "owner");
-    else this.queued.push(turnId);
+    else this.queued.push({ turnId, uuid });
   }
 
   interrupt(): void {
+    this.stopped = this.openTurn !== null;
     // Shape from sidetone session.ts: no request_id.
     this.cur?.write({ type: "control_request", request: { subtype: "interrupt" } });
   }
@@ -172,9 +176,9 @@ export class Coordinator implements AgentHost {
     return [...this.pending.values()].map((p) => p.msg);
   }
 
-  /** The agent's state, never known from the link alone, then its pending approvals. */
+  /** The agent's state, never known from the link alone, then its jobs, which a voice forgets with the link, and its pending approvals. */
   resend(): AgentToVoice[] {
-    return [...(this.lastState ? [this.lastState] : []), ...this.pendingApprovals()];
+    return [...(this.lastState ? [this.lastState] : []), ...this.jobs.starts(), ...this.pendingApprovals()];
   }
 
   /** Expire approvals whose deadline passed. Runs on a 1 s interval and lazily on every read. */
@@ -250,7 +254,7 @@ export class Coordinator implements AgentHost {
   private resetState(why: string): void {
     for (const id of [...this.pending.keys()]) this.resolve(id, false, "timeout", false);
     if (this.openTurn !== null) this.emit({ t: "turnEnd", turnId: this.openTurn, ok: false, error: why });
-    for (const t of this.queued) this.emit({ t: "turnEnd", turnId: t, ok: false, error: why });
+    for (const { turnId } of this.queued) this.emit({ t: "turnEnd", turnId, ok: false, error: why });
     this.openTurn = null;
     this.queued = [];
     this.open.clear();
@@ -267,14 +271,15 @@ export class Coordinator implements AgentHost {
     this.streamed = false;
     this.unstreamed = "";
     this.failed = false;
+    this.stopped = false;
     this.emit({ t: "turnStart", turnId, origin });
   }
 
   private ensureTurn(): string {
     if (this.openTurn === null) {
       const next = this.queued.shift();
-      if (next) this.beginTurn(next, "owner");
-      else this.beginTurn(`agent-${++this.agentTurns}`, "agent");
+      if (next) this.beginTurn(next.turnId, "owner");
+      else this.beginTurn(`${this.turnPrefix}-${++this.agentTurns}`, "agent");
     }
     return this.openTurn!;
   }
@@ -306,15 +311,21 @@ export class Coordinator implements AgentHost {
         if (ev.isReplay === true || ev.parent_tool_use_id) return;
         return this.toolResults(ev.message);
       case "result": {
-        const turnId = this.openTurn ?? this.queued.shift();
+        const turnId = this.openTurn ?? this.queued.shift()?.turnId;
         if (turnId === undefined) return;
         const ok = ev.is_error !== true && !(this.failed && turnId === this.openTurn);
         const why = (typeof ev.result === "string" && ev.result) || (turnId === this.openTurn && this.unstreamed) || String(ev.subtype ?? "error");
-        this.emit({ t: "turnEnd", turnId, ok, ...(!ok ? { error: oneLine(why, 300) } : {}) });
+        // the owner's stop is no failure to tell them of
+        const byOwner = this.stopped && why === "error_during_execution";
+        this.emit({ t: "turnEnd", turnId, ok, ...(!ok && !byOwner ? { error: oneLine(why, 300) } : {}) });
         this.openTurn = null;
         this.open.clear();
+        // Claude may take several waiting messages into one turn: they get no result of their own
+        const answered = new Set(Array.isArray(ev.user_message_uuids) ? ev.user_message_uuids : []);
+        for (const q of this.queued) if (answered.has(q.uuid)) this.emit({ t: "turnEnd", turnId: q.turnId, ok });
+        this.queued = this.queued.filter((q) => !answered.has(q.uuid));
         const next = this.queued.shift();
-        if (next) this.beginTurn(next, "owner");
+        if (next) this.beginTurn(next.turnId, "owner");
         return;
       }
       case "control_request":
@@ -390,7 +401,7 @@ export class Coordinator implements AgentHost {
       id,
       tool,
       summary: summarize(tool, input),
-      detail: JSON.stringify(input, null, 2).slice(0, DETAIL_CAP),
+      detail: fit("", JSON.stringify(input, null, 2)).detail!,
     };
     this.pending.set(id, { msg, input, deadline: this.now() + this.approvalTimeoutMs });
     this.emit(msg);
