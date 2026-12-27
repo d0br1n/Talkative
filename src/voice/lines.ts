@@ -5,6 +5,7 @@ export const LINES = {
   restarting: "The agent is restarting.",
   cantStart: "The agent can't start.",
   notConnected: "The agent isn't connected.",
+  notStopped: "The agent isn't connected, so I couldn't stop it.",
   newConversation: "Starting a new conversation.",
   needApproval: "I need your approval on your phone.",
   approveOnPhone: "Please approve that on your phone.",
@@ -26,6 +27,7 @@ export const LINES = {
   newSessionFailed: "I couldn't start a new session.",
   notSent: "I didn't send what you said.",
   maybeLost: "I'm not sure your last words got through.",
+  cutOff: "The connection broke while you were talking, so I didn't get that.",
   askedFirst: "I didn't send what you said, because it asked you something first.",
 } as const;
 

@@ -11,6 +11,8 @@ export interface QuestionPorts {
   coming(turnId: string): boolean;
   /** Take back what has not begun to sound. */
   unsay(turnId: string): void;
+  /** Before the number in their ids: the phone still shows those of a voice that restarted. */
+  turnPrefix?: string;
 }
 
 /** One question is not the next one of the same request, which has the same id. */
@@ -71,7 +73,8 @@ export class Questions {
   }
 
   ask(q: Question): void {
-    const turnId = `question-${++this.count}`;
+    const { turnPrefix } = this.o;
+    const turnId = `question-${turnPrefix === undefined ? "" : `${turnPrefix}-`}${++this.count}`;
     const turn = this.o.aside(turnId, questionText(q.text, q.options));
     this.asked = { turnId, key: key(q), turn, heard: !this.o.coming(turnId), cut: false };
   }

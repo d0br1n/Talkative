@@ -454,6 +454,17 @@ describe("turns the voice and the agent side count differently", () => {
     r.said("run the tests");
     expect(r.agent.of("turn")[0]!.turnId).toBe("ox7-1");
   });
+  test("and its own question ids: the phone would put a question into the old one with the same id", async () => {
+    const ids = await Promise.all(["o-a", "o-b", undefined].map(async (turnPrefix) => {
+      const r = await on({ turnPrefix });
+      r.agentSays(QUESTION);
+      expect(await r.news()).toEqual(ASKED);
+      const id = r.phone.last("blockStart")!.turnId;
+      expect(r.phone.of("delta").map((m) => m.turnId)).toEqual([id]);
+      return id;
+    }));
+    expect(ids).toEqual(["question-o-a-1", "question-o-b-1", "question-1"]);
+  });
 });
 
 describe("with the audio off", () => {

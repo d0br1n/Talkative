@@ -216,6 +216,17 @@ describe("how much there can be", () => {
     const m = encodePhone({ t: "phrases", own: [...p.own], builtIn: p.builtIn(true), request: crypto.randomUUID(), error: SAYS.noRoom });
     expect(Buffer.byteLength(m)).toBeLessThan(MAX_PHONE_MESSAGE_BYTES);
   });
+  test("a longer title of a session does not make it more than that", () => {
+    const back: Phrase = { id: "back", phrase: "Back to it", heard: [], does: "switch", session: "s", title: "New session" };
+    const p = having(back);
+    let n = 0;
+    while (p.save(say(`Plan ${n}`, "x".repeat(2000))) === undefined) n++;
+    const titled = (title: string) => p.retitle([{ id: "s", title } as SessionInfo]);
+    expect(titled("x".repeat(3000))).toBe(false);
+    expect(p.own[0]).toEqual(back);
+    expect(titled("Fix it")).toBe(true);
+    expect(stored()[0]).toEqual({ ...back, title: "Fix it" });
+  });
 });
 
 describe("the file", () => {

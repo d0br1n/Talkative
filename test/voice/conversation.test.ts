@@ -1,8 +1,9 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { encodePhone } from "../../src/shared/phone.js";
 import { SETTINGS_NOT_SENT } from "../../src/voice/conversation.js";
 import { LINES } from "../../src/voice/lines.js";
 import { Mouth } from "../../src/voice/mouth.js";
-import { FakePhone, FakeSpeaker, FakeTts, rig, settle } from "./harness.js";
+import { FakePhone, FakeSpeaker, FakeTts, phrases, rig, session, sessionRig, settle, silence, tone } from "./harness.js";
 
 const APPROVAL = { t: "approval", id: "req-1", tool: "Bash", summary: "Bash: git push origin main", detail: "{}" } as const;
 
@@ -119,6 +120,30 @@ describe("2. agent deltas", () => {
     expect(r.spoken()).toEqual(["I will look at the logs now."]);
     expect(r.phone.of("blockStart")).toEqual([{ t: "blockStart", turnId: "o-1", block: 0 }]);
     expect(r.phone.of("blockEnd")).toEqual([{ t: "blockEnd", turnId: "o-1", block: 0 }]);
+  });
+});
+
+describe("a text too long for one message to the phone", () => {
+  // control characters and quotes grow in JSON; one emoji lies across the first cut
+  const LONG = `${"x".repeat(8_999)}\u{1F600}${"\u0001".repeat(9_000)}${'"'.repeat(3_000)}`;
+  const whole = (r: ReturnType<typeof rig>, turnId: string) => {
+    const deltas = r.phone.of("delta").filter((d) => d.turnId === turnId);
+    for (const d of deltas) {
+      expect(() => encodePhone(d)).not.toThrow();
+      expect(d.text.isWellFormed()).toBe(true);
+    }
+    return deltas.map((d) => d.text).join("");
+  };
+
+  test("a reply arrives in pieces, whole", () => {
+    const r = rig();
+    r.agentSays({ t: "turnStart", turnId: "o-1", origin: "owner" }, { t: "delta", turnId: "o-1", block: 0, text: LONG });
+    expect(whole(r, "o-1") === LONG).toBe(true);
+  });
+  test("a question too", async () => {
+    const r = await sessionRig({ list: [session("login", "Fix the login redirect")], focus: "login" });
+    r.agentSays({ t: "question", id: "q1", session: "login", text: LONG, options: [] });
+    expect(whole(r, "question-1") === LONG).toBe(true);
   });
 });
 
@@ -304,6 +329,7 @@ describe("8. approvals in the app (Review Focus 6)", () => {
   test("approvalDone clears the entry, reaches the phone, and says how it ended", async () => {
     const r = rig();
     for (const id of ["a", "b", "c"]) r.agentSays({ ...APPROVAL, id });
+    await settle(); // one that is over before it is said is not said
     r.agentSays(
       { t: "approvalDone", id: "a", allow: true, by: "owner" },
       { t: "approvalDone", id: "b", allow: false, by: "owner" },
@@ -489,7 +515,7 @@ describe("fix round 1", () => {
     expect(r.phone.of("approval").map((m) => m.id)).toEqual(["req-1"]);
   });
 
-  test("onPhoneGone drops the half-recorded utterance and releases held lines", async () => {
+  test("onPhoneGone drops the half-recorded utterance; what needs the owner is said when the phone is back", async () => {
     const r = rig();
     r.talk(200);
     r.agentSays(APPROVAL);
@@ -497,7 +523,10 @@ describe("fix round 1", () => {
     expect(r.spoken()).toEqual([]);
     r.conv.onPhoneGone();
     await settle();
-    expect(r.spoken()).toEqual([LINES.needApproval]);
+    expect(r.spoken()).toEqual([]);
+    r.conv.onPhoneJoined();
+    await settle();
+    expect(r.spoken()).toEqual([LINES.cutOff, LINES.needApproval]);
     expect(r.stt.calls).toBe(0);
   });
 });
@@ -693,6 +722,24 @@ describe("9. phone settings and commands", () => {
     expect(r.phone.last("settings")?.verbosity).toBe("brief");
   });
 
+  test("a verbosity is saved when it changes; one that cannot be saved still counts", () => {
+    for (const backend of ["claude", "t3"] as const) {
+      const saved: string[] = [];
+      const r = rig({ saveVerbosity: (v) => {
+        saved.push(v);
+        if (v === "full") throw new Error("disk full");
+      } });
+      const errs = spyOn(console, "error").mockImplementation(() => {});
+      r.agentSays({ t: "agent", state: "ready", backend });
+      for (const verbosity of ["normal", "brief", "brief", "full"] as const) r.conv.onPhone({ t: "settings", verbosity });
+      const logged = errs.mock.calls.map((c) => c.join(" "));
+      errs.mockRestore();
+      expect(saved).toEqual(["brief", "full"]);
+      expect(r.phone.last("settings")?.verbosity).toBe("full");
+      expect(logged).toEqual(["voice: the reply length couldn't be saved: disk full"]);
+    }
+  });
+
   test("a model change goes to the agent and its restart is not announced", async () => {
     const r = rig();
     r.conv.onPhone({ t: "settings", model: "opus" });
@@ -884,5 +931,227 @@ describe("the owner changed what the agent side runs on", () => {
     r.agentSays({ t: "agent", state: "starting", backend: "claude", model: "opus", effort: "default" }, { t: "agent", state: "ready", backend: "claude", model: "opus", effort: "default" });
     expect(r.agent.of("settings")).toEqual([]);
     expect(r.phone.last("settings")).toEqual({ t: "settings", verbosity: "normal", model: "opus", effort: "default" });
+  });
+});
+
+describe("a sentence that cannot be spoken", () => {
+  test("is told once, until one can be spoken again", async () => {
+    const r = rig();
+    const errs = spyOn(console, "error").mockImplementation(() => {});
+    const { synth } = r.tts;
+    const reply = async (n: number, works: boolean) => {
+      r.tts.synth = works ? synth : () => Promise.reject(new Error("speech worker unavailable"));
+      r.reply(`agent-${n}`, "agent", [`This is the first sentence of ${n}. `, `And this is the second of ${n}. `]);
+      await settle();
+    };
+    await reply(1, false);
+    await reply(2, false);
+    const error = { t: "error", text: "could not speak: speech worker unavailable" } as const;
+    expect(r.phone.of("error")).toEqual([error]);
+    await reply(3, true);
+    expect(r.spoken()).toEqual(["This is the first sentence of 3.", "And this is the second of 3."]);
+    await reply(4, false);
+    const logged = errs.mock.calls.map((c) => c.join(" "));
+    errs.mockRestore();
+    expect(r.phone.of("error")).toEqual([error, error]);
+    expect(logged).toEqual([`voice: ${error.text}`, `voice: ${error.text}`]);
+  });
+});
+
+describe("nothing the owner said is lost without a word", () => {
+  const down = (r: ReturnType<typeof rig>) => {
+    r.conv.onAgentConnection(false);
+    r.agent.up = false;
+  };
+
+  test("with reading aloud off, what was not sent is on the screen, also with a single Claude", async () => {
+    const r = rig();
+    r.conv.onPhone({ t: "audio", on: false });
+    down(r);
+    await settle();
+    r.phone.got = [];
+    for (const text of ["Run the tests", "Continue"]) {
+      r.conv.onPhone({ t: "said", text });
+      await settle();
+    }
+    expect(r.phone.got).toEqual([
+      { t: "heard", text: "Run the tests" }, { t: "narration", text: LINES.notConnected },
+      { t: "heard", text: "Continue" }, { t: "narration", text: LINES.nothingWaiting },
+    ]);
+    expect(r.spoken()).toEqual([]);
+  });
+
+  test("words the agent side refuses after the link dropped are missed aloud, once", async () => {
+    const r = await sessionRig({ list: [session("login", "Fix the login redirect")], focus: "login" });
+    r.said("Run the tests");
+    await settle(); // it has them
+    r.conv.onAgentConnection(false);
+    r.conv.onAgentConnection(true);
+    const refused = { t: "turnEnd", turnId: "o-1", ok: false, error: "its terminal didn't answer", refused: true } as const;
+    r.agentSays({ t: "agent", state: "ready", backend: "t3" }, refused);
+    expect((await r.news()).filter((l) => l === LINES.notSent)).toHaveLength(1);
+    expect(r.phone.of("error")).toEqual([{ t: "error", text: "its terminal didn't answer" }]);
+    // one that only ended is still what was closed at the drop
+    r.said("And again");
+    r.conv.onAgentConnection(false);
+    r.conv.onAgentConnection(true);
+    r.phone.got = [];
+    r.agentSays({ t: "agent", state: "ready", backend: "t3" }, { t: "turnEnd", turnId: "o-2", ok: false, error: "interrupted" });
+    expect(r.phone.of("error")).toEqual([]);
+  });
+
+  // both kinds of agent side
+  const kinds: Record<string, () => Promise<ReturnType<typeof rig>>> = {
+    alone: async () => rig(),
+    "with sessions": () => sessionRig({ list: [session("login", "Fix the login redirect")], focus: "login" }),
+  };
+  for (const [kind, make] of Object.entries(kinds)) {
+    /** The owner says this and taps Stop: in the pause that would end it, or while it is transcribed. */
+    const tapped = async (text: string, when: "in the pause" | "while transcribing") => {
+      const r = await make();
+      const { transcribe } = r.stt;
+      let done: (text: string) => void = () => {};
+      const asked = new Promise<void>((yes) => {
+        r.stt.transcribe = () => new Promise((resolve) => {
+          done = resolve;
+          yes();
+        });
+      });
+      r.talk(600);
+      r.feed(silence, when === "in the pause" ? 240 : 400);
+      if (when === "while transcribing") await asked;
+      r.conv.onPhone({ t: "command", name: "stop" });
+      r.feed(silence, 400);
+      await asked;
+      done(text);
+      r.stt.transcribe = transcribe;
+      await settle();
+      return r;
+    };
+    for (const when of ["in the pause", "while transcribing"] as const) {
+      test(`${kind}: Stop tapped ${when} takes back what was just said, and says so`, async () => {
+        const r = await tapped("Delete the old branches", when);
+        expect(r.agent.sent).toEqual([{ t: "interrupt" }]);
+        expect(r.phone.of("heard").map((m) => m.text)).toEqual(["Delete the old branches"]);
+        expect(r.spoken().at(-1)).toBe(LINES.notSent);
+        // what is said after the tap is for the agent
+        await r.utter("List them");
+        expect(r.agent.of("turn").map((m) => m.text)).toEqual(["List them"]);
+      });
+      test(`${kind}: Stop said and tapped ${when} is no lost turn`, async () => {
+        const r = await tapped("Stop.", when);
+        expect(r.agent.of("turn")).toEqual([]);
+        expect(r.agent.of("interrupt").length).toBeGreaterThan(0);
+        expect(r.spoken()).not.toContain(LINES.notSent);
+      });
+    }
+    test(`${kind}: words that could not be transcribed are missed aloud`, async () => {
+      const r = await make();
+      const quiet = spyOn(console, "error").mockImplementation(() => {});
+      r.stt.transcribe = () => Promise.reject(new Error("speech worker exited (137)"));
+      await r.utter("");
+      quiet.mockRestore();
+      expect(r.spoken().at(-1)).toBe(LINES.notSent);
+      expect(r.phone.of("error")).toEqual([{ t: "error", text: "transcription failed: speech worker exited (137)" }]);
+      expect(r.agent.sent).toEqual([]);
+    });
+    test(`${kind}: a Stop that does not reach the agent is no silent one, said or tapped`, async () => {
+      const r = await make();
+      down(r);
+      await settle();
+      for (const stop of [() => r.utter("Stop"), () => r.conv.onPhone({ t: "command", name: "stop" })]) {
+        const before = r.spoken().length;
+        await stop();
+        await settle();
+        expect(r.spoken().slice(before)).toEqual(["The agent isn't connected, so I couldn't stop it."]);
+      }
+    });
+    test(`${kind}: words still being spoken when Stop is tapped are sent`, async () => {
+      const r = await make();
+      r.stt.texts.push("Delete the old branches");
+      r.talk(400);
+      r.conv.onPhone({ t: "command", name: "stop" });
+      r.talk(400);
+      r.pause();
+      await settle();
+      expect(r.agent.of("turn").map((m) => m.text)).toEqual(["Delete the old branches"]);
+    });
+  }
+
+  for (const [what, transcribed] of Object.entries({ "no words": () => Promise.resolve(""), "a failure": () => Promise.reject(new Error("too slow")) })) {
+    test(`a reply that Stop silenced stays silent, when the owner's sound brings ${what}`, async () => {
+      const quiet = spyOn(console, "error").mockImplementation(() => {});
+      const r = await sessionRig({ list: [session("login", "Fix the login redirect")], focus: "login" });
+      r.speaker.auto = false;
+      r.said("Tell me a story");
+      r.agentSays({ t: "turnStart", turnId: "o-1", origin: "owner", session: "login" }, { t: "delta", turnId: "o-1", block: 0, text: "Once upon a time there was a fox. " });
+      await settle();
+      r.stt.transcribe = transcribed;
+      r.talk(600); // cuts the reply
+      r.pause();
+      r.conv.onPhone({ t: "command", name: "stop" });
+      r.speaker.auto = true;
+      await settle();
+      r.agentSays({ t: "delta", turnId: "o-1", block: 0, text: "It ran into the woods. " });
+      quiet.mockRestore();
+      expect(await r.news()).not.toContain("It ran into the woods.");
+    });
+  }
+
+  describe("the connection breaks in the middle of it", () => {
+    const CUT_OFF = "The connection broke while you were talking, so I didn't get that.";
+    let clock = 0;
+    /** The owner talks on, the phone goes, and is back after this long. */
+    const broken = async (o: { away?: number; before?: (r: ReturnType<typeof rig>) => void; talk?: (r: ReturnType<typeof rig>) => void } = {}) => {
+      clock = 0;
+      const r = rig({ now: () => clock, phrases: phrases("/nowhere/phrases.json") });
+      o.before?.(r);
+      (o.talk ?? ((r) => r.talk(2000)))(r);
+      r.conv.onPhoneGone();
+      r.conv.onPhoneGone(); // its microphone's track, and then the phone
+      await settle();
+      expect(r.spoken()).toEqual([]);
+      clock += o.away ?? 20_000;
+      r.phone.got = [];
+      r.conv.onPhoneJoined();
+      r.conv.onPhone({ t: "hello", protocol: 3 });
+      await settle();
+      return r;
+    };
+
+    test("they hear it once and see it once, when it is back", async () => {
+      const r = await broken();
+      expect(r.spoken()).toEqual([CUT_OFF]);
+      expect(r.phone.of("narration")).toEqual([{ t: "narration", text: CUT_OFF }]);
+      // the rest of what they were saying goes on as before
+      await r.utter("Delete the rows in staging");
+      expect(r.agent.of("turn").map((m) => m.text)).toEqual(["Delete the rows in staging"]);
+      r.conv.onPhoneGone();
+      r.conv.onPhoneJoined();
+      await settle();
+      expect(r.spoken()).toEqual([CUT_OFF]);
+    });
+    test("also when they had just finished, and with reading aloud off", async () => {
+      const r = await broken({
+        before: (r) => r.conv.onPhone({ t: "audio", on: false }),
+        talk: (r) => { r.talk(600); r.feed(silence, 260); },
+      });
+      expect(r.phone.of("narration")).toEqual([{ t: "narration", text: CUT_OFF }]);
+      expect(r.spoken()).toEqual([]);
+    });
+    test("not for a noise, for silence, for words in a try-out, or for an owner who left and is back much later", async () => {
+      const cases: Parameters<typeof broken>[0][] = [
+        { talk: (r) => { r.talk(100); r.feed(silence, 100); } },
+        { talk: (r) => r.feed(() => tone(0.015), 2000) },
+        { talk: (r) => r.feed(silence, 2000) },
+        { before: (r) => r.conv.onPhone({ t: "listen", phrase: "Ship it" }) },
+        { away: 3_600_000 },
+      ];
+      for (const c of cases) {
+        const r = await broken(c);
+        expect(r.spoken()).toEqual([]);
+        expect(r.phone.of("narration")).toEqual([]);
+      }
+    });
   });
 });

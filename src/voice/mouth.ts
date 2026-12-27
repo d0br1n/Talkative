@@ -30,6 +30,8 @@ export interface MouthOptions {
   phone: PhonePort;
   /** True from the first sentence played until the queue runs dry or is stopped; the ear's barge-in watches it. */
   onSpeaking?: (on: boolean) => void;
+  /** A sentence could not be made, and is skipped. Called for the first one, until one can be made again. */
+  onFailed?: (e: Error) => void;
 }
 
 interface Queued {
@@ -51,6 +53,8 @@ export class Mouth {
   /** the turn of the sentence being made or played */
   private current: string | null = null;
   private speaking = false;
+  /** the last sentence could not be made */
+  private failing = false;
   /** bumped by every stop, so a sentence made or played before it is not carried on after */
   private generation = 0;
 
@@ -127,7 +131,14 @@ export class Mouth {
   }
 
   private made(q: Queued): Promise<Int16Array | null> {
-    return (q.pcm ??= this.o.tts.synth(q.text).catch(() => null));
+    return (q.pcm ??= this.o.tts.synth(q.text).then((pcm) => {
+      this.failing = false;
+      return pcm;
+    }, (e) => {
+      if (!this.failing) this.o.onFailed?.(e as Error);
+      this.failing = true;
+      return null;
+    }));
   }
 
   private prefetch(): void {

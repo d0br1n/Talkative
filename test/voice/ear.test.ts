@@ -199,6 +199,25 @@ describe("reset, odd frame sizes and the length cap", () => {
     expect(utterances[0]!.length).toBeLessThanOrEqual(16000 * 2.1);
     expect(utterances[0]!.length).toBeGreaterThanOrEqual(16000 * 2);
   });
+  test("somebody who talks on until it is nearly full is cut in a short gap, not inside a word", () => {
+    const { utterances, feed } = rig();
+    for (let i = 0; i < 12; i++) { feed(() => tone(0.3), 2500); feed(silence, 300); }
+    feed(silence, 1500);
+    expect(utterances).toHaveLength(2);
+    const [first, second] = utterances as [Int16Array, Int16Array];
+    expect(level(first.subarray(-1600))).toBe(0);
+    expect(first.length / 16000).toBeGreaterThan(27);
+    expect(first.length / 16000).toBeLessThan(28.5);
+    // all that was said is in one of the two
+    const loud = (pcm: Int16Array) => pcm.reduce((n, v) => n + (v === 0 ? 0 : 1), 0) / 16000;
+    expect(loud(first) + loud(second)).toBeGreaterThan(29);
+  });
+  test("a turn that ends before that has its gaps, as ever", () => {
+    const { utterances, feed } = rig();
+    for (let i = 0; i < 9; i++) { feed(() => tone(0.3), 2500); feed(silence, 300); }
+    feed(silence, 1500);
+    expect(utterances).toHaveLength(1);
+  });
   test("a forced end is gated by minSpeechPeak like any other", () => {
     const { events, feed } = rig({ maxUtteranceMs: 2000 });
     feed(() => tone(0.015), 2500);

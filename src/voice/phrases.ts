@@ -3,6 +3,7 @@
 import { readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { homeDir, writeSecretFile } from "../config";
+import type { SessionInfo } from "../shared/link";
 import { PHRASE, type BuiltInPhrase, type Phrase, type ToPhone } from "../shared/phone";
 import { badField } from "../shared/validate";
 import { COMMANDS, matchCommand, MISHEARD_STOP } from "./commands";
@@ -174,6 +175,18 @@ export class Phrases {
     if (typeof id !== "string") return SAYS.notUnderstood;
     const next = this.list.filter((p) => p.id !== tidy(id));
     return next.length === this.list.length ? undefined : this.write(next);
+  }
+
+  /** The sessions have these titles now: a command that switches to one is shown by it, also once it is gone. True when that changed one. */
+  retitle(sessions: readonly SessionInfo[]): boolean {
+    const next = this.list.map((p) => {
+      const title = p.does === "switch" && tidy(sessions.find((s) => s.id === p.session)?.title);
+      return title && title !== p.title ? { ...p, title } : p;
+    });
+    if (next.every((p, i) => p === this.list[i]) || Buffer.byteLength(JSON.stringify(next)) > MAX_BYTES) return false;
+    this.write(next);
+    this.list = next; // also when that failed: it is not tried again at every change of the sessions
+    return true;
   }
 
   /** The list with this one in it, or why it cannot be. */

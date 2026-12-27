@@ -43,6 +43,8 @@ export interface VoiceConversationOptions {
   agent: AgentPort;
   phone: PhonePort;
   verbosity?: Verbosity;
+  /** Keep the one the owner chose for the next start. */
+  saveVerbosity?: (v: Verbosity) => void;
   ear?: Partial<EarSettings>;
   /** Epoch-ms clock for approval deadlines. */
   now?: () => number;
@@ -65,6 +67,9 @@ export interface VoiceConversationOptions {
   /** How long the owner has to begin saying a phrase they try out. */
   listenMs?: number;
 }
+
+/** An owner who is back later than this had left, or no longer knows what they were saying. */
+const CUT_OFF_MS = 300_000;
 
 interface Turn extends Cuttable {
   origin: "owner" | "agent";
@@ -92,6 +97,17 @@ export const MUTED = "Muted before the end of your turn, so your last words were
 /** System lines go to the mouth under this turn id, announcements under one of their own that begins with it. */
 const VOICE_TURN = "voice";
 const isReply = (turnId: string) => !turnId.startsWith(VOICE_TURN) && !turnId.startsWith("question-");
+
+/** One message to the phone may be 60,000 bytes, and a character can take six of them. */
+const PIECE = 9_000;
+function* pieces(text: string): Generator<string> {
+  for (let at = 0, end: number; at < text.length; at = end) {
+    end = at + PIECE;
+    // not between the two halves of an emoji
+    if (/[\uD800-\uDBFF]/.test(text[end - 1] ?? "")) end--;
+    yield text.slice(at, end);
+  }
+}
 
 const approvalKey = (id: string) => `approval ${id}`;
 const questionKey = (id: string) => `question ${id}`;
@@ -123,6 +139,10 @@ export class VoiceConversation {
   /** settings went to the agent: its states until the restart they cause still carry the old values */
   private settingsInFlight = false;
   private readonly agentPhase = new AgentPhase();
+  /** a phone is there: what the voice announces waits for one */
+  private here = false;
+  /** when it went in the middle of the owner's words */
+  private cutOffAt = -Infinity;
   private audio = true;
   private mic = true;
   private lines = 0;
@@ -149,6 +169,8 @@ export class VoiceConversation {
   private readonly unsure = new Map<string, ReturnType<typeof setTimeout>>();
   /** what the agent got from the owner: turns, and stops */
   private reached = 0;
+  /** how often the owner tapped Stop: that takes back what they had just said */
+  private taps = 0;
   /** the voice's own lines for a phone with the audio off, until they go out together */
   private unspoken: string[] = [];
   /** utterances being transcribed or acted on */
@@ -173,6 +195,7 @@ export class VoiceConversation {
         this.ear.speaking = on;
         if (!on) this.announcements.release();
       },
+      onFailed: (e) => this.fail(`could not speak: ${e.message}`),
     });
     this.ear = new Ear({
       ...DEFAULT_EAR_SETTINGS,
@@ -195,7 +218,7 @@ export class VoiceConversation {
       say: (turnId, text) => (this.audio ? this.gate.say({ turnId, index: 0, text }, true) : this.say(text)),
       unsay,
       coming,
-      ownerBusy: () => this.ear.inUtterance || this.transcribing > 0,
+      ownerBusy: () => !this.here || this.ear.inUtterance || this.transcribing > 0,
       replying: () => this.replying(),
     });
     this.tryOuts = new TryOuts({
@@ -222,6 +245,7 @@ export class VoiceConversation {
       moved: (focus) => this.moved(focus),
       unheard: () => this.tellUnheard(),
       switchTimeoutMs: o.switchTimeoutMs,
+      turnPrefix: o.turnPrefix,
     });
   }
 
@@ -229,6 +253,7 @@ export class VoiceConversation {
 
   /** One 48 kHz mono frame of the owner's microphone. */
   onFrame(frame48k: Int16Array): void {
+    this.phoneHere();
     if (!this.mic) return;
     this.ear.push(frame48k);
     if (this.ear.inUtterance) return;
@@ -245,26 +270,32 @@ export class VoiceConversation {
     const knew = this.began;
     const barged = this.takeBarged();
     const tryOut = this.tryOuts.take();
+    const { taps } = this;
     // each link catches its own errors, so one bad utterance never stops the ones after it
     this.hearing = this.hearing.then(async () => {
       let text: string;
       try {
         text = (await this.o.stt.transcribe(pcm16k)).trim();
       } catch (e) {
-        this.resume(barged);
+        if (this.taps === taps) this.resume(barged);
+        this.fail(`transcription failed: ${(e as Error).message}`);
         if (tryOut) this.tryOuts.answer(tryOut);
-        return this.fail(`transcription failed: ${(e as Error).message}`);
+        else this.announcements.now(LINES.notSent);
+        return;
       }
       const { reached } = this;
       try {
         if (tryOut) {
           this.tryOuts.answer(tryOut, text);
           if (matchCommand(text, true) === "stop") this.command("stop");
+        } else if (text && taps !== this.taps && matchCommand(text, true) !== "stop") {
+          this.o.phone.send({ t: "heard", text });
+          this.announcements.now(LINES.notSent);
         } else if (text) this.heard(text, knew);
       } catch (e) {
         this.fail((e as Error).message);
       }
-      if (this.reached === reached) this.resume(barged);
+      if (this.reached === reached && this.taps === taps) this.resume(barged);
       else this.replies.clear();
     }).finally(() => {
       this.transcribing--;
@@ -347,13 +378,13 @@ export class VoiceConversation {
       if (change.model !== undefined) this.model = change.model;
       if (change.effort !== undefined) this.effort = change.effort;
     }
-    if (m.verbosity !== undefined) this.verbosity = m.verbosity;
+    if (m.verbosity !== undefined) this.setVerbosity(m.verbosity);
     this.sendSettings();
   }
 
   /** They act on the focused session, or not at all: the agent's next state says which. No restart follows. */
   private sessionSettings({ verbosity, model, effort, mode }: Extract<FromPhone, { t: "settings" }>): void {
-    if (verbosity !== undefined) this.verbosity = verbosity;
+    if (verbosity !== undefined) this.setVerbosity(verbosity);
     if (model !== undefined || effort !== undefined || mode !== undefined) {
       const m: VoiceToAgent = {
         t: "settings", ...(model !== undefined && { model }), ...(effort !== undefined && { effort }), ...(mode !== undefined && { mode }),
@@ -363,6 +394,16 @@ export class VoiceConversation {
       if (!this.linkUp || !this.o.agent.send(m)) this.o.phone.send({ t: "error", text: mode === "ask" ? ASK_NOT_SENT : SETTINGS_NOT_SENT });
     }
     this.sendSettings();
+  }
+
+  private setVerbosity(v: Verbosity): void {
+    if (v === this.verbosity) return;
+    this.verbosity = v;
+    try {
+      this.o.saveVerbosity?.(v);
+    } catch (e) {
+      console.error(`voice: the reply length couldn't be saved: ${(e as Error).message}`);
+    }
   }
 
   /** The choice to be asked that the last link may have lost goes out once on this one, before any words. */
@@ -380,11 +421,16 @@ export class VoiceConversation {
     switch (c) {
       case "stop":
         this.reached++;
+        if (byPhone) {
+          // before it counts: what the owner said until now ends here, and is taken back like one being transcribed
+          if (this.ear.pausing) this.ear.part();
+          this.taps++;
+        }
         this.silenceAll();
         this.replies.clear();
         this.cut();
         this.sessions.stop();
-        this.o.agent.send({ t: "interrupt" });
+        if (!this.o.agent.send({ t: "interrupt" })) this.announcements.now(LINES.notStopped);
         this.announcements.release();
         return;
       case "new conversation":
@@ -444,11 +490,12 @@ export class VoiceConversation {
   private setAudio(on: boolean): void {
     this.audio = on;
     if (!on) {
+      const waiting = this.here ? this.announcements.take() : [];
       this.gate.clear();
-      this.announcements.clear();
       this.replies.clear();
       this.sessions.silent();
       this.mouth.stop();
+      for (const line of waiting) this.say(line);
     }
     this.status();
   }
@@ -510,7 +557,7 @@ export class VoiceConversation {
         this.o.phone.send({ t: "blockStart", turnId: m.turnId, block: m.block });
         return;
       case "delta": {
-        this.o.phone.send({ t: "delta", turnId: m.turnId, block: m.block, text: m.text });
+        for (const text of pieces(m.text)) this.o.phone.send({ t: "delta", turnId: m.turnId, block: m.block, text });
         const turn = this.turn(m.turnId);
         this.speakUnits(m.turnId, turn, turn.collector.push(m.text));
         return;
@@ -563,6 +610,7 @@ export class VoiceConversation {
       case "sessions":
         if (m.waiting) this.stillWaiting(new Set(m.waiting));
         this.sessions.update(m);
+        if (this.o.phrases?.retitle(m.sessions) && this.toldSessions !== undefined) this.tellPhrases();
         this.tellBuiltIn();
         this.status();
         // a reply that waits for the owner's answer no longer holds the news back
@@ -584,8 +632,8 @@ export class VoiceConversation {
       case "notice":
         this.o.phone.send({ t: "narration", text: m.text });
         if (m.refused !== undefined && this.sessions.refused(m.refused, unmarked(m.text))) return;
-        // with the audio off that was all
-        if (this.audio) this.announcements.add(unmarked(m.text), false);
+        // with the audio off that was all, when there was a phone to show it
+        if (this.audio || !this.here) this.announcements.add(unmarked(m.text), false);
         return;
     }
   }
@@ -673,13 +721,13 @@ export class VoiceConversation {
   private approval(m: Extract<AgentToVoice, { t: "approval" }>): void {
     // a re-send after a reconnect replaces the entry by id, keeps its deadline, and is not announced again
     if (!this.approvals.add(m)) return;
-    if (m.session === undefined) this.say(LINES.needApproval);
-    else this.announcements.add(approvalLine(m.session), false, approvalKey(m.id));
+    this.announcements.add(m.session === undefined ? LINES.needApproval : approvalLine(m.session), false, approvalKey(m.id));
   }
 
   // ---- the phone ----
 
   onPhone(m: FromPhone): void {
+    if (m.t !== "hello") this.phoneHere();
     switch (m.t) {
       case "hello":
         this.protocol = m.protocol;
@@ -780,14 +828,37 @@ export class VoiceConversation {
     if (hello) this.tellPhrases();
     // last: the phone takes it for the end of what is pending
     this.sendSettings();
+    this.phoneHere();
   }
 
-  /** The phone went away: a half-recorded utterance will never end, so drop it and say what waited. */
+  /** Anything from the phone tells: one that only published its microphone again was gone, and does not join. */
+  private phoneHere(): void {
+    if (this.here) return;
+    this.here = true;
+    if (this.now() - this.cutOffAt < CUT_OFF_MS) {
+      // with the audio off the line itself is shown
+      if (this.audio) this.o.phone.send({ t: "narration", text: LINES.cutOff });
+      this.announcements.now(LINES.cutOff);
+    }
+    this.cutOffAt = -Infinity;
+    this.announcements.shorten();
+    this.announcements.release();
+  }
+
+  /** The phone went away: a half-recorded utterance will never end, so drop it. What was to be announced waits for the next one. */
   onPhoneGone(): void {
+    this.here = false;
+    // in a try-out they were for no agent
+    if (this.ear.hasWords && !this.tryOuts.saying) this.cutOffAt = this.now();
+    this.announcements.putBack();
     this.tryOuts.forget();
     this.toldSessions = undefined;
     this.unhear();
     this.sessions.left();
+  }
+
+  private now(): number {
+    return (this.o.now ?? Date.now)();
   }
 
   private unhear(): void {
@@ -833,7 +904,7 @@ export class VoiceConversation {
   private aside(turnId: string, text: string): Turn {
     const turn = this.newTurn("agent");
     this.o.phone.send({ t: "blockStart", turnId, block: 0 });
-    this.o.phone.send({ t: "delta", turnId, block: 0, text });
+    for (const piece of pieces(text)) this.o.phone.send({ t: "delta", turnId, block: 0, text: piece });
     this.o.phone.send({ t: "blockEnd", turnId, block: 0 });
     this.speakUnits(turnId, turn, [...turn.collector.push(text), ...turn.collector.flush()]);
     return turn;
@@ -882,7 +953,7 @@ export class VoiceConversation {
 
   /** A line in the voice's own words, held like an unprompted reply. */
   private say(line: string): void {
-    if (!this.audio) return this.t3 ? this.show(line) : undefined;
+    if (!this.audio) return this.show(line);
     this.gate.say({ turnId: VOICE_TURN, index: this.lines++, text: line }, true);
   }
 
