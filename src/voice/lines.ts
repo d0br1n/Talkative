@@ -27,6 +27,7 @@ export const LINES = {
   newSessionFailed: "I couldn't start a new session.",
   notSent: "I didn't send what you said.",
   maybeLost: "I'm not sure your last words got through.",
+  cutOff: "The connection broke while you were talking, so I didn't get that.",
   askedFirst: "I didn't send what you said, because it asked you something first.",
 } as const;
 

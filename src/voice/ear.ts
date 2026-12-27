@@ -108,6 +108,11 @@ export class Ear {
     return this.recordingOpen && this.peak >= this.o.minSpeechPeak && this.quietMs >= this.o.bargeInGapMs;
   }
 
+  /** Whether the recording holds words, and not only a noise. */
+  get hasWords(): boolean {
+    return this.recordingOpen && this.peak >= this.o.minSpeechPeak && this.spokenMs >= WORD_MS;
+  }
+
   /**
    * What is said next is an utterance of its own: an open recording ends now, or, in the middle of words, right after
    * them. One that is no word yet may be the first of what is said next: it starts over with it. `on` false takes it back.

@@ -3,7 +3,7 @@ import { encodePhone } from "../../src/shared/phone.js";
 import { SETTINGS_NOT_SENT } from "../../src/voice/conversation.js";
 import { LINES } from "../../src/voice/lines.js";
 import { Mouth } from "../../src/voice/mouth.js";
-import { FakePhone, FakeSpeaker, FakeTts, rig, session, sessionRig, settle, silence } from "./harness.js";
+import { FakePhone, FakeSpeaker, FakeTts, phrases, rig, session, sessionRig, settle, silence, tone } from "./harness.js";
 
 const APPROVAL = { t: "approval", id: "req-1", tool: "Bash", summary: "Bash: git push origin main", detail: "{}" } as const;
 
@@ -526,7 +526,7 @@ describe("fix round 1", () => {
     expect(r.spoken()).toEqual([]);
     r.conv.onPhoneJoined();
     await settle();
-    expect(r.spoken()).toEqual([LINES.needApproval]);
+    expect(r.spoken()).toEqual([LINES.cutOff, LINES.needApproval]);
     expect(r.stt.calls).toBe(0);
   });
 });
@@ -1097,4 +1097,61 @@ describe("nothing the owner said is lost without a word", () => {
       expect(await r.news()).not.toContain("It ran into the woods.");
     });
   }
+
+  describe("the connection breaks in the middle of it", () => {
+    const CUT_OFF = "The connection broke while you were talking, so I didn't get that.";
+    let clock = 0;
+    /** The owner talks on, the phone goes, and is back after this long. */
+    const broken = async (o: { away?: number; before?: (r: ReturnType<typeof rig>) => void; talk?: (r: ReturnType<typeof rig>) => void } = {}) => {
+      clock = 0;
+      const r = rig({ now: () => clock, phrases: phrases("/nowhere/phrases.json") });
+      o.before?.(r);
+      (o.talk ?? ((r) => r.talk(2000)))(r);
+      r.conv.onPhoneGone();
+      r.conv.onPhoneGone(); // its microphone's track, and then the phone
+      await settle();
+      expect(r.spoken()).toEqual([]);
+      clock += o.away ?? 20_000;
+      r.phone.got = [];
+      r.conv.onPhoneJoined();
+      r.conv.onPhone({ t: "hello", protocol: 3 });
+      await settle();
+      return r;
+    };
+
+    test("they hear it once and see it once, when it is back", async () => {
+      const r = await broken();
+      expect(r.spoken()).toEqual([CUT_OFF]);
+      expect(r.phone.of("narration")).toEqual([{ t: "narration", text: CUT_OFF }]);
+      // the rest of what they were saying goes on as before
+      await r.utter("Delete the rows in staging");
+      expect(r.agent.of("turn").map((m) => m.text)).toEqual(["Delete the rows in staging"]);
+      r.conv.onPhoneGone();
+      r.conv.onPhoneJoined();
+      await settle();
+      expect(r.spoken()).toEqual([CUT_OFF]);
+    });
+    test("also when they had just finished, and with reading aloud off", async () => {
+      const r = await broken({
+        before: (r) => r.conv.onPhone({ t: "audio", on: false }),
+        talk: (r) => { r.talk(600); r.feed(silence, 260); },
+      });
+      expect(r.phone.of("narration")).toEqual([{ t: "narration", text: CUT_OFF }]);
+      expect(r.spoken()).toEqual([]);
+    });
+    test("not for a noise, for silence, for words in a try-out, or for an owner who left and is back much later", async () => {
+      const cases: Parameters<typeof broken>[0][] = [
+        { talk: (r) => { r.talk(100); r.feed(silence, 100); } },
+        { talk: (r) => r.feed(() => tone(0.015), 2000) },
+        { talk: (r) => r.feed(silence, 2000) },
+        { before: (r) => r.conv.onPhone({ t: "listen", phrase: "Ship it" }) },
+        { away: 3_600_000 },
+      ];
+      for (const c of cases) {
+        const r = await broken(c);
+        expect(r.spoken()).toEqual([]);
+        expect(r.phone.of("narration")).toEqual([]);
+      }
+    });
+  });
 });

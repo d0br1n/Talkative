@@ -68,6 +68,9 @@ export interface VoiceConversationOptions {
   listenMs?: number;
 }
 
+/** An owner who is back later than this had left, or no longer knows what they were saying. */
+const CUT_OFF_MS = 300_000;
+
 interface Turn extends Cuttable {
   origin: "owner" | "agent";
   /** the session it belongs to, in session mode */
@@ -138,6 +141,8 @@ export class VoiceConversation {
   private readonly agentPhase = new AgentPhase();
   /** a phone is there: what the voice announces waits for one */
   private here = false;
+  /** when it went in the middle of the owner's words */
+  private cutOffAt = -Infinity;
   private audio = true;
   private mic = true;
   private lines = 0;
@@ -830,6 +835,12 @@ export class VoiceConversation {
   private phoneHere(): void {
     if (this.here) return;
     this.here = true;
+    if (this.now() - this.cutOffAt < CUT_OFF_MS) {
+      // with the audio off the line itself is shown
+      if (this.audio) this.o.phone.send({ t: "narration", text: LINES.cutOff });
+      this.announcements.now(LINES.cutOff);
+    }
+    this.cutOffAt = -Infinity;
     this.announcements.shorten();
     this.announcements.release();
   }
@@ -837,11 +848,17 @@ export class VoiceConversation {
   /** The phone went away: a half-recorded utterance will never end, so drop it. What was to be announced waits for the next one. */
   onPhoneGone(): void {
     this.here = false;
+    // in a try-out they were for no agent
+    if (this.ear.hasWords && !this.tryOuts.saying) this.cutOffAt = this.now();
     this.announcements.putBack();
     this.tryOuts.forget();
     this.toldSessions = undefined;
     this.unhear();
     this.sessions.left();
+  }
+
+  private now(): number {
+    return (this.o.now ?? Date.now)();
   }
 
   private unhear(): void {
