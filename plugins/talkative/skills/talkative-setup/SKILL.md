@@ -68,7 +68,7 @@ Which harnesses can be talked to, and what each allows, is in <https://github.co
 ## Other wishes
 
 - **Another way for the phone**: `talkative relay` changes to a relay, and `talkative relay off` back to Tailscale. The user runs the first one, in a terminal of their own. Then `talkative start` (after `relay off`, `talkative setup` first), and pair again.
-- **A lost iPhone**: `~/.talkative/bin/talkative unpair` shuts it out at once. The next one pairs with a new code.
+- **A lost iPhone**: `~/.talkative/bin/talkative unpair` shuts it out at once. Run it on the computer with the voice side: on one that has only the agents it changes nothing and says so. The next one pairs with a new code.
 - **T3 Code**: Talkative can also use its sessions. The user runs this in a terminal, so that the token stays out of this conversation, and then `~/.talkative/bin/talkative start`:
 
       t3 auth session issue --scope orchestration:read --scope orchestration:operate --label talkative --ttl 90d --token-only | ~/.talkative/bin/talkative t3 --url http://127.0.0.1:3773

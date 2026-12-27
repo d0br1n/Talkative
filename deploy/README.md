@@ -100,7 +100,9 @@ who will run the services.
 
    The agent unit's `PATH` is `~/.local/bin:~/.bun/bin:/usr/local/bin:/usr/bin:/bin`. If
    `claude` lives elsewhere, uncomment `Environment=TALKATIVE_CLAUDE=...` in
-   `talkative-agent.service` and set its full path.
+   `talkative-agent.service` and set its full path. If your shell sets `CLAUDE_CONFIG_DIR`,
+   `CODEX_HOME`, `XDG_CONFIG_HOME` or `PI_CODING_AGENT_DIR`, add an `Environment=` line for each;
+   `talkative start` does that by itself.
 
    Logs: `journalctl --user -u talkative-voice -f` and `journalctl --user -u talkative-agent -f`.
    `bun src/main.ts code` prints the current pairing code.
@@ -190,6 +192,7 @@ Five wrong codes in 60 s lock pairing for 60 s. The code changes each time `voic
 after each successful pair; `bun src/main.ts code` prints the current one.
 
 `bun src/main.ts unpair` forgets the phone: the room gets another name, and an old token opens an empty one.
+In the split shape, run it on the server: on the laptop it changes nothing and says so.
 
 ## A relay instead of Tailscale
 

@@ -330,6 +330,27 @@ restart. At the largest text size every phrase and what it does can be read.
 
 Result:
 
+### 24. What comes and goes
+
+Do, over Tailscale:
+
+1. Stop the voice side on the computer while the app is connected, type a message, then start the voice side again.
+2. Turn "Read replies aloud" off, and restart the voice side.
+3. End a call while a second one waits.
+4. Turn on Airplane Mode for some minutes, turn it off, and open the app.
+5. Turn the microphone off for Talkative in the Settings app, open Talkative again, and tap Unmute.
+
+Expect:
+
+1. The screen says "Connecting", the message gets "Not connected; that wasn't sent.", and "Listening" is back by
+   itself. After an ordinary connect, "Connecting" does not stay.
+2. It is still off, on the phone and in what you hear.
+3. The app says "Muted" until the microphone is really back. Opening the app, or Unmute, brings it back.
+4. It connects within a few seconds, not after half a minute.
+5. The conversation says that Talkative may not use the microphone, and where to allow it.
+
+Result:
+
 ## Failures
 
 For each check that fails, write it up as a follow-up: the check number, what you did, what
