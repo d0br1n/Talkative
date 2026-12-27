@@ -497,8 +497,9 @@ private func parted(_ state: inout ConversationState) {
     state.commands?.doubt()
     state.endTrying(.interrupted)
     state.unexplained = false
-    // a voice that restarted reads aloud again; an app that did takes what the voice has
-    if state.settings != nil { state.keepsAudio = true }
+    // a voice that restarted reads aloud again; an app that did takes what the voice has. The other choice needs no
+    // keeping: a voice that has it off was told so by the owner
+    if state.settings != nil, !state.audio { state.keepsAudio = true }
 }
 
 /// The phone or a voice joined the room: what the phone shows is not confirmed any more.

@@ -245,6 +245,13 @@ final class ConversationStoreTests: XCTestCase {
         }
     }
 
+    func testAudioOffSaidWhileThePhoneReconnectsCounts() {
+        let on = run([.connection(.connected), reading(true), settings])
+        for away in [[.connection(.reconnecting), reading(false), .connection(.connected)], [.connection(.reconnecting), .connection(.connected), reading(false)]] as [[StoreAction]] {
+            XCTAssertFalse(run(away, from: on).audio)
+        }
+    }
+
     func testReadingAloudCanBeChosenWhileAway() {
         let on = run([.connection(.connected), reading(true), settings, .connection(.reconnecting)])
         XCTAssertFalse(run([.sent(.audio(on: false)), .unsent(.audio(on: false)), .connection(.connected), reading(true)], from: on).audio)

@@ -137,7 +137,8 @@ final class AppModel: ObservableObject {
     /// Forgets the pairing at both ends. The computer first, if it is there: it needs the connection for that.
     func unpair() {
         guard unpairing == nil else { return }
-        guard state.connection == .connected, let there = state.computer.inForce, !there.isLocked(.unpair) else {
+        // without its settings nobody is there to be told
+        guard state.connection == .connected, state.settings != nil, let there = state.computer.inForce, !there.isLocked(.unpair) else {
             // over Tailscale the phone alone forgets, as before; by a relay the computer waits for this phone still
             stillPairedThere = credentials?.isRelay ?? false
             return forget()
@@ -443,6 +444,8 @@ final class AppModel: ObservableObject {
         if aboutPairing(m) { return }
         let wanted = state.replaysWanted, trying = state.tryOut?.isListening == true
         dispatch(.received(m))
+        // a voice that did not hear of the choice, which this app keeps
+        if case .status(_, _, _, let audio) = m, audio != state.audio { room.send(.audio(on: state.audio)) }
         // it may be the late answer to one before, of the same phrase: the computer would go on listening for this one
         if case .listened = m, trying, state.tryOut?.isListening != true { room.send(.listen()) }
         // the voice answers every hello with all it has
