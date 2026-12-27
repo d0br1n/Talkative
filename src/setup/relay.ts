@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { UsageError } from "../cli";
 import { clearPaired, homeDir, initConfig, loadConfig, setBind, setRelay, setRoom } from "../config";
-import { asRelay, checkRelay, loadRelay, saveRelay, WHY, type Relay } from "../relay";
+import { asRelay, checkRelay, loadRelay, relayPath, saveRelay, WHY, type Relay } from "../relay";
 import { hiddenInput, type Input } from "./hidden";
 import { isVoiceSide, program } from "./parts";
 import type { Sys } from "./system";
@@ -105,6 +105,11 @@ export function unpair(sys: Sys, say: Say = console.log): number {
     return 1;
   }
   const saved = voice.relay ? loadRelay() : null;
+  // the voice side goes on with what it read before
+  if (voice.relay && !saved && existsSync(relayPath())) {
+    console.error(`${relayPath()} is broken, so nothing was changed, and the iPhone may still be paired. Mend it and run this again, or type the relay's keys again: \`${program(sys)} relay\` forgets the iPhone too.`);
+    return 1;
+  }
   if (saved) saveRelay({ ...saved, pairing: undefined });
   else if (!voice.relay) setRoom(`talkative-${randomBytes(8).toString("hex")}`);
   clearPaired();

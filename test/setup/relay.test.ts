@@ -228,6 +228,21 @@ test("unpair works where the phone was paired, also without the Tailscale addres
   expect([loadRelay(), errors]).toEqual([keys(), []]);
 });
 
+test("unpair does not claim to have unpaired by a file it cannot read, and typing the keys again does it", async () => {
+  const { sys } = computer();
+  initConfig({ bind: "127.0.0.1", project: home, relay: true });
+  saveRelay({ ...keys(), pairing: newRelayPairing() });
+  writePaired(new Date());
+  const cut = readFileSync(relayPath(), "utf8").slice(0, 40);
+  writeFileSync(relayPath(), cut);
+  const said: string[] = [];
+  expect(unpair(sys, (s) => said.push(s))).toBe(1);
+  expect(errors.at(-1)).toContain("may still be paired");
+  expect([said, readFileSync(relayPath(), "utf8"), readFileSync(pairedPath(), "utf8") !== ""]).toEqual([[], cut, true]);
+  expect(await relay(sys, [], () => {}, typed())).toBe(0);
+  expect([loadRelay(), readFileSync(pairedPath(), "utf8")]).toEqual([keys(), ""]);
+});
+
 test("pair by a relay asks the voice side for a code, shows it, and stays until it was used", async () => {
   initConfig({ bind: "127.0.0.1", project: home, relay: true });
   expect(await pair({ print: () => {}, wait: false })).toBe(1);

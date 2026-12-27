@@ -2,8 +2,8 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { initConfig, loadConfig, pairedPath, pairRequestPath, setRelay, setRoom, writePaired } from "../../src/config";
-import { loadRelay, newRelayPairing, saveRelay } from "../../src/relay";
+import { initConfig, loadConfig, pairedPath, pairRequestPath, setRelay, setRoom, writePaired, writeSecretFile } from "../../src/config";
+import { loadRelay, newRelayPairing, relayPath, saveRelay } from "../../src/relay";
 import type { FromPhone, ToPhone } from "../../src/shared/phone";
 import { PhoneConnection, SAYS, type PhoneConnectionOptions, type Spec } from "../../src/voice/connection";
 import type { Way, WayEvents } from "../../src/voice/way";
@@ -60,6 +60,8 @@ async function rig(o: Partial<PhoneConnectionOptions> = {}, loading = false) {
   if (!loading) await c.start();
   return { c, ways, got, sound };
 }
+/** What it does every second, now. */
+const look = (c: PhoneConnection) => (c as unknown as { look(): void }).look();
 const HELLO = { t: "hello", protocol: 3 } as const;
 
 test("from Tailscale to a relay: the old way stays until the phone has come by the new one", async () => {
@@ -199,11 +201,33 @@ test("`talkative unpair` and new keys for the relay are seen while it runs, and 
   await until(() => ways.length === 2);
   expect(ways[0]!.sent).toEqual([{ t: "error", text: SAYS.unpaired }]);
   expect(ways[1]!.spec).toEqual({ kind: "relay", relay: keys() });
-  // a broken file changes nothing, and neither does another setting
+  // another setting changes nothing
   writeFileSync(join(home, "config.json"), readFileSync(join(home, "config.json"), "utf8").replace("piper-kristin", "kokoro"));
   await Bun.sleep(1_100);
   expect(ways).toHaveLength(2);
   await c.stop();
+});
+
+test("a file that is broken for a while, as when it is edited by hand, does not cut the phone off", async () => {
+  const pairing = newRelayPairing();
+  saveRelay({ ...keys(), pairing });
+  for (const byRelay of [false, true]) {
+    initConfig({ bind: "127.0.0.1", project: "/tmp", force: true, relay: byRelay });
+    const { c, ways } = await rig();
+    const files = [join(home, "config.json"), relayPath()].map((path) => [path, readFileSync(path, "utf8")] as const);
+    for (const [path, text] of files) writeSecretFile(path, text.slice(0, 40));
+    look(c);
+    expect(ways[0]!.sent).toEqual([]);
+    for (const [path, text] of files) writeSecretFile(path, text);
+    look(c);
+    expect(ways[0]!.sent).toEqual([]);
+    // what is really changed is seen after that
+    if (byRelay) saveRelay(keys());
+    else setRoom("talkative-other");
+    look(c);
+    expect(ways[0]!.sent).toEqual([{ t: "error", text: SAYS.unpaired }]);
+    await c.stop();
+  }
 });
 
 test("a relay without keys waits for them, and a request for a code from before is dropped", async () => {

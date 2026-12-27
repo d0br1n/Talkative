@@ -218,6 +218,8 @@ export class PhoneConnection {
     const now = stamps();
     if (now === this.seen) return;
     this.seen = now;
+    // half written, or edited by hand with a mistake: that is no unpairing
+    if (this.now.spec.kind === "relay" && existsSync(relayPath()) && !loadRelay()) return;
     let saved: Spec;
     try {
       saved = this.now.spec.kind === "relay" ? relaySpec() : { kind: "direct", room: loadConfig().voice.room };
