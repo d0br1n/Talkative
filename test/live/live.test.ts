@@ -434,6 +434,35 @@ test("a session out of focus is announced when it finishes, with its last words"
   void bridge;
 });
 
+test("a session that comes back to the list does not announce its last reply again", async () => {
+  const { a } = await make();
+  const id = "live-pi-9";
+  const [one, two] = [harness(a.path, { id }), harness(a.path, { id })];
+  const heard = () => a.all("sessionEvent").map((e) => e.text);
+  const works = (h: typeof one, turn: string, text: string) => {
+    h.bridge.began(turn);
+    h.bridge.text(turn, `m-${turn}`, text, true);
+    h.bridge.done(turn, "ok");
+  };
+  one.bridge.start();
+  // it is announced once the owner has been to it, and is elsewhere
+  await a.focused(id);
+  await a.focused(ID);
+  works(one, "t1", "The old answer.");
+  await until(() => heard().length === 1);
+  two.bridge.start();
+  await until(() => (one.bridge as any).asleep);
+  works(two, "t2", "The new answer.");
+  await until(() => heard().length === 2);
+  // the first terminal has the session again
+  await two.bridge.stop();
+  await until(() => (one.bridge as any).n > 0 && !(one.bridge as any).asleep);
+  await a.listed(id);
+  works(one, "t3", "And another.");
+  await until(() => heard().includes("And another."));
+  expect(heard()).toEqual(["The old answer.", "The new answer.", "And another."]);
+});
+
 test("new sessions, models and modes are left to the terminal", async () => {
   const { a } = await make();
   a.c.settings(undefined, undefined, "auto");

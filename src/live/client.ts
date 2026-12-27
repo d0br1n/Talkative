@@ -190,6 +190,8 @@ export class LiveClient implements Client {
       if (b.n <= s.n) return true; // sent again
       if (b.n > s.n + 1) return false;
     }
+    // a session that comes back brings its last turn along, which is no news
+    const past = new Set(s ? [] : b.events.flatMap((e) => (e.t === "done" ? [e.turn] : [])));
     if (!s) {
       if (this.sessions.size >= MAX_SESSIONS) return true;
       s = {
@@ -213,7 +215,7 @@ export class LiveClient implements Client {
         this.gone(s);
         return true;
       }
-      this.apply(s, e);
+      this.apply(s, e, e.t === "turn" && past.has(e.turn));
     }
     this.trim(s);
     this.tell(s);
@@ -350,7 +352,7 @@ export class LiveClient implements Client {
     });
   }
 
-  private apply(s: Live, e: Exclude<LiveEvent, { t: "bye" }>): void {
+  private apply(s: Live, e: Exclude<LiveEvent, { t: "bye" }>, past = false): void {
     s.changedAt = this.now();
     const run = (id: string) => s.runs.find((r) => r.id === id);
     switch (e.t) {
@@ -361,7 +363,7 @@ export class LiveClient implements Client {
         const r = { id: e.turn, status: "running", userMessageId: e.by?.[0] ?? "" };
         s.runs.push(r);
         // its end may come in the same batch: the connector announces only work it has seen begin
-        this.tell(s);
+        if (!past) this.tell(s);
         this.pass(s, { kind: "run", run: { ...r } });
         for (const id of e.by ?? []) this.entered(s, id, e.turn);
         return;
