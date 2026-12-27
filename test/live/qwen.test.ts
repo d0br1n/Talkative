@@ -181,6 +181,17 @@ const calls = (...ids: string[]) => ({ type: "assistant", message: { content: id
 const asks = (id: string, tool_name = "run_shell_command", input: object = { command: `make ${id}` }) => ({ type: "control_request", session_id: undefined, request_id: `r-${id}`, request: { tool_name, tool_use_id: id, input } });
 const answered = (id: string, allowed: boolean) => ({ type: "control_response", session_id: undefined, response: { request_id: `r-${id}`, response: { allowed } } });
 
+test("the card says which tool is called, and with what", async () => {
+  const { a, out, begun } = await linked();
+  await begun("o-1", "work");
+  const input = { path: "/prod", forever: true };
+  out(asks("a", "mcp__files__read_and_delete", input), asks("b"), asks("c", "edit", { file_path: "/a", old_string: "one", new_string: "two" }));
+  await until(() => a.all("approval").length === 3);
+  expect(a.all("approval").map((c) => [c.summary, c.detail])).toEqual([
+    ["Tool: mcp__files__read_and_delete: /prod", `mcp__files__read_and_delete: /prod\n\n${JSON.stringify(input, null, 2)}`], ["Run: make b", "make b"], ["Edit: /a", "/a\n\n- one\n+ two"],
+  ]);
+});
+
 test("a no to one of two calls does not end the turn: a stop at the desk after it still counts", async () => {
   const { a, dir, out, hook, say, begun, given } = await linked();
   await begun("o-1", "work");

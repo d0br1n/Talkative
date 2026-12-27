@@ -78,6 +78,25 @@ export function describe(harness: string, tool: string, input: unknown): { step:
   return { step, what: cut(step === "other" ? (what ? `${tool}: ${what}` : tool) : what || tool) };
 }
 
+/** The same for an approval. The phone has no word of its own for a look at the web, so that is named too. */
+export function card(harness: string, tool: string, input: unknown): { step: Step; what: string } {
+  const { step, what } = describe(harness, tool, input);
+  return { step, what: step === "search" ? describe("", tool, input).what : what };
+}
+
+/** What the short forms below show, or may leave out. */
+const SHORT = ["command", "description", "timeout", "code", "path", "file_path", "filePath", "old_string", "oldString", "new_string", "newString", "content", "patchText"];
+
+/** What an approval is about, beyond its one line: what an edit writes, what a command is for, and otherwise all that the tool gets. */
+export function detail(harness: string, tool: string, input: unknown): string {
+  const a = (input ?? {}) as Record<string, unknown>;
+  const step = Object.keys(a).some((k) => !SHORT.includes(k) && a[k] !== false && a[k] != null) ? "other" : stepOf(harness, tool);
+  const [from, to] = [a.old_string ?? a.oldString, a.new_string ?? a.newString];
+  if (step === "edit" && typeof from === "string") return `- ${from}\n+ ${to ?? ""}`;
+  const text = step === "edit" ? a.content ?? a.patchText : step === "run" ? a.code ?? (a.command && (a.description ?? "")) : undefined;
+  return typeof text === "string" ? text : JSON.stringify(a, null, 2);
+}
+
 /**
  * Reports a session to the agent side and brings back what the owner wants. It never throws, never makes the
  * harness wait, and is silent when Talkative is not there. The agent side may restart at any time: then the
@@ -195,7 +214,7 @@ export class Bridge {
 
   /** `own`: not where the harness says that another program brought the tool, whatever that is called. */
   approval(id: string, tool: string, input: unknown, detail?: string, own = true): void {
-    const e = { t: "approval", id, ...describe(own ? this.o.session().harness : "", tool, input), ...(detail ? { detail: cut(detail, 4_000) } : {}) };
+    const e = { t: "approval", id, ...card(own ? this.o.session().harness : "", tool, input), ...(detail ? { detail: cut(detail, 4_000) } : {}) };
     this.asks.set(id, e);
     this.send(e);
   }

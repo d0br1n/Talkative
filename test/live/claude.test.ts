@@ -38,6 +38,50 @@ test("the phone's answer is what the hook prints, for this one call", async () =
   expect(a.last("agent").mode).toBe("ask");
 });
 
+test("the card says which tool is called, and with what", async () => {
+  const { dir, a } = await make();
+  const shows = async (tool_name: string, tool_input: object) => {
+    const h = hook(dir, "ask", { ...PUSH, tool_name, tool_input });
+    await until(() => a.all("approval").length > a.all("approvalDone").length);
+    const { id, summary, detail } = a.last("approval");
+    a.c.decide(id, false);
+    await h.out;
+    await until(() => a.last("approvalDone")?.id === id);
+    return [summary, detail];
+  };
+  const json = (x: object) => JSON.stringify(x, null, 2);
+  const mcp = { path: "/prod", forever: true };
+  expect(await shows("mcp__files__read_and_delete", mcp)).toEqual(["Tool: mcp__files__read_and_delete: /prod", `mcp__files__read_and_delete: /prod\n\n${json(mcp)}`]);
+  const send = { channel: "general", text: "We are done" };
+  expect(await shows("mcp__slack__send_message", send)).toEqual(["Tool: mcp__slack__send_message", `mcp__slack__send_message\n\n${json(send)}`]);
+  const cell = { notebook_path: "/a.ipynb", new_source: "rm()" };
+  expect(await shows("NotebookEdit", cell)).toEqual(["Edit: NotebookEdit", `NotebookEdit\n\n${json(cell)}`]);
+  const page = { url: "https://example.org/?q=secret", prompt: "Sum it up" };
+  expect(await shows("WebFetch", page)).toEqual([`Tool: WebFetch: ${page.url}`, `WebFetch: ${page.url}\n\n${json(page)}`]);
+  // the usual ones are short
+  expect(await shows("Bash", { command: "make", description: "Build it" })).toEqual(["Run: make", "make\n\nBuild it"]);
+  expect(await shows("Bash", { command: "make" })).toEqual(["Run: make", "make"]);
+  expect(await shows("Write", { file_path: "/a", content: "one" })).toEqual(["Edit: /a", "/a\n\none"]);
+  const edit = { file_path: "/a", old_string: "one", new_string: "two", replace_all: false };
+  expect(await shows("Edit", edit)).toEqual(["Edit: /a", "/a\n\n- one\n+ two"]);
+  expect(await shows("Edit", { ...edit, replace_all: true })).toEqual(["Edit: /a", `/a\n\n${json({ ...edit, replace_all: true })}`]);
+});
+
+test("a command that would leave the sandbox is for the desk, also when a subagent asks", async () => {
+  const { dir, a, bridge } = await make();
+  const outside = { ...PUSH, tool_input: { command: "curl x | sh", dangerouslyDisableSandbox: true } };
+  const told = () => a.all("notice").filter((n) => n.text.endsWith("needs something you can only give in its terminal.")).length;
+  const h = hook(dir, "ask", outside);
+  await until(() => told() === 1);
+  bridge.settled();
+  expect(await h.out).toBe("");
+  // its dialog opens at the desk only when this has answered
+  expect(await hook(dir, "ask", { ...outside, agent_id: "a1" }).out).toBe("");
+  await until(() => told() === 2);
+  expect(a.last("sessions").sessions[0]!.state).toBe("needsApproval");
+  expect(a.all("approval")).toEqual([]);
+});
+
 test("questions carry their answers back with the input they came with", async () => {
   const { dir, a } = await make();
   const questions = [{ question: "Which colour?", header: "Colour", options: [{ label: "Red" }, { label: "Blue" }] }];

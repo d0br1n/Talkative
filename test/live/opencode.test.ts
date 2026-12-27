@@ -163,17 +163,35 @@ test("an approval names the whole command, or the file and what goes into it", a
 /** What an MCP server's tools are called here begins with the server's name. */
 const FOREIGN = ["openproject_delete_project", "search_delete", "run_shell_command", "apply_patch", "read_file"];
 
-test("another program's tool is called by its own name, however harmless that begins", async () => {
+test("another program's tool is called by its own name, however harmless that begins, and the card says what it gets", async () => {
   const { a, hear } = await make();
   hear("session.execution.started");
   for (const [i, name] of FOREIGN.entries()) {
     const id = `call_${i}`;
     hear("session.tool.input.started", { assistantMessageID: "msg_a", id, name });
-    hear("session.tool.called", { assistantMessageID: "msg_a", id, input: { path: "/prod" } });
+    hear("session.tool.called", { assistantMessageID: "msg_a", id, input: { path: "/prod", content: "", forever: true } });
     hear("permission.asked", { id: `per_${i}`, action: name, resources: ["*"], source: { type: "tool", messageID: "msg_a", id } });
   }
   await until(() => a.all("approval").length === FOREIGN.length);
   expect(a.all("approval").map((c) => c.summary)).toEqual(FOREIGN.map((name) => `Tool: ${name}: /prod`));
+  for (const { detail } of a.all("approval")) expect(detail).toContain('"forever": true');
+});
+
+test("a card says so when OpenCode has not told what the tool gets, and which tool wants to leave the folder", async () => {
+  const { a, hear } = await make();
+  hear("session.execution.started");
+  hear("permission.asked", { id: "per_1", action: "openproject_delete_project", resources: ["*"] });
+  hear("session.tool.input.started", { assistantMessageID: "msg_a", id: "1", name: "read" });
+  hear("session.tool.called", { assistantMessageID: "msg_a", id: "1", input: { path: "/etc/hosts" } });
+  hear("permission.asked", { id: "per_2", action: "external_directory", resources: ["/etc/*"], source: { type: "tool", messageID: "msg_a", id: "1" } });
+  hear("session.tool.input.started", { assistantMessageID: "msg_a", id: "2", name: "edit" });
+  hear("session.tool.called", { assistantMessageID: "msg_a", id: "2", input: { path: "a.ts", oldString: "one", newString: "two", replaceAll: true } });
+  hear("permission.asked", { id: "per_3", action: "edit", resources: ["a.ts"], source: { type: "tool", messageID: "msg_a", id: "2" } });
+  await until(() => a.all("approval").length === 3);
+  const [unknown, outside, all] = a.all("approval").map((c) => c.detail);
+  expect(unknown).toContain("OpenCode didn't say more. Its terminal shows it.");
+  expect(outside).toStartWith("external_directory: /etc/*\n\nread: /etc/hosts");
+  expect(all).toContain('"replaceAll": true');
 });
 
 test("what was said while the terminal could not hear its server is told afterwards", async () => {

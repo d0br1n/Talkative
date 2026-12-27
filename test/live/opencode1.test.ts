@@ -126,10 +126,11 @@ test("another program's tool is called by its own name, and OpenCode's own by wh
     part("msg_a", { id: `prt_${id}`, type: "tool", tool, callID: id, state: { status: "running", input } });
     tell("permission.asked", { id: `per_${id}`, sessionID: S, permission, patterns, tool: { messageID: "msg_a", callID: id } });
   };
-  ask("1", "opentofu_destroy", { path: "/prod" }, "opentofu_destroy", ["*"]);
+  ask("1", "opentofu_destroy", { path: "/prod", forever: true }, "opentofu_destroy", ["*"]);
   ask("2", "bash", { command: "cd /tmp && rm -rf x" }, "bash", ["rm -rf x"]);
   await until(() => a.all("approval").length === 2);
   expect(a.all("approval").map((c) => c.summary)).toEqual(["Tool: opentofu_destroy: /prod", "Run: cd /tmp && rm -rf x"]);
+  expect(a.all("approval")[0]!.detail).toContain('"forever": true');
 });
 
 test("words that OpenCode left lying at the end of a run are said once more, and answered once", async () => {
