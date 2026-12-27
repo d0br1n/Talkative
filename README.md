@@ -139,11 +139,16 @@ of this repository, with [Bun](https://bun.sh) and [uv](https://docs.astral.sh/u
 
 ## Licence
 
-Talkative's own code is [MIT licensed](LICENSE). It adapts code from other projects, which
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists. The speech engine and the models that the setup downloads have
-licences of their own:
+Copyright (C) 2026 Talkative contributors
 
-- sherpa-onnx is under the Apache License 2.0, and contains espeak-ng, which is under the GPL-3.
+From the release after 0.7.0 on, Talkative is free software under the [GNU GPL, version 3](LICENSE), without any
+warranty. Version 0.7.0 and older stay under the MIT licence.
+
+It adapts code from other projects, which [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists. The speech engine and
+the models that the setup downloads have licences of their own:
+
+- sherpa-onnx is under the Apache License 2.0, and contains espeak-ng, which is under the GNU GPL, version 3 or later.
+  Both fit with Talkative's licence.
 - Moonshine is under the MIT licence.
 - Kristin, the Piper voice, was made from recordings in the public domain. Version 0.7.0 and older downloaded another
   one, Lessac, whose recordings are

@@ -4,6 +4,8 @@ Date: 2026-11-25. Status: draft for the owner's approval. This document refines 
 
 > **The look has changed.** Since 2026-12-25 the look, the wording and the screens are as in [the redesign](2026-12-25-ios-redesign-design.md): no CRT effect, no ASCII, the system font.
 
+> **The licence has changed (2026-12-27).** Talkative is under the GNU GPL, version 3, and so is the app. "No GPL code in the app" in sections 3 and 5 no longer holds for Talkative's own code.
+
 ## 1. Intent
 
 The app is the owner's only interface while they're away from the desk. It is mostly heard, not seen: the phone sits in a pocket with the screen locked, and earbuds carry the conversation. When the owner does look, the screen should feel unmistakably like Talkative: a phosphor terminal with a living voice-bar, not a generic chat app.
