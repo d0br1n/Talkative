@@ -132,17 +132,23 @@ of this repository, with [Bun](https://bun.sh) and [uv](https://docs.astral.sh/u
 - `bun test/harness/<name>.ts` runs an agent's real program, with the plugin and a scripted model, through every
   scenario ([docs/harnesses.md](docs/harnesses.md#checking-a-harness)). It needs `tmux` and that program, and no login.
 - [test/e2e/README.md](test/e2e/README.md) runs the whole system end to end, with a fake Claude.
-- `scripts/swift-test` runs the tests of the app's core on Linux, in Docker. The app itself is built on a Mac by
+- `scripts/swift-test` runs the tests of the app's core on Linux, in Docker. `scripts/app-test` does the same for
+  its connection and microphone, against stand-ins for LiveKit and Apple's frameworks. The app itself is built on a Mac by
   [GitHub Actions](.github/workflows/ios.yml).
 - `uv sync` installs the Python environment of the benchmark, and `uv run pytest -q` runs its tests.
 
 ## Licence
 
-Talkative's own code is [MIT licensed](LICENSE). It adapts code from other projects, which
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists. The speech engine and the models that the setup downloads have
-licences of their own:
+Copyright (C) 2026 Talkative contributors
 
-- sherpa-onnx is under the Apache License 2.0, and contains espeak-ng, which is under the GPL-3.
+From version 0.7.1 on, Talkative is free software under the [GNU GPL, version 3](LICENSE), without any
+warranty. Version 0.7.0 and older stay under the MIT licence.
+
+It adapts code from other projects, which [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists. The speech engine and
+the models that the setup downloads have licences of their own:
+
+- sherpa-onnx is under the Apache License 2.0, and contains espeak-ng, which is under the GNU GPL, version 3 or later.
+  Both fit with Talkative's licence.
 - Moonshine is under the MIT licence.
 - Kristin, the Piper voice, was made from recordings in the public domain. Version 0.7.0 and older downloaded another
   one, Lessac, whose recordings are

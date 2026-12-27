@@ -70,11 +70,15 @@ Result:
 
 ### 3. Switch AirPods in and out
 
-Do: During a conversation, take the earbuds out, talk to the phone's speaker and mic, then put them
-back in. Also try switching to another Bluetooth output and back, if you have one.
+Do: During a conversation, take the earbuds out, talk to the phone's loudspeaker and mic, then put them
+back in. Also try switching to another Bluetooth output and back, if you have one. Then take the earbuds out
+again, turn the volume all the way up, put the phone on a table, ask for a long reply, and say nothing while
+it is read.
 
-Expect: Audio moves to the new route without a restart. The conversation keeps going, and the
-voice does not stay silent after the switch.
+Expect: Without earbuds the voice comes from the loudspeaker at the bottom of the phone, not from the
+earpiece at the top, and with earbuds in only from those. Audio moves to the new route without a restart. The
+conversation keeps going, and the voice does not stay silent after the switch. At full volume it reads the whole
+reply: it does not stop as if you had cut in, and nothing it said turns up in the transcript as your words.
 
 Result:
 
@@ -183,13 +187,22 @@ example `<Name>'s AirPods` instead of the real name in a route line).
 
 Result:
 
-### 14. Reconnect while locked, without opening the app
+### 14. A long outage while locked
 
-Do: Join, lock the phone, and turn its network off (Wi-Fi and cellular, or Airplane Mode) for more
-than a minute. Turn it back on and leave the phone locked.
+Do: Without earbuds, talk to a session, then lock the phone and put it on the table. On the locked screen, open Control
+Centre and turn on Airplane Mode; see that Wi-Fi goes off with it. Leave the phone alone for five minutes. Turn
+Airplane Mode off in the same way, without unlocking, and wait half a minute. Then speak. If nothing answers, wait two
+more minutes and speak again. Only then unlock the phone and open the app.
 
-Expect: The app reconnects without being opened: speaking to it from the lock screen works again,
-and the phone log shows the reconnect. If it only reconnects once you open it, record that.
+Expect: The app comes back without being opened: you are heard from the locked phone, and hear the answer. If you hear
+the voice but it does not hear you, write down whether that changed after a minute or two, or only when you opened the
+app. Then the microphone is on again at once, unless you had muted it yourself. If the phone had a connection for a
+moment during the five minutes, do it again: after that the app may stay asleep until it is opened.
+
+Copy the lines of the phone log from "connection lost" on, with device names replaced as in check 13. They say what the
+sound engine did at each step, and how long ago each line was written. "microphone published: the app is in the
+background" means that it works. "microphone: could not turn on" with a number after "error code" means that iOS refused
+it: see [the design](../specs/2026-12-27-long-outages-design.md) for what comes next.
 
 Result:
 

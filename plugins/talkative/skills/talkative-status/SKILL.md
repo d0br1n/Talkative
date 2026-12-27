@@ -1,7 +1,7 @@
 ---
 name: talkative-status
 description: Check whether Talkative runs on this computer and whether an iPhone is paired. Use when the user asks if Talkative works, is running or is connected.
-license: MIT
+license: GPL-3.0-only
 ---
 
 # Is Talkative running?

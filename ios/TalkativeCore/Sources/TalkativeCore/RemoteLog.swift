@@ -5,12 +5,14 @@ public final class RemoteLog {
     private let capacity: Int
     private let maxLineBytes: Int
     private let lock = NSLock()
-    private var lines: [(LogLevel, String)] = []
+    private var lines: [(level: LogLevel, text: String, at: Date)] = []
     private var dropped = 0
+    private let now: () -> Date
 
-    public init(capacity: Int = 200, maxLineBytes: Int = 2048) {
+    public init(capacity: Int = 200, maxLineBytes: Int = 2048, now: @escaping () -> Date = Date.init) {
         self.capacity = max(1, capacity)
         self.maxLineBytes = maxLineBytes
+        self.now = now
     }
 
     public func add(_ level: LogLevel, _ text: String) {
@@ -20,7 +22,7 @@ public final class RemoteLog {
             lines.removeFirst()
             dropped += 1
         }
-        lines.append((level, line))
+        lines.append((level, line, now()))
     }
 
     /// The oldest lines, and no more than `n`: the rest stays for the next time.
@@ -29,7 +31,12 @@ public final class RemoteLog {
         var out: [FromPhone] = []
         if dropped > 0 { out.append(.log(level: .info, text: "… \(dropped) earlier lines dropped")) }
         let next = lines.prefix(n - out.count)
-        out += next.map { .log(level: $0.0, text: $0.1) }
+        // the computer writes down when a line arrives, which is long after it was written when there was no connection
+        let now = now()
+        out += next.map { line in
+            let age = Int(now.timeIntervalSince(line.at))
+            return .log(level: line.level, text: age < 5 ? line.text : "\(age) s ago: \(line.text)")
+        }
         lines.removeFirst(next.count)
         dropped = 0
         return out

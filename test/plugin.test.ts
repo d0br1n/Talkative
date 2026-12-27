@@ -1,5 +1,6 @@
 // The plugin is one folder for every harness: these keep its many manifests saying the same.
 import { expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { LIVEKIT_IMAGE } from "../src/voice/livekit";
@@ -23,6 +24,19 @@ test("every manifest gives the same name, version, description and licence, and 
   expect(text("plugins/talkative/skills/talkative-setup/scripts/install.sh")).toContain(`\nVERSION=${all[0].version}\n`);
   // a release is made of the app's version, and the installer gets the one of the plugin's
   expect(text("ios/project.yml")).toContain(`\n    MARKETING_VERSION: "${all[0].version}"\n`);
+});
+
+test("every place that names Talkative's own licence says the GNU GPL, version 3", () => {
+  const says: Record<string, string | undefined> = {};
+  for (const f of ["package.json", "plugins/talkative/package.json", ...MANIFESTS.map((f) => relative(ROOT, f))]) says[f] = JSON.parse(text(f)).license;
+  for (const f of ["pyproject.toml", ...ALL.filter((f) => f.endsWith("SKILL.md")).map((f) => relative(ROOT, f))]) says[f] = /^license(?: = |: )"?([^"\n]+)"?$/m.exec(text(f))?.[1];
+  expect(says).toEqual(Object.fromEntries(Object.keys(says).map((f) => [f, "GPL-3.0-only"])));
+  // the text may not be changed, so nothing of ours is in it; the plugin is installed without the rest and has its own
+  for (const f of ["LICENSE", "plugins/talkative/LICENSE"]) {
+    expect([f, createHash("sha256").update(readFileSync(join(ROOT, f))).digest("hex")]).toEqual([f, "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"]);
+  }
+  for (const f of ["README.md", "plugins/talkative/README.md"]) expect(text(f)).toContain("under the [GNU GPL, version 3](LICENSE)");
+  expect(text("site/index.html").match(/GNU GPL, version 3\./g)?.length).toBe(2);
 });
 
 test("every marketplace points at the plugin", () => {

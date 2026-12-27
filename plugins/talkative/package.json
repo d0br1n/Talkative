@@ -1,10 +1,10 @@
 {
   "name": "talkative-plugin",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "private": true,
   "description": "Hold spoken conversations with your coding agents from your iPhone, with speech that runs on your own machine",
   "homepage": "https://github.com/d0br1n/Talkative",
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "type": "module",
   "exports": {
     "./server": "./opencode/server.ts",
