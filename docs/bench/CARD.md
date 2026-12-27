@@ -61,7 +61,7 @@ Do these in order.
 
 How to read the STT table: the pass/fail verdict uses the gym and transit clips only. The quiet clips are a control, shown per memo and excluded from the verdict. The command bar needs every command (`continue`, `stop`, `new conversation`, `audio off`, `audio on`, `switch project`) at 95% or better, as well as the pooled rate.
 
-## Open licence items
+## Licences
 
-- **espeak-ng (GPL-3)** is compiled into sherpa-onnx's native library, so in-process sherpa TTS loads GPL code. That is fine for this local benchmark, but it must be resolved before the voice side ships.
+- **espeak-ng (GNU GPL, version 3 or later)** is compiled into sherpa-onnx's native library, so the benchmark and the voice side's speech worker load GPL code into their own process. That fits, because Talkative is under the GNU GPL, version 3, itself.
 - **The Piper lessac voice is research-only.** It was the default up to 0.7.0. Since then it is `kristin`, whose recordings are in the public domain. Take a voice only if the `MODEL_CARD` in the archive that sherpa-onnx offers says so, and that it was trained from scratch or from such a voice: `joe` was made from lessac.
