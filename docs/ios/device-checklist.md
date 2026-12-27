@@ -70,11 +70,15 @@ Result:
 
 ### 3. Switch AirPods in and out
 
-Do: During a conversation, take the earbuds out, talk to the phone's speaker and mic, then put them
-back in. Also try switching to another Bluetooth output and back, if you have one.
+Do: During a conversation, take the earbuds out, talk to the phone's loudspeaker and mic, then put them
+back in. Also try switching to another Bluetooth output and back, if you have one. Then take the earbuds out
+again, turn the volume all the way up, put the phone on a table, ask for a long reply, and say nothing while
+it is read.
 
-Expect: Audio moves to the new route without a restart. The conversation keeps going, and the
-voice does not stay silent after the switch.
+Expect: Without earbuds the voice comes from the loudspeaker at the bottom of the phone, not from the
+earpiece at the top, and with earbuds in only from those. Audio moves to the new route without a restart. The
+conversation keeps going, and the voice does not stay silent after the switch. At full volume it reads the whole
+reply: it does not stop as if you had cut in, and nothing it said turns up in the transcript as your words.
 
 Result:
 

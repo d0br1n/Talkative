@@ -34,8 +34,9 @@ final class AudioSessionController {
     /// Sets the category and activates the session. Call before publishing the microphone.
     func activate() throws {
         let session = AVAudioSession.sharedInstance()
+        // Without earbuds the sound comes from the loudspeaker: the earpiece is for a phone held to the ear.
         try session.setCategory(.playAndRecord, mode: .voiceChat,
-                                options: [.allowBluetoothHFP, .allowBluetoothA2DP])
+                                options: [.allowBluetoothHFP, .allowBluetoothA2DP, .defaultToSpeaker])
         // iOS keeps the phone from vibrating while it records, unless asked: the buttons tap back.
         do {
             try session.setAllowHapticsAndSystemSoundsDuringRecording(true)
