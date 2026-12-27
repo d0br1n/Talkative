@@ -238,6 +238,7 @@ export class VoiceConversation {
       moved: (focus) => this.moved(focus),
       unheard: () => this.tellUnheard(),
       switchTimeoutMs: o.switchTimeoutMs,
+      turnPrefix: o.turnPrefix,
     });
   }
 
